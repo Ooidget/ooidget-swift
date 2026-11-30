@@ -10,6 +10,7 @@ and its logic, and depends on this package. The windows are ooidget-native's app
 | `OoidgetTesting` | For an app's tests: `SharedApplication`, `HostDrive` (input to a headless window), `StoredPNG`, `TemporaryFolder`. |
 | `build.sh` | Builds, tests, runs and installs an app (Linux, macOS). |
 | `tools/pack.mjs` | An app's `UI/src` packed into `UI/<id>.bundle.json`, its references checked. |
+| `tools/swift-types.mjs` | Swift types from components' interfaces. |
 | `cmake/OoidgetHost.cmake` | The host, built by an app that has CMake targets of its own. |
 | [`Examples/Hello`](Examples/Hello) | A whole app: two screens, under 100 lines of Swift. |
 
@@ -72,8 +73,32 @@ let title = try ui.run { screen.title }   // from any other thread; waits for th
 // once app.run() returns: ui.shutDown(), then stop whatever calls in
 ```
 
+## Typed state and commands
+
+With `build.sh --types Sources/MyApp/UITypes.swift=my_editor` (kept in git), each component named gets from its
+[`interface`](https://ooidget.org/spec/interface), before every build:
+
+- `MyEditorState`: its props, the screen's whole state (`var state: JSON { MyEditorState(...).json }`);
+- `MyEditorCommand`: its events but the host's `window.*`, made from a command (`init?(method, params)`).
+
+A member or command that is misspelled, missing, of another type or no longer declared does not compile:
+
+```swift
+func handle(_ command: String, _ params: JSON) -> [ScreenAction] {
+    guard let command = MyEditorCommand(command, params) else { return [] }
+    switch command {  // (no default: a new event must be answered)
+    case .select(let id): ...
+    case .save: ...
+    }
+}
+```
+
+A prop or parameter of `"type": ["string", "null"]`, or an object's property not `required`, is optional; a string `enum` is a Swift
+enum; a schema with no single type is `JSON`. Commands the screen is sent by others (`clipboardFailed`, its own
+`.later`) are not the component's: match them by name first. What the component writes (`Screen.wrote`) is not typed.
+
 ## Tests
 
-`./test.sh`: the pack tool's tests, the package's (headless) and the Hello example's pictures.
+`./test.sh`: the tools' tests, the package's (headless) and the Hello example's pictures.
 
 Licence: Apache-2.0 ([LICENSE](LICENSE)).

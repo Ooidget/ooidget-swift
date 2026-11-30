@@ -10,6 +10,8 @@
 #               its tests run by `test`; default: the host alone, built in .build/ooidget-host
 # --driver      build ooidget_app_drive too, for the app's input tests (HostDrive); an app's own --host project decides
 #               that itself (OOIDGET_APP_TESTS)
+# --types <file.swift>=<component>[,<component>...]   Swift types of those components' interfaces (a <Name>State and a
+#               <Name>Command each, tools/swift-types.mjs), written there before every build; may be given again
 # --generic-name, --comment, --categories   the desktop entry's (install)
 # Actions:
 #   (none)              build everything (release)
@@ -25,7 +27,7 @@ set -euo pipefail
 kit="$(cd "$(dirname "$0")" && pwd)"
 usage() { echo "build.sh: $1 (see the head of $kit/build.sh)" >&2; exit 2; }
 
-name="" id="" dir="." host="" driver="" generic_name="" comment="" categories="Utility;"
+name="" id="" dir="." host="" driver="" generic_name="" comment="" categories="Utility;" types=()
 while [[ "${1:-}" == --* ]]; do
     option="$1"
     shift
@@ -39,6 +41,9 @@ while [[ "${1:-}" == --* ]]; do
         --generic-name) generic_name="$1" ;;
         --comment) comment="$1" ;;
         --categories) categories="$1" ;;
+        --types)
+            [[ "$1" == ?*=?* ]] || usage "--types takes <file.swift>=<component>[,<component>...]"
+            types+=("$1") ;;
         *) usage "unknown option $option" ;;
     esac
     shift
@@ -98,6 +103,11 @@ build_host() {
 
 build_bundle() {
     if [ -d UI/src ]; then node "$kit/tools/pack.mjs" UI "$id"; fi
+    local entry names
+    for entry in ${types[@]+"${types[@]}"}; do
+        IFS=, read -ra names <<<"${entry#*=}"
+        node "$kit/tools/swift-types.mjs" UI "${entry%%=*}" "${names[@]}"
+    done
 }
 
 # `swift <command> <arguments>`, its programs told where the library is (an rpath: the loader's, not a system folder).

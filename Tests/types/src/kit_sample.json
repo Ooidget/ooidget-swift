@@ -1,0 +1,46 @@
+{
+  "about": "Not shown: every shape of interface swift-types.mjs knows, so the package's tests compile what it writes.",
+  "interface": {
+    "props": {
+      "title": { "type": "string" },
+      "current": { "type": ["string", "null"] },
+      "page": { "type": "integer" },
+      "size": { "type": "number" },
+      "dirty": { "type": "boolean" },
+      "view": { "type": "string", "enum": ["grid", "list"] },
+      "rows": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "note"],
+          "properties": {
+            "id": { "type": "string" },
+            "note": { "type": ["string", "null"] },
+            "kind": { "type": "string", "enum": ["default", "case"] },
+            "cells": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } }
+          }
+        }
+      },
+      "marks": { "type": "array", "items": { "type": ["integer", "null"] } },
+      "picked": { "type": ["object", "null"], "properties": { "members": { "type": "string" } } },
+      "free": { "description": "Any JSON." },
+      "either": { "type": ["number", "string"] },
+      "repeat": { "type": "boolean" },
+      "await": { "type": "integer" },
+      "Double": { "type": "integer" },
+      "type": { "type": "string", "enum": ["a", "a"] }
+    },
+    "events": {
+      "select": { "params": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "at": { "type": "integer" } } } },
+      "mode": { "params": { "type": "object", "required": ["params"], "properties": { "params": { "type": "string", "enum": ["grid", "list"] }, "extra": { "type": "object" } } } },
+      "seek": { "params": { "type": "number" } },
+      "save": {},
+      "goto": { "params": { "type": "object", "required": ["page", "mark"], "properties": { "page": { "type": "integer" }, "mark": { "type": ["string", "null"] } } } },
+      "count": { "params": { "type": "integer" } },
+      "default": {},
+      "row.remove": {},
+      "window.close": {}
+    }
+  },
+  "widget": { "size": [10, 10], "state": {} }
+}
