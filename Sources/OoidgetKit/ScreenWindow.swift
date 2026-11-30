@@ -127,8 +127,8 @@ public final class ScreenWindow {
         let changed = members.filter { pushed[$0.key] != $0.value }
         guard !changed.isEmpty else { return }
         if !screen.keepsSelection(across: changed) { window.select(nil) }
-        window.update(.object(changed))
-        pushed.merge(changed) { $1 }
+        // (a refused patch is not the window's: sent again with the next push)
+        if window.update(.object(changed)) { pushed.merge(changed) { $1 } }
     }
 
     /// A slice of the showing screen's work on the run loop, its state pushed after it (and the next slice posted,

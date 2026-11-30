@@ -135,7 +135,9 @@ run_tests() {
     # (the host alone has no tests here: they are ooidget-native's)
     if [ -n "$host" ]; then (cd "$host_build" && with_timeout ctest --output-on-failure </dev/null); fi
     # (with app_swift's rpath: timeout runs a program, not a function)
-    if [ -d Tests ]; then with_timeout swift test -Xlinker -rpath -Xlinker "$libdir" </dev/null; fi
+    # (one test at a time: the host has one app a process, so a window's tests wait for one another, and waiting in
+    #  parallel they hold the threads every other test runs on - a server's, and what is timed, starve)
+    if [ -d Tests ]; then with_timeout swift test --no-parallel -Xlinker -rpath -Xlinker "$libdir" </dev/null; fi
 }
 
 # A desktop entry of the program's name gives the window (its Wayland app id) its icon and the app its launcher.

@@ -76,12 +76,19 @@ public final class Window: @unchecked Sendable {
     public var isOpen: Bool { handle != nil }
 
     public var title: String = "" { didSet { if let handle { oo_window_set_title(handle, title) } } }
-    /// Closes the window (the close handler runs before this returns).
+    /// Closes the window: its root is left first, as by `show` (an edit under way committed, its last commands and
+    /// writes told), then the close handler runs - before this returns, or, called from a command handler while an edit
+    /// is under way, once the input is done.
     public func close() { if let handle { oo_window_close(handle) } }
 
-    /// Members merged into the root's state, then drawn.
-    public func update(_ patch: JSON) {
-        if let handle { oo_window_set_state(handle, patch.text) }
+    /// Members merged into the root's state, then drawn. The host checks them against the root's props: a patch that
+    /// does not fit is refused whole, and said on standard error: false then (and once closed).
+    @discardableResult public func update(_ patch: JSON) -> Bool {
+        guard let handle else { return false }
+        if oo_window_set_state(handle, patch.text) != 0 { return true }
+        let refused = OoidgetError.last("a state was refused")
+        FileHandle.standardError.write(Data("ooidget: \(refused)\n".utf8))
+        return false
     }
     /// An `Encodable` view state as the root's state (its members merged).
     public func update<T: Encodable>(_ state: T) {

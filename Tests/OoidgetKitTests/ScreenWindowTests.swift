@@ -55,6 +55,20 @@ import Testing
         }
     }
 
+    /// A patch the host refuses is refused whole, and not taken as the window's: sent again once it fits.
+    @Test func aRefusedPushIsSentAgain() throws {
+        let screen = FakeScreen("checked", text: "one")
+        try showing(screen) { _, shown, _ in
+            screen.text = "two"
+            screen.count = -1
+            shown.push()
+            #expect(shown.window.state["text"] == "one")
+            screen.count = 5
+            shown.push()
+            #expect(shown.window.state["text"] == "two" && shown.window.state["count"] == 5)
+        }
+    }
+
     @Test func workIsDoneInSlicesOnTheRunLoopThenPushed() throws {
         let screen = FakeScreen()
         try showing(screen) { app, shown, _ in

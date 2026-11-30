@@ -12,6 +12,11 @@ let testBundle: JSON = [
                 "layers": [["shape": "rect", "effects": [["type": "fill", "color": "#ff00ff"]]]],
             ],
         ],
+        // (a root with props, which the host checks a state against)
+        "checked": [
+            "interface": ["props": ["text": ["type": "string"], "count": ["type": "integer", "minimum": 0]]],
+            "widget": ["size": [200, 100], "state": ["text": "", "count": 0], "layers": []],
+        ],
         "other": [
             "widget": [
                 "size": [200, 100], "state": ["text": ""],
