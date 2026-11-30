@@ -1,0 +1,131 @@
+import COoidgetApp
+import Foundation
+
+/// A failure the host library reported.
+public struct OoidgetError: Error, CustomStringConvertible {
+    public let description: String
+    public init(description: String) { self.description = description }
+
+    static func last(_ what: String) -> OoidgetError {
+        OoidgetError(description: what + ": " + String(cString: oo_app_last_error()))
+    }
+}
+
+/// The app: one a process, as SwiftUI's `App`. Its windows run on the thread that made it (the UI thread); work from
+/// another thread (a server's) reaches them through `post`.
+public final class Application: @unchecked Sendable {
+    let handle: OpaquePointer
+    var windows: [Window] = []
+
+    /// - Parameter uiFont: the interface's face (a TTF/OTF file); `nil`: the platform's.
+    public init(name: String, uiFont: String? = nil) throws {
+        guard let h = oo_app_new(name, uiFont) else { throw OoidgetError.last("the app could not start") }
+        handle = h
+    }
+    // `oo_app_free` runs, in Swift here, the work no window ran. An app whose threads call in through a `UIThread` calls
+    // its `shutDown` before this is released, so work abandoned then never touches a freed screen.
+    deinit { oo_app_free(handle) }
+
+    /// Another face windows may name (a text's serif).
+    public func addFont(file: String) throws {
+        guard oo_app_add_font_file(handle, file) != 0 else { throw OoidgetError.last("font \(file)") }
+    }
+
+    /// Register a TTF/OTF under a family name, which may differ from its embedded name. Call before opening windows.
+    public func addFont(file: String, family: String) throws {
+        guard oo_app_add_font_face(handle, family, file) != 0 else {
+            throw OoidgetError.last("font \(family) at \(file)")
+        }
+    }
+
+    /// Enable local image assets in `directory` for windows and snapshots created from now on.
+    public func setImageRoot(_ directory: String) throws {
+        guard oo_app_set_image_root(handle, directory) != 0 else {
+            throw OoidgetError.last("image directory \(directory)")
+        }
+    }
+
+    /// Whether the image root serves this absolute path: the host's answer, before any caller opens the file.
+    public func servesImage(_ path: String) -> Bool { oo_app_image_in_root(handle, path) != 0 }
+
+    /// What every window's components read as `env` (platform, desktop, windowFrame, windowButtons; dark when the system
+    /// tells it). One member is each window's own: `windowFrame` is "system" here, and a window whose compositor draws
+    /// it no frame (Wayland without xdg-decoration, known once it is shown) has "app" in its env instead.
+    public var environment: JSON { JSON(text: String(cString: oo_app_environment(handle))) ?? .object([:]) }
+
+    private var environmentChanged: ((JSON) -> Void)?
+    /// A handler for the environment changing while the app runs (the desktop's settings: dark, the window buttons),
+    /// on the UI thread. The windows have it already, and are redrawn; the handler does what else follows from it.
+    public func onEnvironment(_ handler: @escaping (JSON) -> Void) {
+        environmentChanged = handler
+        // (unretained: the host calls it only while the app lives - oo_app_free ends it)
+        oo_app_on_environment(
+            handle,
+            { ctx, env in
+                let app = Unmanaged<Application>.fromOpaque(ctx!).takeUnretainedValue()
+                app.environmentChanged?(JSON(text: String(cString: env!)) ?? .object([:]))
+            }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
+    /// `text`'s width as a component's script measures it (`measure(text, size, family)`), with the app's faces and no
+    /// window: what a page is broken into lines with before (or without) a window to show it. 0 when it cannot be measured.
+    public func textWidth(_ text: String, family: String, size: Float, weight: Int = 0) -> Float {
+        oo_app_text_width_weight(handle, family, size, Int32(weight), text)
+    }
+
+    /// The code modules of a bundle, for `call`, in place of any added before.
+    public func addModules(bundle: String) throws {
+        guard oo_app_add_modules(handle, bundle) != 0 else { throw OoidgetError.last("the bundle's modules") }
+    }
+
+    /// `function` of the added module `module` called with `argument` (JSON): its result as JSON. Callable from any
+    /// thread, one call at a time.
+    public func call(_ module: String, _ function: String, argument: String) throws -> Data {
+        guard let result = oo_app_call(handle, module, function, argument) else {
+            throw OoidgetError.last("\(module).\(function)")
+        }
+        return Data(bytes: result, count: strlen(result))
+    }
+
+    /// Runs until the last window closes or `quit`.
+    public func run() { oo_app_run(handle) }
+    public func quit() { oo_app_quit(handle) }
+
+    /// `work` on the UI thread, soon; callable from any thread. `false` when the app has no window to run it.
+    @discardableResult
+    public func post(_ work: @escaping @Sendable () -> Void) -> Bool {
+        let box = Unmanaged.passRetained(Work(work)).toOpaque()
+        let posted =
+            oo_app_post(
+                handle,
+                { ctx in
+                    Unmanaged<Work>.fromOpaque(ctx!).takeRetainedValue().run()
+                }, box) != 0
+        if !posted { Unmanaged<Work>.fromOpaque(box).release() }
+        return posted
+    }
+
+    /// A bundle's root drawn offscreen into a PNG: what a window would show, without one (tests, previews, store pictures).
+    /// With `input` (oo_snapshot_png_input's steps: key names - "Tab", "Enter", "Ctrl+Home", "F2" - and pointer steps -
+    /// `["menu": [x, y]]`, `["move": [x, y]]`, `["click": [x, y]]` - and a text selection - `["select": selection]`,
+    /// `Window.selection`'s form), it is given once the root is laid out, a frame after each step: the focus it moves, a
+    /// text it edits, a menu it opens, what it hovers or selects, shown as a window shows them.
+    public func snapshot(
+        bundle: String, root: String, state: JSON = .object([:]), themes: [String] = [],
+        width: Int, height: Int, scale: Float = 2, input: [JSON] = [], to path: String
+    ) throws {
+        let themesText = JSON.array(themes.map(JSON.string)).text
+        let inputText = JSON.array(input).text
+        guard
+            oo_snapshot_png_input(
+                handle, bundle, root, state.text, themesText, Int32(width), Int32(height), scale, inputText, path) != 0
+        else {
+            throw OoidgetError.last("snapshot of \(root)")
+        }
+    }
+
+    final class Work {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+    }
+}

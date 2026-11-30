@@ -1,0 +1,16 @@
+{
+  "about": "Hello's first screen: what it says, a button greeting and one opening the second screen.",
+  "widget": {
+    "size": [480, 320],
+    "minSize": [320, 240],
+    "state": { "message": "" },
+    "layers": [
+      { "name": "page", "shape": "rect", "effects": [{ "type": "fill", "color": "{hello.page}" }] },
+      { "name": "message", "text": "s.message", "frame": { "l": 20, "r": 20, "t": 110, "h": 30 }, "size": 22, "color": "{hello.ink}", "align": "center" }
+    ],
+    "children": [
+      { "use": "hello_button", "frame": { "l": { "fn": "greetLeft" }, "t": 190, "w": 104, "h": 32 }, "props": { "label": "Greet", "cmd": "greet" } },
+      { "use": "hello_button", "frame": { "l": { "fn": "aboutLeft" }, "t": 190, "w": 104, "h": 32 }, "props": { "label": "About", "cmd": "about" } }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "about": "Hello's second screen: what the app is, and a button back.",
+  "widget": {
+    "size": [480, 320],
+    "minSize": [320, 240],
+    "layers": [
+      { "name": "page", "shape": "rect", "effects": [{ "type": "fill", "color": "{hello.page}" }] },
+      { "name": "text", "text": "'An Ooidget app in Swift.'", "frame": { "l": 20, "r": 20, "t": 110, "h": 30 }, "size": 18, "color": "{hello.ink}", "align": "center" }
+    ],
+    "children": [{ "use": "hello_button", "frame": { "l": { "fn": "backLeft" }, "t": 190, "w": 104, "h": 32 }, "props": { "label": "Back", "cmd": "close" } }]
+  }
+}

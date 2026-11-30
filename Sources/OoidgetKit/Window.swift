@@ -1,0 +1,187 @@
+import COoidgetApp
+import Foundation
+import Observation
+
+/// A window showing one root component, as SwiftUI's `Window` scene: the app pushes the root's state, hears its
+/// commands, and hears what the UI wrote itself (typing, toggles).
+///
+/// Lifetime: the app keeps each open window; when the window goes (`close()`, or its own close button), the host tells
+/// it once, the app lets go of it, and its handle is never used again - every call on a closed window does nothing.
+public final class Window: @unchecked Sendable {
+    /// The host's window while it is open.
+    private(set) var handle: OpaquePointer?
+    private var commands: [String: (JSON) -> Void] = [:]
+    private var anyCommand: ((String, JSON) -> Void)?
+    private var changed: ((JSON) -> Void)?
+    private var resized: ((Float, Float) -> Void)?
+    private var rootShown: ((String) -> Void)?
+    private var closing: (() -> Void)?
+    // (unowned: the app keeps its windows, not the other way round, so the app is freed when its owner lets go. This
+    //  assumes the order every host app keeps: the Application outlives its windows' use - windows are made from it,
+    //  used on its run loop, and closed or never touched again before its owner lets it go. A Window used after its
+    //  Application was freed traps here, by design, rather than reach a freed host.)
+    private unowned let application: Application
+
+    /// A window shown on screen.
+    public convenience init(_ app: Application, title: String, width: Int, height: Int, bundle: String, root: String)
+        throws
+    {
+        try self.init(app, root: root) { oo_window_new(app.handle, title, Int32(width), Int32(height), bundle, root) }
+    }
+
+    /// A window never shown: its state, commands, measures and lifetime without a screen (tests, headless hosts).
+    public convenience init(headless app: Application, width: Int, height: Int, bundle: String, root: String) throws {
+        try self.init(app, root: root) { oo_window_new_headless(app.handle, Int32(width), Int32(height), bundle, root) }
+    }
+
+    private init(_ app: Application, root: String, make: () -> OpaquePointer?) throws {
+        guard let h = make() else { throw OoidgetError.last("window \(root)") }
+        handle = h
+        application = app
+        app.windows.append(self)
+        // (the callbacks reach this object while the app keeps it: it does until the close callback, after which the
+        //  host calls none of them again)
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        oo_window_on_command(
+            h,
+            { ctx, method, params in
+                Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue().heard(
+                    String(cString: method!), String(cString: params!))
+            }, me)
+        oo_window_on_change(
+            h,
+            { ctx, patch in
+                Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue().wrote(String(cString: patch!))
+            }, me)
+        oo_window_on_resize(
+            h,
+            { ctx, width, height in
+                Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue().resized?(width, height)
+            }, me)
+        oo_window_on_root(
+            h,
+            { ctx, root in
+                Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue().rootShown?(String(cString: root!))
+            }, me)
+        oo_window_on_close(
+            h,
+            { ctx in
+                // (held here while it runs: the app lets go of it inside)
+                let window = Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue()
+                window.closed()
+            }, me)
+    }
+
+    /// Whether the window is still open.
+    public var isOpen: Bool { handle != nil }
+
+    public var title: String = "" { didSet { if let handle { oo_window_set_title(handle, title) } } }
+    /// Closes the window (the close handler runs before this returns).
+    public func close() { if let handle { oo_window_close(handle) } }
+
+    /// Members merged into the root's state, then drawn.
+    public func update(_ patch: JSON) {
+        if let handle { oo_window_set_state(handle, patch.text) }
+    }
+    /// An `Encodable` view state as the root's state (its members merged).
+    public func update<T: Encodable>(_ state: T) {
+        if let json = try? JSON(encoding: state) { update(json) }
+    }
+    /// The root's state as it is now (empty once closed).
+    public var state: JSON {
+        guard let handle else { return .object([:]) }
+        return JSON(text: String(cString: oo_window_state(handle))) ?? .object([:])
+    }
+    /// Another root of the bundle in this window, in place of the one shown, with its whole state: what `state` gave
+    /// when it was last shown, to come back to it as it was left, or nil for its own. The old root is left first, an
+    /// edit under way committed: its last commands and writes are told (to the command handlers and `onChange`), then
+    /// `onRoot`, once the new root is shown - before this returns, or, called from a command handler during input, once
+    /// the input is done. Nothing of the new root's state is told back to `onChange`. Does nothing once closed.
+    public func show(root: String, state: JSON? = nil) throws {
+        guard let handle else { return }
+        guard oo_window_set_root(handle, root, state?.text) != 0 else { throw OoidgetError.last("root \(root)") }
+    }
+
+    /// The text selected in the root: `{ anchor, focus, text }` (each end `{ path, layer, offset }`), or nil while
+    /// nothing is (or once closed).
+    public var selection: JSON? {
+        guard let handle, let json = JSON(text: String(cString: oo_window_selection(handle))), json != .null else {
+            return nil
+        }
+        return json
+    }
+    /// Selects as `selection` gives it, or clears the selection (nil). Does nothing once closed.
+    public func select(_ selection: JSON?) {
+        if let handle { oo_window_select(handle, selection?.text) }
+    }
+    /// `text` onto the clipboard the window's components copy to: the system's. False when it did not take it (or the
+    /// window is closed).
+    @discardableResult public func copy(_ text: String) -> Bool {
+        guard let handle else { return false }
+        return oo_window_copy_text(handle, text) != 0
+    }
+
+    /// The bundle's themes to apply (["dark"]).
+    public func themes(_ names: [String]) {
+        if let handle { oo_window_set_themes(handle, JSON.array(names.map(JSON.string)).text) }
+    }
+
+    /// A handler for one command the root sends (`{ "$cmd": "open", ... }` → `on("open")`).
+    public func on(_ method: String, _ handler: @escaping (JSON) -> Void) { commands[method] = handler }
+    /// A handler for every command without its own.
+    public func onAnyCommand(_ handler: @escaping (String, JSON) -> Void) { anyCommand = handler }
+    /// A handler for what the UI wrote into the root's state.
+    public func onChange(_ handler: @escaping (JSON) -> Void) { changed = handler }
+    /// A handler for the window going away (by `close()` or its own close button), once.
+    public func onClose(_ handler: @escaping () -> Void) { closing = handler }
+
+    /// A handler for a root `show` asked for being shown: the commands and writes told before it were the old root's.
+    public func onRoot(_ handler: @escaping (_ root: String) -> Void) { rootShown = handler }
+
+    /// A handler for the window's new size, in design units: once a frame while it changes, the latest, before the
+    /// frame that shows it.
+    public func onResize(_ handler: @escaping (_ width: Float, _ height: Float) -> Void) { resized = handler }
+    /// The window's size now, in design units; nil once closed.
+    public var size: (width: Float, height: Float)? {
+        guard let handle else { return nil }
+        var width: Float = 0
+        var height: Float = 0
+        return oo_window_size(handle, &width, &height) != 0 ? (width, height) : nil
+    }
+
+    /// `text`'s width as the window's components' scripts measure it (`measure(text, size, family)`): for breaking a
+    /// page's lines where the component will. 0 once closed.
+    public func textWidth(_ text: String, family: String, size: Float, weight: Int = 0) -> Float {
+        handle.map { oo_window_text_width_weight($0, family, size, Int32(weight), text) } ?? 0
+    }
+
+    /// The height `text` takes as a paragraph `width` wide, in `font` (nil: the UI's) at `size`. 0 once closed.
+    public func textHeight(_ text: String, font: String? = nil, size: Float, width: Float) -> Float {
+        handle.map { oo_window_text_height($0, font, size, width, text) } ?? 0
+    }
+
+    /// The root's state kept equal to `view()`, as a SwiftUI body: read once now, and again each time an
+    /// `@Observable` value it read changes (on the UI thread).
+    public func bind<T: Encodable>(_ view: @escaping () -> T) {
+        let next = withObservationTracking(view) { [weak self] in
+            self?.application.post { [weak self] in self?.bind(view) }
+        }
+        update(next)
+    }
+
+    private func heard(_ method: String, _ params: String) {
+        let json = JSON(text: params) ?? .object([:])
+        if let handler = commands[method] { handler(json) } else { anyCommand?(method, json) }
+    }
+    private func wrote(_ patch: String) {
+        if let json = JSON(text: patch) { changed?(json) }
+    }
+    /// The host's window is going: never touched again, and the app lets go of this.
+    private func closed() {
+        handle = nil
+        application.windows.removeAll { $0 === self }
+        let handler = closing
+        closing = nil
+        handler?()
+    }
+}

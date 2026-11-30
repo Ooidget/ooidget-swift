@@ -1,0 +1,16 @@
+{
+  "about": "A button: its label on a rounded face; a click sends its command.",
+  "widget": {
+    "size": [104, 32],
+    "state": { "label": "", "cmd": "" },
+    "role": "button",
+    "label": "s.label",
+    "focusable": true,
+    "cursor": "'pointer'",
+    "layers": [
+      { "name": "face", "shape": "rect", "radius": 7, "effects": [{ "type": "fill", "color": "{hello.button}" }] },
+      { "name": "label", "text": "s.label", "box": [0, 7, 104, 18], "size": 14, "color": "{hello.ink}", "align": "center" },
+      { "name": "focus", "shape": "rect", "radius": 8, "when": "ui.focusVisible", "effects": [{ "type": "stroke", "width": 3, "color": "{hello.focus}", "position": "inside" }] }
+    ]
+  }
+}

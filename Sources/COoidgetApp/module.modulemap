@@ -1,0 +1,6 @@
+// The host library's C API: ooidget_app.h, found by the -I its pkg-config file gives, linked from its -L.
+module COoidgetApp {
+    header "shim.h"
+    link "ooidget_app"
+    export *
+}
