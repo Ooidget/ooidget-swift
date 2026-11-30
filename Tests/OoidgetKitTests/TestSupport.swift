@@ -30,6 +30,8 @@ final class FakeScreen: Screen {
     let title: String
     var text = ""
     var count = 0
+    /// A long member, when it has any.
+    var items: [JSON] = []
     /// Commands heard, "method params".
     private(set) var heard: [String] = []
     private(set) var reported: [String] = []
@@ -47,7 +49,11 @@ final class FakeScreen: Screen {
         self.text = text
     }
 
-    var state: JSON { ["text": .string(text), "count": .number(Double(count))] }
+    var state: JSON {
+        var members: [String: JSON] = ["text": .string(text), "count": .number(Double(count))]
+        if !items.isEmpty { members["items"] = .array(items) }
+        return .object(members)
+    }
     func handle(_ command: String, _ params: JSON) -> [ScreenAction] {
         heard.append("\(command) \(params.text)")
         return answers[command] ?? []

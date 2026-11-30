@@ -6,10 +6,12 @@ and its logic, and depends on this package. The windows are ooidget-native's app
 
 | | |
 |---|---|
-| `OoidgetKit` | `Application`, `Window`, `JSON`: the host in Swift. `Screen`, `ScreenStack`, `ScreenWindow`: the app loop. `UIThread`: calls from other threads. `UIResources`, `BundleTokens`: the interface's files. `ScreenSnapshot`: screens drawn into PNGs. |
+| `OoidgetKit` | `Application`, `Window`, `JSON`: the host in Swift. `Screen`, `ScreenStack`, `ScreenWindow`: the app loop. `KitList`: the kit's list. `UIThread`: calls from other threads. `UIResources`, `BundleTokens`: the interface's files. `ScreenSnapshot`: screens drawn into PNGs. |
+| `OoidgetViews` | Components said in Swift. |
 | `OoidgetTesting` | For an app's tests: `SharedApplication`, `HostDrive` (input to a headless window), `StoredPNG`, `TemporaryFolder`. |
 | `build.sh` | Builds, tests, runs and installs an app (Linux, macOS). |
-| `tools/pack.mjs` | An app's `UI/src` packed into `UI/<id>.bundle.json`, its references checked. |
+| `tools/pack.mjs` | An app's `UI/src` packed into `UI/<id>.bundle.json`, with the kit's components it uses, its references checked. |
+| [`kit`](kit) | Components apps use by name: `ooidget_list`, `ooidget_list_row`. |
 | `tools/swift-types.mjs` | Swift types from components' interfaces. |
 | `cmake/OoidgetHost.cmake` | The host, built by an app that has CMake targets of its own. |
 | [`Examples/Hello`](Examples/Hello) | A whole app: two screens, under 100 lines of Swift. |
@@ -67,11 +69,93 @@ window, so tests drive it without one. `ScreenWindow` runs it: pushes the state 
 of the work it has left, shows screens in turn and goes back, and hands the app its own requests
 (`ScreenAction.app`). Everything runs on the UI thread; another thread (a server's) calls in through `UIThread`:
 
+A screen that is [`@Observable`](https://developer.apple.com/documentation/observation), or whose `state` reads an
+`@Observable` model, needs no command for a change to show: whatever changes what `state` read, the window pushes the
+members that differ, on the run loop and at most once a frame. Such values are changed on the UI thread.
+
+```swift
+@Observable final class ClockScreen: Screen {
+    let root = "clock"
+    let title = "Clock"
+    var time = ""  // set it from anywhere on the UI thread
+    var state: JSON { ["time": .string(time)] }
+    func handle(_ command: String, _ params: JSON) -> [ScreenAction] { [] }
+}
+```
+
 ```swift
 let ui = UIThread(app)
 let title = try ui.run { screen.title }   // from any other thread; waits for the UI thread
 // once app.run() returns: ui.shutDown(), then stop whatever calls in
 ```
+
+## Lists
+
+`ooidget_list` is a list of rows (a title, a detail at its end; 28 design units high) that builds only the rows in
+sight. A screen keeps a `KitList` for it:
+
+```swift
+@Observable final class BooksScreen: Screen {
+    let root = "books"
+    let title = "Books"
+    var books = KitList([KitList.Row(id: "b1", title: "Emma", detail: "1815")])
+
+    var state: JSON { .object(books.members) }  // rows, selected, scrollY
+    func handle(_ command: String, _ params: JSON) -> [ScreenAction] {
+        if case .opened(let row)? = books.handle(command, params) { return [.app(Open(book: row.id))] }
+        return []
+    }
+    func wrote(_ patch: JSON) { books.wrote(patch) }  // how far the wheel scrolled it
+}
+```
+
+```json
+{ "use": "ooidget_list", "frame": { "l": 0, "t": 0, "r": 0, "b": 0 },
+  "bind": { "rows": "rows", "selected": "selected", "scrollY": "scrollY" } }
+```
+
+- The selection is the screen's: a click or the arrows, Page, Home and End ask for one and for the scroll that shows
+  it (`listSelect`), which `handle` takes; a double click or Return opens (`listOpen`). Commands name a row by its
+  `id` (no two rows may share one), so one for a row since removed does nothing. Set `selection` yourself, and
+  `scroll(to:)` a row to put it at the top (or as near as the list's end lets it be) - after `handle`, to scroll
+  elsewhere than it asked. With no row selected, a step takes the first row in sight.
+- The app's `tokens.json` defines its colours in every theme: `list.page`, `list.ink`, `list.detail`,
+  `list.selection`, `list.focus`. `pack.mjs` fails for a theme that lacks one.
+- A component of the app's named `ooidget_list_row` draws the rows in place of the kit's.
+- Two lists on a screen: `KitList(rows, name: "book")` gives `bookRows`, `bookSelected` and `bookScrollY`; bind those,
+  and give the component `"props": { "name": "book" }`.
+- Rows are sent whole when any of them changes. A frame costs a little for every row, in sight or not (the core's
+  virtual lists place them all): around 10,000 rows a scrolled frame takes most of 16 ms.
+
+## Components in Swift
+
+`OoidgetViews` says components in Swift, made into the bundle as the app starts:
+
+```swift
+import OoidgetViews
+
+let button = Component(
+    "button", about: "A button.", size: (104, 32), state: ["label": ""],
+    module: "export const interaction = { click(s) { return { $cmd: 'press' }; } };"
+) {
+    Shape(name: "face").radius(7).fill("{page.button}")
+    Text("s.label").box(0, 7, 104, 18).size(14).color("{page.ink}").align(.center)
+}
+.role("button").label("s.label").focusable()
+
+let page = Component("page", about: "The first screen.", size: (480, 320)) {
+    Shape().fill("{page.paper}")
+    Child(button).frame(l: 20, t: 20, w: 104, h: 32).props(["label": "Greet"])
+}
+
+let bundle = try resources.bundle(adding: [page])  // the app's bundle, these and all they use: a window's `bundle`
+```
+
+A misspelled property or frame member does not compile; a child naming a component that is not there throws.
+Expressions, module code, tokens, state members and `{ fn }` names are strings, checked by nothing until they run.
+There are modifiers for the common properties of shapes (fill, stroke), texts and children; `.property(name, value)`
+sets any other. The kit's components come only through `pack.mjs`: a bundle has `ooidget_list` when a JSON component
+of the app uses it. An example: [HelloViewsTests](Tests/OoidgetViewsTests/HelloViewsTests.swift), Hello's screens.
 
 ## Typed state and commands
 
@@ -99,6 +183,6 @@ enum; a schema with no single type is `JSON`. Commands the screen is sent by oth
 
 ## Tests
 
-`./test.sh`: the tools' tests, the package's (headless) and the Hello example's pictures.
+`./test.sh`: the tools' tests, the packages' (headless) and the Hello example's pictures.
 
 Licence: Apache-2.0 ([LICENSE](LICENSE)).

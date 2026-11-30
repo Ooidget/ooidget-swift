@@ -27,6 +27,9 @@ extension ScreenWindowDelegate {
 /// sizes, the members of its state that changed are pushed to the window, and the work it has left is done in slices on
 /// the run loop. Used on the UI thread.
 ///
+/// A screen need not be told to push what is `@Observable`: when anything its `state` read changes, the window pushes
+/// it on the run loop, at most once a frame. (Such values are changed on the UI thread.)
+///
 /// The app keeps it while the window is open, and one a process: it takes the app's environment handler
 /// (`Application.onEnvironment`).
 public final class ScreenWindow {
@@ -35,19 +38,26 @@ public final class ScreenWindow {
     private let app: Application
     private weak var delegate: ScreenWindowDelegate?
     /// The state last pushed to the window (so only what changed is pushed).
-    private var pushed: [String: JSON] = [:]
+    private(set) var pushed: [String: JSON] = [:]
     /// A slice of its screen's work is posted to the run loop.
     private var working = false
     /// When its screen's work state was last pushed.
     private var workPushed: ContinuousClock.Instant?
+    /// What its screen's state read, for a change of it.
+    private let watch = StateWatch()
+    /// The pushes so far, and when the last was.
+    private var pushes = 0
+    private var lastPush = ContinuousClock.now
 
     /// The screen on top: the one the window shows, or is about to.
     public var screen: Screen { stack.top }
 
     /// A slice of a screen's work: well inside a frame at 60 Hz, with the frame's own drawing.
     public static let workSlice: Duration = .milliseconds(3)
-    /// How often, at most, the state a screen's work changes is pushed while it goes on: a frame at 60 Hz.
-    public static let workPushInterval: Duration = .milliseconds(16)
+    /// A frame at 60 Hz: how often, at most, an observed change is pushed.
+    public static let frame: Duration = .milliseconds(16)
+    /// How often, at most, the state a screen's work changes is pushed while it goes on.
+    public static let workPushInterval = frame
 
     /// A window on screen showing `screen`, at `width` x `height` design units, its roots from `bundle`.
     public convenience init(
@@ -117,18 +127,38 @@ public final class ScreenWindow {
 
     /// The screen's state members that differ from what its window has; then its work left, if any, posted.
     public func push() {
-        update(with: screen.state)
+        pushes += 1
+        lastPush = .now
+        let reading = pushes
+        let state = watch.read(
+            { screen.state },
+            changed: { [weak self] in
+                // (told before the value changes, so pushed from the run loop, after it did)
+                _ = self?.app.post { [weak self] in self?.pushChange(of: reading) }
+            })
+        update(with: state)
         postWork()
+    }
+
+    /// The push for a change of what push number `reading` read: not needed once another push was made, left to the
+    /// screen's work while that goes on (its end pushes everything), and a frame after the last at the soonest.
+    private func pushChange(of reading: Int) {
+        guard reading == pushes, window.isOpen, !working else { return }
+        let early = lastPush + Self.frame - .now
+        guard early <= .zero else { return after(early) { $0.pushChange(of: reading) } }
+        push()
     }
 
     /// The members of `state` that differ from what the window has, sent to it.
     private func update(with state: JSON) {
         guard case .object(let members) = state else { return }
         let changed = members.filter { pushed[$0.key] != $0.value }
+        // (every member kept, changed or not: the screen's own value compares with itself in no time, an equal copy -
+        // the window's, after going back - member by member)
+        pushed.merge(members) { $1 }
         guard !changed.isEmpty else { return }
         if !screen.keepsSelection(across: changed) { window.select(nil) }
         window.update(.object(changed))
-        pushed.merge(changed) { $1 }
     }
 
     /// A slice of the showing screen's work on the run loop, its state pushed after it (and the next slice posted,
@@ -179,10 +209,17 @@ public final class ScreenWindow {
 
     /// `command` to `screen` after `seconds`, on the UI thread, if it still shows then.
     private func later(_ seconds: Double, _ command: String, _ params: JSON, to origin: Screen) {
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
+        after(.seconds(seconds)) { shown in
+            guard shown.window.isOpen, shown.screen === origin else { return }
+            shown.perform(origin.handle(command, params), of: origin)
+        }
+    }
+
+    /// `work` on the UI thread after `delay`, while the app keeps this.
+    private func after(_ delay: Duration, _ work: @escaping (ScreenWindow) -> Void) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay / .seconds(1)) { [weak self] in
             _ = self?.app.post { [weak self] in
-                guard let self, window.isOpen, screen === origin else { return }
-                perform(origin.handle(command, params), of: origin)
+                if let self { work(self) }
             }
         }
     }

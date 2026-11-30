@@ -1,13 +1,14 @@
 //   hello                         the window
 //   hello --snapshot <folder>     its screens drawn offscreen into PNGs; no window
 import Foundation
+import Observation
 import OoidgetKit
 
 /// What a screen asks of the app: another screen.
 enum Request: Hashable { case about }
 
-/// The first screen: a greeting that counts.
-final class HelloScreen: Screen {
+/// The first screen: a greeting that counts. (`@Observable`: its window pushes what changes, whoever changes it.)
+@Observable final class HelloScreen: Screen {
     let root = "hello"
     let title = "Hello"
     private var count = 0
