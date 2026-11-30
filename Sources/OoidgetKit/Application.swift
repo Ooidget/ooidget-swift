@@ -48,9 +48,20 @@ public final class Application: @unchecked Sendable {
     /// Whether the image root serves this absolute path: the host's answer, before any caller opens the file.
     public func servesImage(_ path: String) -> Bool { oo_app_image_in_root(handle, path) != 0 }
 
+    /// The app's windows without the system's title bar, their roots filling them and drawing it: asked before the first
+    /// window is opened (it throws once one is). `titlebar`: the height, in design units, of the band at a root's top
+    /// that serves as it. Their `env.windowFrame` is "app" on Linux and Windows (the root draws the window's buttons;
+    /// Linux rounds the corners and, on KWin, has the compositor draw the desktop's shadow) and "overlay" on macOS (the
+    /// system's buttons over the root's top left, which keeps them room); `env.windowActive` and `env.windowMaximised`
+    /// tell its state.
+    public func useOwnFrame(titlebar: Float) throws {
+        guard oo_app_use_own_frame(handle, titlebar) != 0 else { throw OoidgetError.last("an own window frame") }
+    }
+
     /// What every window's components read as `env` (platform, desktop, windowFrame, windowButtons; dark when the system
-    /// tells it). One member is each window's own: `windowFrame` is "system" here, and a window whose compositor draws
-    /// it no frame (Wayland without xdg-decoration, known once it is shown) has "app" in its env instead.
+    /// tells it). One member is each window's own: `windowFrame` is "system" here (an own frame's, once asked for), and
+    /// a window may differ once it is shown: "app" where its compositor draws it no frame (Wayland without
+    /// xdg-decoration), "system" where it draws one the app asked not to have.
     public var environment: JSON { JSON(text: String(cString: oo_app_environment(handle))) ?? .object([:]) }
 
     private var environmentChanged: ((JSON) -> Void)?
