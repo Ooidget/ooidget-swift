@@ -1,0 +1,33 @@
+{
+  "about": "A list of rows, only those in sight built and drawn: the wheel and the keys scroll it, a click or an arrow asks for a row to be selected, a double click or Return for it to be opened. The selection, and the scroll that shows it, are the app's to set. Each row is an ooidget_list_row, 28 high.",
+  "interface": {
+    "props": {
+      "rows": { "type": "array", "description": "{ id, title, detail } each, no two of one id." },
+      "selected": { "type": "integer", "description": "The selected row's index; -1: none." },
+      "scrollY": { "type": "number", "description": "How far it is scrolled; past its end it shows the end. Written by the wheel." },
+      "label": { "type": "string", "description": "Its accessible name." },
+      "name": { "type": "string", "description": "Said by its commands: which list of a screen's sent them." }
+    },
+    "events": {
+      "listSelect": { "description": "A click or a key asks for a row to be selected, and for the scroll that shows it.", "params": { "type": "object", "properties": { "list": { "type": "string" }, "id": { "type": "string" }, "scrollY": { "type": "number" } }, "required": ["list", "id", "scrollY"] } },
+      "listOpen": { "description": "A row was double clicked, or Return pressed on the selected one.", "params": { "type": "object", "properties": { "list": { "type": "string" }, "id": { "type": "string" } }, "required": ["list", "id"] } }
+    }
+  },
+  "widget": {
+    "size": [240, 280],
+    "state": { "rows": [], "selected": -1, "scrollY": 0, "label": "", "name": "" },
+    "role": "listbox",
+    "label": "s.label",
+    "focusable": true,
+    "clip": true,
+    "virtual": true,
+    "scroll": { "y": "Math.max(0, Math.min(s.scrollY, s.rows.length * 28 - ui.h))" },
+    "layers": [
+      { "name": "page", "shape": "rect", "effects": [{ "type": "fill", "color": "{list.page}" }] },
+      { "name": "selection", "shape": "rect", "when": "s.selected >= 0", "boxExpr": "[0, s.selected * 28 - Math.max(0, Math.min(s.scrollY, s.rows.length * 28 - ui.h)), ui.w, 28]", "effects": [{ "type": "fill", "color": "{list.selection}" }] },
+      { "name": "focus", "shape": "rect", "when": "ui.focusVisible", "effects": [{ "type": "stroke", "width": 2, "color": "{list.focus}", "position": "inside" }] }
+    ],
+    "layout": { "dir": "column", "align": "stretch" },
+    "children": [{ "use": "ooidget_list_row", "each": "rows", "basis": 28, "bindItem": { "title": "title", "detail": "detail" } }]
+  }
+}
