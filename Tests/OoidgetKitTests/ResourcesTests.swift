@@ -30,6 +30,13 @@ import Testing
         #expect(unnamed.uiFont?.lastPathComponent == "mono.ttf")
     }
 
+    @Test func aFamilysFacesAreAllItsDeclarations() throws {
+        let ui = try folder(declared, fonts: ["mono.ttf", "italic.ttf", "face.ttf"])
+        let resources = try UIResources(folder: ui.url, name: "demo")
+        #expect(resources.faces(of: "Face").map { $0.file.lastPathComponent } == ["italic.ttf", "face.ttf"])
+        #expect(resources.faces(of: "None").isEmpty)
+    }
+
     @Test func aMissingFontOrBundleIsSaid() throws {
         let ui = try folder(declared, fonts: ["mono.ttf"])
         let font = #expect(throws: OoidgetError.self) { try UIResources(folder: ui.url, name: "demo") }

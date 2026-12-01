@@ -31,7 +31,8 @@ public final class Application: @unchecked Sendable {
         guard oo_app_add_font_file(handle, file) != 0 else { throw OoidgetError.last("font \(file)") }
     }
 
-    /// Register a TTF/OTF under a family name, which may differ from its embedded name. Call before opening windows.
+    /// Register a TTF/OTF under a family name, which may differ from its embedded name: for the windows open and those
+    /// opened after.
     public func addFont(file: String, family: String) throws {
         guard oo_app_add_font_face(handle, family, file) != 0 else {
             throw OoidgetError.last("font \(family) at \(file)")

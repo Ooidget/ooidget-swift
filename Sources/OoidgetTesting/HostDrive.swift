@@ -47,6 +47,8 @@ public struct HostDrive {
     public mutating func rightClick(_ x: Double, _ y: Double) { at("rightClick", x, y) }
     public mutating func set(_ state: JSON) { step("set", state) }
     public mutating func observe(_ name: String) { step("observe", .string(name)) }
+    /// The pointer left where it is long enough for the tooltip of the part it is on to show.
+    public mutating func rest() { step("rest") }
 
     public func file(_ name: String) -> URL { folder.url.appendingPathComponent(name + ".png") }
     public func png(_ name: String) throws -> StoredPNG { try StoredPNG(contentsOf: file(name)) }
@@ -108,6 +110,8 @@ public struct Seen {
     public var clipboard: String { json["clipboard"]?.string ?? "" }
     public var cursor: String { json["cursor"]?.string ?? "" }
     public var selection: JSON { json["selection"] ?? .null }
+    /// The tooltip shown; empty: none.
+    public var tooltip: String { json["tooltip"]?.string ?? "" }
 
     /// A part's box in the window, by its path.
     public func box(_ path: String) -> (x: Double, y: Double, w: Double, h: Double)? {

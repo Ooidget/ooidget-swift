@@ -38,6 +38,9 @@ public struct UIResources {
         fonts = try Self.fonts(of: json, in: folder, first: uiFamily(json))
     }
 
+    /// The bundle's faces declared under `family`, in its order.
+    public func faces(of family: String) -> [Font] { fonts.filter { $0.family == family } }
+
     /// A CSS font list's first family (`'Source Serif 4', Georgia` → Source Serif 4).
     public static func firstFamily(_ list: String) -> String {
         let first = list.split(separator: ",").first.map(String.init) ?? list
@@ -95,9 +98,19 @@ public struct UIResources {
 }
 
 extension Application {
-    /// The app with its interface's fonts: the interface face, and every face the bundle declares under its family.
-    public convenience init(name: String, resources: UIResources) throws {
+    /// The app with its interface's fonts: the interface face, and every face the bundle declares under its family -
+    /// but those of the families in `deferring`, left for `addFonts` when they are first wanted (a host reads each
+    /// face's file into memory as it registers it).
+    public convenience init(name: String, resources: UIResources, deferring: Set<String> = []) throws {
         try self.init(name: name, uiFont: resources.uiFont?.path)
-        for font in resources.fonts { try addFont(file: font.path, family: font.family) }
+        for font in resources.fonts where !deferring.contains(font.family) {
+            try addFont(file: font.path, family: font.family)
+        }
+    }
+
+    /// The faces `resources` declares under `family` registered, for the windows open and those after. Once a family:
+    /// a face registered again is kept twice.
+    public func addFonts(_ family: String, of resources: UIResources) throws {
+        for font in resources.faces(of: family) { try addFont(file: font.path, family: family) }
     }
 }
