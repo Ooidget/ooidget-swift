@@ -1,11 +1,12 @@
 {
-  "about": "A row of an ooidget_list: its title, and a detail at its end. An app's own component of this name takes its place.",
-  "interface": { "props": { "title": { "type": "string" }, "detail": { "type": "string" } } },
+  "about": "A row of an ooidget_list: its title, and a detail at its end; selected when it is the list's selected one, as a screen reader is told. An app's own component of this name takes its place.",
+  "interface": { "props": { "title": { "type": "string" }, "detail": { "type": "string" }, "listSelected": { "type": "integer", "description": "The list's selected row's index; -1: none." } } },
   "widget": {
     "size": [240, 28],
-    "state": { "title": "", "detail": "" },
+    "state": { "title": "", "detail": "", "index": 0, "listSelected": -1 },
     "role": "option",
     "label": "s.title",
+    "aria": { "selected": "s.index === s.listSelected" },
     "layers": [
       { "name": "title", "text": "s.title", "frame": { "l": 10, "t": 5, "r": 90, "h": 18 }, "size": 13, "color": "{list.ink}", "align": "left" },
       { "name": "detail", "text": "s.detail", "frame": { "r": 10, "t": 5, "w": 76, "h": 18 }, "size": 12, "color": "{list.detail}", "align": "right" }

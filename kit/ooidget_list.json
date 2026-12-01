@@ -28,6 +28,6 @@
       { "name": "focus", "shape": "rect", "when": "ui.focusVisible", "effects": [{ "type": "stroke", "width": 2, "color": "{list.focus}", "position": "inside" }] }
     ],
     "layout": { "dir": "column", "align": "stretch" },
-    "children": [{ "use": "ooidget_list_row", "each": "rows", "basis": 28, "bindItem": { "title": "title", "detail": "detail" } }]
+    "children": [{ "use": "ooidget_list_row", "each": "rows", "basis": 28, "bind": { "listSelected": "selected" }, "bindItem": { "title": "title", "detail": "detail" } }]
   }
 }

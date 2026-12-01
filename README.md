@@ -124,8 +124,11 @@ sight. A screen keeps a `KitList` for it:
 - A component of the app's named `ooidget_list_row` draws the rows in place of the kit's.
 - Two lists on a screen: `KitList(rows, name: "book")` gives `bookRows`, `bookSelected` and `bookScrollY`; bind those,
   and give the component `"props": { "name": "book" }`.
-- Rows are sent whole when any of them changes. A frame costs a little for every row, in sight or not (the core's
-  virtual lists place them all): around 10,000 rows a scrolled frame takes most of 16 ms.
+- A screen reader is told the rows in sight as a list box's options, the selected one as selected. A row of the app's
+  own says so by an `aria` of `{ "selected": "s.index === s.listSelected" }`: the list binds its selection to the
+  row's member `listSelected`.
+- Rows are sent whole when any of them changes. A frame costs a little for every row, in sight or not: the core makes
+  a view only for the rows in sight, but places them all.
 
 ## Components in Swift
 
