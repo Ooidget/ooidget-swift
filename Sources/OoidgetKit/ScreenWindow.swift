@@ -137,6 +137,8 @@ public final class ScreenWindow {
                 _ = self?.app.post { [weak self] in self?.pushChange(of: reading) }
             })
         update(with: state)
+        // (a title that follows the screen's state - a mark for unsaved changes - is the window's title too)
+        if window.title != screen.title { window.title = screen.title }
         postWork()
     }
 

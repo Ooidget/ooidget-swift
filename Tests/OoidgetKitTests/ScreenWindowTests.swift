@@ -55,6 +55,16 @@ import Testing
         }
     }
 
+    @Test func theWindowsTitleFollowsTheScreensOnPush() throws {
+        let screen = FakeScreen(text: "one")
+        try showing(screen) { _, shown, _ in
+            #expect(shown.window.title == "page")
+            screen.title = "page \u{2014} Edited"
+            shown.push()
+            #expect(shown.window.title == "page \u{2014} Edited")
+        }
+    }
+
     /// A patch the host refuses is refused whole, and not taken as the window's: sent again once it fits.
     @Test func aRefusedPushIsSentAgain() throws {
         let screen = FakeScreen("checked", text: "one")

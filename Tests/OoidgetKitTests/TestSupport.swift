@@ -32,7 +32,7 @@ let host = SharedApplication<Void> { (try Application(name: "ooidget-swift-tests
 /// A screen that records what it is told, and does what the test has it do.
 final class FakeScreen: Screen {
     let root: String
-    let title: String
+    var title: String
     var text = ""
     var count = 0
     /// A long member, when it has any.

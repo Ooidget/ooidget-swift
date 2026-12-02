@@ -16,6 +16,9 @@ public struct OoidgetError: Error, CustomStringConvertible {
 public final class Application: @unchecked Sendable {
     let handle: OpaquePointer
     var windows: [Window] = []
+    // (the file dialog responder, and the text the host is reading from its last answer)
+    var fileDialogResponder: ((FileDialogRequest) -> FileDialogAnswer)?
+    var responderAnswer: [CChar] = []
 
     /// - Parameter uiFont: the interface's face (a TTF/OTF file); `nil`: the platform's.
     public init(name: String, uiFont: String? = nil) throws {
@@ -24,7 +27,11 @@ public final class Application: @unchecked Sendable {
     }
     // `oo_app_free` runs, in Swift here, the work no window ran. An app whose threads call in through a `UIThread` calls
     // its `shutDown` before this is released, so work abandoned then never touches a freed screen.
-    deinit { oo_app_free(handle) }
+    deinit {
+        oo_app_free(handle)
+        // (the host stopped the timers: their handlers are let go)
+        TimerRegistry.shared.dropAll(of: self)
+    }
 
     /// Another face windows may name (a text's serif).
     public func addFont(file: String) throws {
