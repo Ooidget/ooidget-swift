@@ -81,6 +81,42 @@ public final class Window: @unchecked Sendable {
     /// is under way, once the input is done.
     public func close() { if let handle { oo_window_close(handle) } }
 
+    /// A token with which another window, of any process, may take the focus this one has; nil: none to be had.
+    public var activationToken: String? {
+        guard let handle else { return nil }
+        let token = String(cString: oo_window_activation_token(handle))
+        return token.isEmpty ? nil : token
+    }
+
+    /// The window brought to the front with such a token. False where it cannot be.
+    @discardableResult public func activate(_ token: String) -> Bool {
+        guard let handle else { return false }
+        return oo_window_activate(handle, token) != 0
+    }
+
+    /// The whole window drawn at `alpha` (0 clear, 1 as it is) by the compositor, whatever it draws. False where that cannot
+    /// be (the compositor has no alpha modifier; not Linux): draw the fade in the root instead.
+    @discardableResult public func setOpacity(_ alpha: Double) -> Bool {
+        guard let handle else { return false }
+        return oo_window_set_opacity(handle, Float(alpha)) != 0
+    }
+
+    /// An animation the host runs on its own timer (no clock of the app's): the window's opacity and size eased between
+    /// values over a duration - `{ "duration": ms, "delay": ms, "easing": "cubic-bezier(.22, 1, .36, 1)", "opacity":
+    /// [from, to], "width": [from, to], "height": [from, to], "order": "together" | "width-first" | "height-first" }`
+    /// (ooidget_app.h). A new one replaces one still going, from where each value is.
+    @discardableResult public func animate(_ spec: JSON) -> Bool {
+        guard let handle else { return false }
+        return oo_window_animate(handle, spec.text) != 0
+    }
+
+    /// The window's client area made `width` x `height` design units, its place kept: for a window that grows with what it
+    /// shows. False when it could not be (the reason in the host's last error).
+    @discardableResult public func resize(width: Int, height: Int) -> Bool {
+        guard let handle else { return false }
+        return oo_window_resize(handle, Int32(width), Int32(height)) != 0
+    }
+
     /// Members merged into the root's state, then drawn. The host checks them against the root's props: a patch that
     /// does not fit is refused whole, and said on standard error: false then (and once closed).
     @discardableResult public func update(_ patch: JSON) -> Bool {
