@@ -70,15 +70,20 @@ public struct HostDrive {
         process.executableURL = program
         process.arguments = [input.path]
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = try FileHandle(forWritingTo: output)
-        process.standardError = try FileHandle(forWritingTo: errors)
+        let outputHandle = try FileHandle(forWritingTo: output)
+        let errorsHandle = try FileHandle(forWritingTo: errors)
+        process.standardOutput = outputHandle
+        process.standardError = errorsHandle
         let ended = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in ended.signal() }
         try process.run()
-        guard ended.wait(timeout: .now() + Self.timeout) == .success else {
-            process.terminate()
-            throw OoidgetError(description: "the host's driver ran over \(Self.timeout) s")
-        }
+        let finished = ended.wait(timeout: .now() + Self.timeout) == .success
+        if !finished { process.terminate() }
+        // (closed before anything reads the files, not left to the handles' deinit: Windows refuses to read a file
+        //  another handle of this process still has open for writing - a sharing violation)
+        try? outputHandle.close()
+        try? errorsHandle.close()
+        guard finished else { throw OoidgetError(description: "the host's driver ran over \(Self.timeout) s") }
         let said = try String(contentsOf: errors, encoding: .utf8)
         guard process.terminationStatus == 0, let seen = JSON(text: try String(contentsOf: output, encoding: .utf8)),
             case .object(let observed) = seen
