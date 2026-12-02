@@ -16,6 +16,12 @@ public final class Window: @unchecked Sendable {
     private var resized: ((Float, Float) -> Void)?
     private var rootShown: ((String) -> Void)?
     private var closing: (() -> Void)?
+    // (the slots' handlers, registered by WindowSlots.swift's own trampolines: internal, as that file reads them)
+    var slotsChanged: (([String: SlotBox]) -> Void)?
+    var slotInput: ((String, SlotEvent) -> Void)?
+    // (the slot fills may come from any thread: the window they use is kept apart from `handle`, which only the UI
+    //  thread touches, and locked there)
+    let slotTarget: SlotTarget
     // (unowned: the app keeps its windows, not the other way round, so the app is freed when its owner lets go. This
     //  assumes the order every host app keeps: the Application outlives its windows' use - windows are made from it,
     //  used on its run loop, and closed or never touched again before its owner lets it go. A Window used after its
@@ -37,6 +43,7 @@ public final class Window: @unchecked Sendable {
     private init(_ app: Application, root: String, make: () -> OpaquePointer?) throws {
         guard let h = make() else { throw OoidgetError.last("window \(root)") }
         handle = h
+        slotTarget = SlotTarget(h)
         application = app
         app.windows.append(self)
         // (the callbacks reach this object while the app keeps it: it does until the close callback, after which the
@@ -222,7 +229,10 @@ public final class Window: @unchecked Sendable {
     /// The host's window is going: never touched again, and the app lets go of this.
     private func closed() {
         handle = nil
+        slotTarget.closed()
         application.windows.removeAll { $0 === self }
+        slotsChanged = nil
+        slotInput = nil
         let handler = closing
         closing = nil
         handler?()
