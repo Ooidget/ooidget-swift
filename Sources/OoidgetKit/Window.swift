@@ -16,9 +16,10 @@ public final class Window: @unchecked Sendable {
     private var resized: ((Float, Float) -> Void)?
     private var rootShown: ((String) -> Void)?
     private var closing: (() -> Void)?
-    // (the slots' handlers, registered by WindowSlots.swift's own trampolines: internal, as that file reads them)
+    // (the slots' handlers, registered by the slot wrappers' own trampolines: internal, as those files read them)
     var slotsChanged: (([String: SlotBox]) -> Void)?
     var slotInput: ((String, SlotEvent) -> Void)?
+    var slotCommand: ((String, SlotCommand) -> Void)?
     // (the slot fills may come from any thread: the window they use is kept apart from `handle`, which only the UI
     //  thread touches, and locked there)
     let slotTarget: SlotTarget
@@ -233,6 +234,7 @@ public final class Window: @unchecked Sendable {
         application.windows.removeAll { $0 === self }
         slotsChanged = nil
         slotInput = nil
+        slotCommand = nil
         let handler = closing
         closing = nil
         handler?()

@@ -70,7 +70,8 @@ func decodeSlots(_ text: String) -> [String: SlotBox] {
     return members.compactMapValues(slotBox)
 }
 
-private func slotBox(_ value: JSON) -> SlotBox? {
+/// A member of a box map as a box. Internal so the document wrappers decode a pick's `box` the same way.
+func slotBox(_ value: JSON) -> SlotBox? {
     guard case .array(let box) = value, box.count == 4,
         let x = box[0].number, let y = box[1].number, let w = box[2].number, let h = box[3].number
     else { return nil }
