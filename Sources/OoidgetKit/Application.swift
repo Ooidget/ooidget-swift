@@ -19,6 +19,9 @@ public final class Application: @unchecked Sendable {
     // (the file dialog responder, and the text the host is reading from its last answer)
     var fileDialogResponder: ((FileDialogRequest) -> FileDialogAnswer)?
     var responderAnswer: [CChar] = []
+    // (the same for reveals in the file manager)
+    var revealResponder: ((RevealRequest) -> RevealAnswer)?
+    var revealResponderAnswer: [CChar] = []
 
     /// - Parameter uiFont: the interface's face (a TTF/OTF file); `nil`: the platform's.
     public init(name: String, uiFont: String? = nil) throws {
@@ -82,14 +85,24 @@ public final class Application: @unchecked Sendable {
         public static let left = Edges(rawValue: 4)
         public static let right = Edges(rawValue: 8)
     }
-    public enum Keyboard: Int32, Sendable { case none = 0, exclusive = 1, onDemand = 2 }
+    public enum Keyboard: Int32, Sendable {
+        case none = 0
+        case exclusive = 1
+        case onDemand = 2
+    }
 
     /// The app's windows as desktop-shell layer surfaces (Wayland): placed by the compositor at the edges they are anchored
     /// to - one anchored to the bottom alone sits at the bottom, centred, always in the same place. Asked before the first
     /// window is opened. Throws where the system places windows (not Linux); where the compositor has no layer shell the
     /// windows are ordinary ones.
-    public func useLayer(anchors: Edges, margins: (top: Int, right: Int, bottom: Int, left: Int) = (0, 0, 0, 0), keyboard: Keyboard = .none) throws {
-        guard oo_app_use_layer(handle, Int32(anchors.rawValue), Int32(margins.top), Int32(margins.right), Int32(margins.bottom), Int32(margins.left), keyboard.rawValue) != 0
+    public func useLayer(
+        anchors: Edges, margins: (top: Int, right: Int, bottom: Int, left: Int) = (0, 0, 0, 0),
+        keyboard: Keyboard = .none
+    ) throws {
+        guard
+            oo_app_use_layer(
+                handle, Int32(anchors.rawValue), Int32(margins.top), Int32(margins.right), Int32(margins.bottom),
+                Int32(margins.left), keyboard.rawValue) != 0
         else { throw OoidgetError.last("a layer surface") }
     }
 

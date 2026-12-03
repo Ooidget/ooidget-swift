@@ -132,4 +132,88 @@ import Testing
         #expect(FileDialogAnswer(json: nil) == .cancelled())
         #expect(FileDialogAnswer(json: ["status": "weird"]) == .unavailable())
     }
+
+    // MARK: reveal in the file manager
+
+    private func existingFile() throws -> String {
+        let path = NSTemporaryDirectory() + "ooidget-reveal-\(UUID().uuidString).txt"
+        try "x".write(toFile: path, atomically: true, encoding: .utf8)
+        return path
+    }
+
+    @Test func aRevealIsAnsweredByTheResponderLaterAndOnce() throws {
+        try withWindow { app in
+            let path = try existingFile()
+            defer { try? FileManager.default.removeItem(atPath: path) }
+            var asked: [RevealRequest] = []
+            app.setRevealResponder {
+                asked.append($0)
+                return .shown
+            }
+            defer { app.setRevealResponder(nil) }
+            var answers: [RevealAnswer] = []
+            try app.reveal(path: path, select: false) { answers.append($0) }
+            #expect(answers.isEmpty)  // (never from inside the call)
+            #expect(runLoop(app) { !answers.isEmpty })
+            #expect(answers == [.shown] && asked == [RevealRequest(path: path, select: false)])
+        }
+    }
+
+    @Test func aRevealHeadlessWithNoResponderIsUnavailableAndAMissingPathIsMissing() throws {
+        try withWindow { app in
+            let path = try existingFile()
+            defer { try? FileManager.default.removeItem(atPath: path) }
+            var answers: [RevealAnswer] = []
+            try app.reveal(path: path) { answers.append($0) }  // (nothing is opened headless)
+            try app.reveal(path: path + ".gone") { answers.append($0) }
+            #expect(runLoop(app) { answers.count == 2 })
+            guard case .unavailable = answers[0], case .missing = answers[1] else {
+                Issue.record("not unavailable then missing: \(answers)")
+                return
+            }
+        }
+    }
+
+    @Test func theResponderIsNotAskedAboutAPathThatIsNotThere() throws {
+        try withWindow { app in
+            var asked = 0
+            app.setRevealResponder { _ in
+                asked += 1
+                return .shown
+            }
+            defer { app.setRevealResponder(nil) }
+            var answers: [RevealAnswer] = []
+            try app.reveal(path: "/nonexistent/ooidget/none.txt") { answers.append($0) }
+            #expect(runLoop(app) { answers.count == 1 })
+            guard case .missing = answers[0] else {
+                Issue.record("not missing: \(answers[0])")
+                return
+            }
+            #expect(asked == 0)
+        }
+    }
+
+    @Test func aBadRevealRequestOrNoWindowIsRefusedAtOnce() throws {
+        try withWindow { app in
+            #expect(throws: OoidgetError.self) { try app.reveal(path: "relative.txt") { _ in } }
+            #expect(throws: OoidgetError.self) { try app.reveal(path: "") { _ in } }
+        }
+        try host.with { app, _ in  // (no window open)
+            #expect(throws: OoidgetError.self) { try app.reveal(path: "/tmp") { _ in } }
+        }
+    }
+
+    @Test func theRevealRequestAndAnswerRoundTripThroughTheirJSON() {
+        let request = RevealRequest(path: "/a/b c.png", select: false)
+        #expect(RevealRequest(json: request.json) == request)
+        #expect(RevealRequest(json: ["path": "/x"]) == RevealRequest(path: "/x"))
+        #expect(RevealRequest(json: ["select": true]) == nil)
+        for answer: RevealAnswer in [
+            .shown, .missing(reason: "gone"), .unavailable(reason: "headless"), .unavailable(),
+        ] {
+            #expect(RevealAnswer(json: answer.json) == answer)
+        }
+        #expect(RevealAnswer(json: nil) == .unavailable())
+        #expect(RevealAnswer(json: ["status": "weird"]) == .unavailable())
+    }
 }
