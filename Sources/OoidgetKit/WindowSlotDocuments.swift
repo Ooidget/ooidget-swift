@@ -17,7 +17,7 @@ public struct SlotPick: Equatable, Sendable {
     public var path: String?
     /// The component the part is of.
     public var use: String?
-    /// The layer's id.
+    /// The layer's id, or its index in the component as text when the host has no id for it.
     public var layer: String?
     public var layerKind: String?
     /// The part's box.
@@ -58,6 +58,13 @@ private enum SlotGet: Int32 {
     case size = 5
 }
 
+/// A layer as text: the host sends its id as a string, or its index in the component as a whole number ("0").
+private func layerText(_ value: JSON?) -> String? {
+    if let text = value?.string { return text }
+    guard let number = value?.number, number >= 0, number == number.rounded(), number < 1e9 else { return nil }
+    return String(Int(number))
+}
+
 /// The host's pick JSON as a pick; nil when the text is not a JSON object. A pick without `"hit": true` is a miss, and a
 /// miss carries nothing even when the host adds members to it.
 func decodeSlotPick(_ text: String) -> SlotPick? {
@@ -65,7 +72,7 @@ func decodeSlotPick(_ text: String) -> SlotPick? {
     guard fields["hit"]?.bool == true else { return SlotPick(hit: false) }
     return SlotPick(
         hit: true, path: fields["path"]?.string, use: fields["use"]?.string,
-        layer: fields["layer"]?.string, layerKind: fields["layerKind"]?.string, box: fields["box"].flatMap(slotBox))
+        layer: layerText(fields["layer"]), layerKind: fields["layerKind"]?.string, box: fields["box"].flatMap(slotBox))
 }
 
 /// The host's command JSON as a command; nil when it is not one the app can act on (no method or no params), so a

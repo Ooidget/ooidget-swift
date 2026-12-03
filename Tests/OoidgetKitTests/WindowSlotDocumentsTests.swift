@@ -46,6 +46,13 @@ private let slotBundle: JSON = [
                     box: SlotBox(x: 1, y: 2, width: 3, height: 4)))
     }
 
+    @Test func aLayerIndexIsReadAsText() {
+        #expect(
+            decodeSlotPick(#"{"hit":true,"layer":2}"#)?.layer == "2", "the host sends an index when a layer has no id")
+        #expect(decodeSlotPick(#"{"hit":true,"layer":-1}"#)?.layer == nil)
+        #expect(decodeSlotPick(#"{"hit":true,"layer":1.5}"#)?.layer == nil)
+    }
+
     @Test func aMissCarriesNothing() {
         #expect(decodeSlotPick(#"{"hit":false}"#) == SlotPick(hit: false))
         #expect(
