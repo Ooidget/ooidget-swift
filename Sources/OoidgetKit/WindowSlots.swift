@@ -48,7 +48,7 @@ public enum SlotEvent: Equatable, Sendable {
     case up(x: Double, y: Double, w: Double, h: Double, modifiers: Modifiers)
     /// The secondary button released.
     case context(x: Double, y: Double, w: Double, h: Double, modifiers: Modifiers)
-    /// Notches of the wheel: + down (`dy`) or right (`dx`).
+    /// Notches of the wheel: + UP (`dy`, a wheel turned away from you, as a Windows wheel message) or right (`dx`).
     case wheel(x: Double, y: Double, w: Double, h: Double, dx: Double, dy: Double, modifiers: Modifiers)
     /// A virtual key pressed (`key`) or released (`keyup`).
     case key(key: Int, modifiers: Modifiers)
