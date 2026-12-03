@@ -46,6 +46,13 @@ public struct HostDrive {
     public mutating func shiftClick(_ x: Double, _ y: Double) { at("shiftClick", x, y) }
     public mutating func rightClick(_ x: Double, _ y: Double) { at("rightClick", x, y) }
     public mutating func set(_ state: JSON) { step("set", state) }
+    /// The keyboard focus moved, as `Window.focus` does; `Seen.accepted` says whether it was, `Seen.focusError` why not.
+    public mutating func focus(_ target: FocusTarget) { step("focus", target.json) }
+    /// The app's answers to a multi-line input's keys, by name with `Ctrl+`, `Alt+`, `Shift+` before it as held
+    /// (["Tab": .handled(text: "  ", caret: 2), "Shift+Tab": .default]); a key not named is the input's own.
+    public mutating func editKeys(_ replies: [String: EditKeyReply]) {
+        step("editKeys", .object(replies.mapValues { $0.json ?? .string("default") }))
+    }
     public mutating func observe(_ name: String) { step("observe", .string(name)) }
     /// The pointer left where it is long enough for the tooltip of the part it is on to show.
     public mutating func rest() { step("rest") }
@@ -115,6 +122,21 @@ public struct Seen {
     public var clipboard: String { json["clipboard"]?.string ?? "" }
     public var cursor: String { json["cursor"]?.string ?? "" }
     public var selection: JSON { json["selection"] ?? .null }
+    /// The focus as `Window.focused` gives it, and every move `onFocus` heard so far (nil: none).
+    public var focusNode: Focus? { Focus(json["focusNode"]) }
+    public var focusChanges: [Focus?] {
+        if case .array(let all)? = json["focusChanges"] { return all.map { Focus($0) } }
+        return []
+    }
+    /// Whether the last `focus` step found its node, and the host's reason when it did not.
+    public var accepted: Bool { json["accepted"]?.bool ?? false }
+    public var focusError: String { json["focusError"]?.string ?? "" }
+    /// The multi-line edit under way, and the keys the host offered the app so far.
+    public var editState: EditState? { EditState(json["editState"]) }
+    public var editKeys: [EditKey] {
+        if case .array(let all)? = json["editKeyEvents"] { return all.compactMap { EditKey($0) } }
+        return []
+    }
     /// The tooltip shown; empty: none.
     public var tooltip: String { json["tooltip"]?.string ?? "" }
 

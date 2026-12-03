@@ -20,6 +20,10 @@ public final class Window: @unchecked Sendable {
     var slotsChanged: (([String: SlotBox]) -> Void)?
     var slotInput: ((String, SlotEvent) -> Void)?
     var slotCommand: ((String, SlotCommand) -> Void)?
+    // (the focus and the edit's keys: WindowFocus.swift's. The answer to a key is a C string the host reads before the next)
+    var focusChanged: ((Focus?) -> Void)?
+    var editKeyHandler: ((EditKey) -> EditKeyReply)?
+    var editKeyAnswer: UnsafeMutablePointer<CChar>?
     // (the slot fills may come from any thread: the window they use is kept apart from `handle`, which only the UI
     //  thread touches, and locked there)
     let slotTarget: SlotTarget
@@ -79,6 +83,8 @@ public final class Window: @unchecked Sendable {
                 window.closed()
             }, me)
     }
+
+    deinit { free(editKeyAnswer) }
 
     /// Whether the window is still open.
     public var isOpen: Bool { handle != nil }
@@ -235,6 +241,10 @@ public final class Window: @unchecked Sendable {
         slotsChanged = nil
         slotInput = nil
         slotCommand = nil
+        focusChanged = nil
+        editKeyHandler = nil
+        free(editKeyAnswer)
+        editKeyAnswer = nil
         let handler = closing
         closing = nil
         handler?()
