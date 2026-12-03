@@ -184,6 +184,12 @@ A prop or parameter of `"type": ["string", "null"]`, or an object's property not
 enum; a schema with no single type is `JSON`. Commands the screen is sent by others (`clipboardFailed`, its own
 `.later`) are not the component's: match them by name first. What the component writes (`Screen.wrote`) is not typed.
 
+## Checking a module
+
+`app.checkModule(name:source:)` says whether a text compiles as an ES module, for an editor of components' modules: nil,
+or the engine's message with a line and a UTF-16 column (neither where it names no place). Nothing of the module runs and
+its imports are not looked for: what it throws at its top level, and an unknown import, show only as `app.call` loads it.
+
 ## Tests
 
 `./test.sh`: the tools' tests, the packages' (headless) and the Hello example's pictures.
