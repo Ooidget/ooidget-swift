@@ -3,7 +3,7 @@ import Foundation
 
 /// Who has the pointer and keys over a slot filled with a document: the document itself, or the app alone through
 /// `onSlotInput` while the document is inert - an editor's select and move tools, which drive it by its boxes and
-/// `pickSlot`.
+/// `pickSlot`. Of a document that has them, `onSlotInput` is told only a wheel turn, a key press or a release it did not use.
 public enum SlotMode: Int, Sendable {
     case document = 0
     case app = 1
