@@ -184,6 +184,15 @@ A prop or parameter of `"type": ["string", "null"]`, or an object's property not
 enum; a schema with no single type is `JSON`. Commands the screen is sent by others (`clipboardFailed`, its own
 `.later`) are not the component's: match them by name first. What the component writes (`Screen.wrote`) is not typed.
 
+## Closing
+
+A window closed by someone other than the app - its close button, the compositor, a root's `window.close`,
+`Window.requestClose()`, `Application.requestQuit()`, `.back` from the bottom screen - can be kept: a
+`ScreenWindowDelegate`'s `screenWindowShouldClose` (or, without a `ScreenWindow`, `Window.onCloseRequest`) answers false,
+has the screen ask the person, and closes with `window.close()`, which asks no one, once it may. An edit under way is
+committed first, so the screen judges all there is. A quit closes every window or none. With no say, nothing changes.
+`Application.quit()` ends the loop unasked, and a process told to end (SIGTERM) just ends: the library handles no signals.
+
 ## Checking a module
 
 `app.checkModule(name:source:)` says whether a text compiles as an ES module, for an editor of components' modules: nil,

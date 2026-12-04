@@ -11,6 +11,10 @@ public protocol ScreenWindowDelegate: AnyObject {
     func screenWindow(_ screenWindow: ScreenWindow, screenFor failure: Error) -> Screen?
     /// A failure the window met, to be logged.
     func screenWindow(_ screenWindow: ScreenWindow, met failure: Error)
+    /// Someone other than the app asks for the window to go (its close button, the compositor, a quit, back from its
+    /// bottom screen), its root's edit committed first: true lets it. False keeps it - the delegate has its screen ask
+    /// the person, say - and the app closes it with `window.close()` once it may.
+    func screenWindowShouldClose(_ screenWindow: ScreenWindow) -> Bool
     /// The window went (closed, or back from its bottom screen): the app lets go of the `ScreenWindow`.
     func screenWindowClosed(_ screenWindow: ScreenWindow)
 }
@@ -20,6 +24,7 @@ extension ScreenWindowDelegate {
     public func screenWindow(_ screenWindow: ScreenWindow, perform request: AnyHashable, of origin: Screen) {}
     public func screenWindow(_ screenWindow: ScreenWindow, screenFor failure: Error) -> Screen? { nil }
     public func screenWindow(_ screenWindow: ScreenWindow, met failure: Error) { print(failure) }
+    public func screenWindowShouldClose(_ screenWindow: ScreenWindow) -> Bool { true }
     public func screenWindowClosed(_ screenWindow: ScreenWindow) {}
 }
 
@@ -92,6 +97,7 @@ public final class ScreenWindow {
     /// The window's and the app's handlers. (Weak: the app lets go of this when its window closes.)
     private func listen() {
         window.onRoot { [weak self] _ in self?.stack.showedTop() }
+        window.onCloseRequest { [weak self] in self?.mayClose() ?? true }
         window.onClose { [weak self] in
             guard let self else { return }
             delegate?.screenWindowClosed(self)
@@ -100,6 +106,13 @@ public final class ScreenWindow {
         window.onAnyCommand { [weak self] method, params in self?.command(method, params) }
         window.onChange { [weak self] patch in self?.wrote(patch) }
         window.onResize { [weak self] width, height in self?.resized(width: Double(width), height: Double(height)) }
+    }
+
+    /// The delegate's say on a close asked of the window; kept, what the screen now shows is pushed.
+    private func mayClose() -> Bool {
+        let may = delegate?.screenWindowShouldClose(self) ?? true
+        if !may { push() }
+        return may
     }
 
     private func applyThemes() { window.themes(delegate?.themes(of: self) ?? []) }
@@ -195,8 +208,9 @@ public final class ScreenWindow {
         for action in actions {
             switch action {
             case .back:
-                // (the bottom screen's own: the window closes - the delegate lets go of this)
-                if stack.back() { navigate {} } else { window.close() }
+                // (the bottom screen's own: the window is asked to close, as by its close button, so an edit under way is
+                // committed before the delegate judges whether it may)
+                if stack.back() { navigate {} } else { window.requestClose() }
             case .copy(let text):
                 // (the clipboard did not take it: the screen says so)
                 if !window.copy(text) { perform(origin.handle("clipboardFailed", [:]), of: origin) }

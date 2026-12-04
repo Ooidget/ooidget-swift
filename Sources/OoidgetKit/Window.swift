@@ -16,6 +16,7 @@ public final class Window: @unchecked Sendable {
     private var resized: ((Float, Float) -> Void)?
     private var rootShown: ((String) -> Void)?
     private var closing: (() -> Void)?
+    private var closeRequested: (() -> Bool)?
     // (the slots' handlers, registered by the slot wrappers' own trampolines: internal, as those files read them)
     var slotsChanged: (([String: SlotBox]) -> Void)?
     var slotInput: ((String, SlotEvent) -> Void)?
@@ -90,10 +91,17 @@ public final class Window: @unchecked Sendable {
     public var isOpen: Bool { handle != nil }
 
     public var title: String = "" { didSet { if let handle { oo_window_set_title(handle, title) } } }
-    /// Closes the window: its root is left first, as by `show` (an edit under way committed, its last commands and
-    /// writes told), then the close handler runs - before this returns, or, called from a command handler while an edit
+    /// Closes the window, asking no one (`onCloseRequest` is for others' requests): its root is left first, as by `show`
+    /// (an edit under way committed, its last commands and writes told), then the close handler runs - before this returns, or, called from a command handler while an edit
     /// is under way, once the input is done.
     public func close() { if let handle { oo_window_close(handle) } }
+
+    /// The window asked to close, as its close button does: answered from the run loop, where `onCloseRequest` has its
+    /// say. False when it could not be asked (the window is closed).
+    @discardableResult public func requestClose() -> Bool {
+        guard let handle else { return false }
+        return oo_window_request_close(handle) != 0
+    }
 
     /// A token with which another window, of any process, may take the focus this one has; nil: none to be had.
     public var activationToken: String? {
@@ -192,6 +200,23 @@ public final class Window: @unchecked Sendable {
     /// A handler for the window going away (by `close()` or its own close button), once.
     public func onClose(_ handler: @escaping () -> Void) { closing = handler }
 
+    /// A say in the window's closing when someone other than the app asks for it - its close button, the compositor, a
+    /// root's "window.close" command, `requestClose`, `Application.requestQuit`: true lets it close, false keeps it (to
+    /// ask the person first, say, then `close()`, which asks no one). Asked on the UI thread, an edit under way in the
+    /// root committed and told first. nil (the default): no say, every request closes.
+    public func onCloseRequest(_ handler: (() -> Bool)?) {
+        closeRequested = handler
+        guard let handle else { return }
+        guard handler != nil else { return oo_window_on_close_request(handle, nil, nil) }
+        oo_window_on_close_request(
+            handle,
+            { ctx in
+                // (held here while it runs: the handler may close the window, and the app then lets go of it)
+                let window = Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue()
+                return window.closeRequested?() ?? true ? 1 : 0
+            }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
     /// A handler for a root `show` asked for being shown: the commands and writes told before it were the old root's.
     public func onRoot(_ handler: @escaping (_ root: String) -> Void) { rootShown = handler }
 
@@ -243,6 +268,7 @@ public final class Window: @unchecked Sendable {
         slotCommand = nil
         focusChanged = nil
         editKeyHandler = nil
+        closeRequested = nil
         free(editKeyAnswer)
         editKeyAnswer = nil
         let handler = closing

@@ -148,7 +148,11 @@ public final class Application: @unchecked Sendable {
 
     /// Runs until the last window closes or `quit`.
     public func run() { oo_app_run(handle) }
+    /// Ends the run loop at once, asking no window (the app's own decision).
     public func quit() { oo_app_quit(handle) }
+    /// The person asking to quit: from the run loop every window has its say (`Window.onCloseRequest`); all willing, they
+    /// close and the loop ends; one refusing, none is closed and the app goes on. False when it could not be asked.
+    @discardableResult public func requestQuit() -> Bool { oo_app_request_quit(handle) != 0 }
 
     /// `work` on the UI thread, soon; callable from any thread. `false` when the app has no window to run it.
     @discardableResult

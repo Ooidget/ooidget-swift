@@ -109,7 +109,7 @@ import Testing
     @Test func screensOpenOverEachOtherAndBackRestoresTheState() throws {
         let first = FakeScreen(text: "first")
         first.answers["next"] = [.app(Request.details)]
-        try showing(first) { _, shown, delegate in
+        try showing(first) { app, shown, delegate in
             shown.command("next", [:])
             #expect(delegate.requests == [AnyHashable(Request.details)])
             shown.window.update(["extra": 7])
@@ -123,7 +123,8 @@ import Testing
             // (back from the bottom: the window goes, and the delegate hears it once)
             first.answers["close"] = [.back]
             shown.command("close", [:])
-            #expect(!shown.window.isOpen && delegate.closed == 1)
+            let gone = runLoop(app) { !shown.window.isOpen }
+            #expect(gone && delegate.closed == 1)
             // (a window gone takes no text: its screen is told)
             shown.perform([.copy("x")], of: first)
             #expect(first.heard.last == "clipboardFailed {}")
