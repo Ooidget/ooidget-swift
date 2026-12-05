@@ -1,0 +1,82 @@
+import Foundation
+import OoidgetUTType
+
+/// A field's editing as the person left it: the caret and where the selection began, in characters.
+struct TextEdit: Equatable {
+    var caret = 0
+    var anchor = 0
+    var range: Range<Int> { min(caret, anchor)..<max(caret, anchor) }
+}
+
+/// A menu that is open: its buttons, where it hangs, and what had the focus.
+struct OpenMenu {
+    var items: [MenuItem]
+    var origin: CGPoint
+    var width = 0.0
+}
+
+/// What the person's input has made of the window, beside the views' own state: what is under the pointer, pressed,
+/// focused and scrolled, and an open menu.
+@MainActor final class Interaction {
+    var hovered: Set<String> = []
+    var pressed: String?
+    var focus: String?
+    var edits: [String: TextEdit] = [:]
+    var scrolls: [String: CGPoint] = [:]
+    var menu: OpenMenu?
+    var tooltip: (id: String, text: String, at: CGPoint)?
+    var pointer = CGPoint.zero
+    var chooseFiles:
+        (_ types: [UTType], _ multiple: Bool, _ done: @escaping @MainActor (Result<[URL], any Error>?) -> Void) -> Void =
+            { _, _, done in done(nil) }
+    /// Something changed that the next frame shows.
+    var changed: () -> Void = {}
+}
+
+/// A button of a menu, an alert or a dialog, or the line between two.
+struct MenuItem {
+    var title = ""
+    var role: ButtonRole?
+    var selected = false
+    var enabled = true
+    var action: (@MainActor () -> Void)?
+    var isDivider: Bool { action == nil && title.isEmpty }
+}
+
+/// A part of the frame that input can reach: its box as far as it shows, and what it does.
+struct Region {
+    var id: String
+    var rect: CGRect
+    /// The whole box, where `rect` is cut by what holds it.
+    var frame: CGRect
+    /// Takes the pointer and the wheel from everything under it (a sheet's veil).
+    var blocks = false
+    var press: (@MainActor () -> Void)?
+    var down: (@MainActor (CGPoint) -> Void)?
+    var drag: (@MainActor (CGPoint) -> Void)?
+    var hover: (@MainActor (Bool) -> Void)?
+    var context: (@MainActor (CGPoint) -> Void)?
+    var scroll: (@MainActor (Double, Double) -> Bool)?
+    var keys: KeyTaker?
+    var tooltip: String?
+    var shortcut: KeyboardShortcut?
+    /// The presentation it is in: 0 the window itself.
+    var layer = 0
+}
+
+/// A part that can have the keyboard focus.
+struct KeyTaker {
+    /// A virtual key: true when it was used.
+    var key: @MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool
+    var type: (@MainActor (String) -> Void)?
+}
+
+/// A part of the frame as a screen reader or a test names it.
+public struct Element: Equatable, Sendable {
+    public var role: String
+    public var label: String
+    public var value: String
+    public var frame: CGRect
+    public var enabled: Bool
+    public var selected: Bool
+}

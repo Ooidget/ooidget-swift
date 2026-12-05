@@ -1,0 +1,441 @@
+public import Foundation
+public import OoidgetUTType
+
+/// A view that changes the environment of its content, the nodes it comes to, or both.
+public struct Modified<Content: View>: Primitive {
+    let content: Content
+    var environment: (inout EnvironmentValues) -> Void = { _ in }
+    var wrap: @MainActor (Node, Context) -> Node = { node, _ in node }
+
+    func nodes(_ context: Context) -> [Node] {
+        let inner = context.with(environment).child("m")
+        let nodes = inner.resolve(content)
+        // (each of several nodes is a part of its own: hovered, pressed and remembered apart)
+        func own(_ index: Int, of count: Int, _ base: Context) -> Context {
+            count > 1 ? base.child("\(index)") : base
+        }
+        return nodes.enumerated().map { index, node in
+            let mine = own(index, of: nodes.count, context)
+            // (a modifier goes on a section's rows, not around the section, which its container takes apart)
+            if let section = node as? SectionNode {
+                let rows = section.rows.enumerated().map { wrap($1, own($0, of: section.rows.count, mine)) }
+                return SectionNode(header: section.header, rows: rows, footer: section.footer)
+            }
+            return node is ItemNode ? node : wrap(node, mine)
+        }
+    }
+}
+
+/// A view that does something as it is resolved, once for all the nodes it comes to.
+struct Attached<Content: View>: Primitive {
+    let content: Content
+    let name: String
+    let attach: @MainActor (Context) -> Void
+    func nodes(_ context: Context) -> [Node] {
+        let inner = context.child(name)
+        let nodes = inner.child("content").resolve(content)
+        attach(inner)
+        return nodes
+    }
+}
+
+extension View {
+    func environment(changing change: @escaping (inout EnvironmentValues) -> Void) -> Modified<Self> {
+        Modified(content: self, environment: change)
+    }
+    func wrapped(_ wrap: @escaping @MainActor (Node, Context) -> Node) -> Modified<Self> {
+        Modified(content: self, wrap: wrap)
+    }
+    func around(_ draw: @escaping @MainActor (Node, CGRect, inout Canvas) -> Void) -> Modified<Self> {
+        wrapped { node, _ in AroundNode(node, draw) }
+    }
+    func attached(_ name: String, _ attach: @escaping @MainActor (Context) -> Void) -> Attached<Self> {
+        Attached(content: self, name: name, attach: attach)
+    }
+
+    public func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {
+        environment(changing: { $0[keyPath: path] = value })
+    }
+    public func font(_ font: Font?) -> some View { environment(changing: { $0.font = font }) }
+    public func foregroundStyle<S: ShapeStyle>(_ style: S) -> some View {
+        environment(changing: { $0.foreground = AnyShapeStyle(style) })
+    }
+    public func tint(_ color: Color?) -> some View { environment(changing: { $0.tint = color }) }
+    public func lineLimit(_ limit: Int?) -> some View { environment(changing: { $0.lineLimit = limit }) }
+    public func lineSpacing(_ spacing: CGFloat) -> some View { environment(changing: { $0.lineSpacing = spacing }) }
+    public func truncationMode(_ mode: Text.TruncationMode) -> some View {
+        environment(changing: { $0.truncationMode = mode })
+    }
+    public func multilineTextAlignment(_ alignment: TextAlignment) -> some View {
+        environment(changing: { $0.textAlignment = alignment })
+    }
+    /// Digits are not set to one width: the substitute face's own are used.
+    public func monospacedDigit() -> some View { environment(changing: { _ in }) }
+    public func monospaced() -> some View { environment(changing: { $0.font = ($0.font ?? .body).monospaced() }) }
+    /// Accepted; text cannot be selected yet.
+    public func textSelection(_ selectability: TextSelectability) -> some View { environment(changing: { _ in }) }
+    public func controlSize(_ size: ControlSize) -> some View {
+        environment(changing: {
+            $0.controlSize = size
+            if size == .small || size == .mini { $0.font = $0.font ?? .subheadline }
+        })
+    }
+    public func disabled(_ disabled: Bool) -> some View {
+        environment(changing: { $0.isEnabled = $0.isEnabled && !disabled })
+    }
+    public func buttonStyle<S: PrimitiveButtonStyle>(_ style: S) -> some View {
+        environment(changing: {
+            $0.buttonStyle = style
+            $0.customButtonStyle = nil
+        })
+    }
+    public func buttonStyle<S: ButtonStyle>(_ style: S) -> some View {
+        environment(changing: { $0.customButtonStyle = style })
+    }
+    public func toggleStyle<S: ToggleStyle>(_ style: S) -> some View {
+        environment(changing: { $0.toggleStyle = style._kind })
+    }
+    public func labelStyle<S: LabelStyle>(_ style: S) -> some View {
+        environment(changing: { $0.iconOnlyLabels = style._iconOnly })
+    }
+    public func textFieldStyle<S: TextFieldStyle>(_ style: S) -> some View {
+        environment(changing: {
+            $0.roundedFields = style._kind.rounded
+            $0.plainFields = style._kind.plain
+        })
+    }
+    /// Accepted: a list is drawn by where it is.
+    public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
+    /// Accepted: only the grouped style is drawn.
+    public func formStyle<S: FormStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
+    public func alternatingRowBackgrounds() -> some View { environment(changing: { $0.alternatingRows = true }) }
+    public func labelsHidden() -> some View { environment(changing: { $0.labelsHidden = true }) }
+
+    public func padding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View {
+        wrapped { node, _ in PaddingNode(node, edges: edges, length: Double(length ?? 16)) }
+    }
+    public func padding(_ length: CGFloat) -> some View { padding(.all, length) }
+    public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
+        wrapped { node, _ in
+            FrameNode(
+                node, width: .init(fixed: width.map { Double($0) }), height: .init(fixed: height.map { Double($0) }),
+                alignment: alignment)
+        }
+    }
+    public func frame(
+        minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil, minHeight: CGFloat? = nil,
+        idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil, alignment: Alignment = .center
+    ) -> some View {
+        wrapped { node, _ in
+            FrameNode(
+                node, width: .init(least: minWidth.map { Double($0) }, most: maxWidth.map { Double($0) }),
+                height: .init(least: minHeight.map { Double($0) }, most: maxHeight.map { Double($0) }),
+                alignment: alignment)
+        }
+    }
+    public func fixedSize() -> some View { fixedSize(horizontal: true, vertical: true) }
+    public func fixedSize(horizontal: Bool, vertical: Bool) -> some View {
+        wrapped { node, _ in FixedNode(node, horizontal: horizontal, vertical: vertical) }
+    }
+
+    public func background<S: ShapeStyle>(_ style: S) -> some View { background(style, in: Rectangle()) }
+    public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T) -> some View {
+        let style = AnyShapeStyle(style)
+        let radius = Double(shape._cornerRadius)
+        return wrapped { node, context in
+            LayeredNode(
+                node, ShapeNode(radius: radius, style: style, line: nil, tint: context.environment.tint), above: false,
+                alignment: .center)
+        }
+    }
+    public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
+        let layer = content()
+        return wrapped { node, context in
+            var inner = context.child("overlay")
+            inner.environment.stackAxis = nil
+            let parts = inner.resolve(layer)
+            return parts.isEmpty
+                ? node : LayeredNode(node, ZStackNode(parts, alignment: alignment), above: true, alignment: alignment)
+        }
+    }
+    public func overlay<V: View>(_ layer: V, alignment: Alignment = .center) -> some View {
+        overlay(alignment: alignment) { layer }
+    }
+    public func opacity(_ value: Double) -> some View {
+        around { node, rect, canvas in
+            if value <= 0 { return }
+            if value < 1 { canvas.painter.pushOpacity(value) }
+            node.place(rect, &canvas)
+            if value < 1 { canvas.painter.popOpacity() }
+        }
+    }
+    public func scaleEffect(_ scale: CGFloat) -> some View {
+        around { node, rect, canvas in
+            canvas.painter.pushTransform(scale: Double(scale), around: CGPoint(x: rect.midX, y: rect.midY))
+            node.place(rect, &canvas)
+            canvas.painter.popTransform()
+        }
+    }
+    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View {
+        around { node, rect, canvas in node.place(rect.offsetBy(dx: x, dy: y), &canvas) }
+    }
+    public func shadow(color: Color = Color.black.opacity(0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0)
+        -> some View
+    {
+        around { node, rect, canvas in
+            // (the shadow of the view's box, not of its outline)
+            canvas.painter.shadow(
+                .rounded(rect, 8), canvas.rgba(color), sigma: Double(radius) / 2, dx: Double(x), dy: Double(y))
+            node.place(rect, &canvas)
+        }
+    }
+    public func clipShape<S: Shape>(_ shape: S) -> some View {
+        let radius = Double(shape._cornerRadius)
+        return around { node, rect, canvas in canvas.clipped(rect, radius: radius) { node.place(rect, &$0) } }
+    }
+    /// Accepted: a view is pressed anywhere in its box.
+    public func contentShape<S: Shape>(_ shape: S) -> some View { environment(changing: { _ in }) }
+    /// Not drawn: the content shows unmasked.
+    public func mask<V: View>(_ mask: V) -> some View { environment(changing: { _ in }) }
+    /// Accepted: input goes to what is under the pointer.
+    public func allowsHitTesting(_ allows: Bool) -> some View { environment(changing: { _ in }) }
+    /// A veil in place of glass: nothing under it is blurred or refracted.
+    public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
+        background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: shape)
+    }
+    /// Nothing is animated: changes show at once.
+    public func animation<V: Equatable>(_ animation: Animation?, value: V) -> some View {
+        environment(changing: { _ in })
+    }
+    public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
+    /// Accepted: no scroll bars are drawn.
+    public func scrollIndicators(_ visibility: ScrollIndicatorVisibility) -> some View {
+        environment(changing: { _ in })
+    }
+
+    public func help<S: StringProtocol>(_ text: S) -> some View {
+        let words = String(text)
+        return wrapped { node, context in
+            let id = context.path + "/help"
+            return AroundNode(node) { node, rect, canvas in
+                node.place(rect, &canvas)
+                canvas.region(id, rect) { $0.tooltip = words }
+            }
+        }
+    }
+    public func accessibilityLabel<S: StringProtocol>(_ text: S) -> some View {
+        let words = String(text)
+        return wrapped { node, _ in NamedNode(node, name: words) }
+    }
+    public func keyboardShortcut(_ shortcut: KeyboardShortcut) -> some View {
+        wrapped { node, _ in
+            node.find(ButtonNode.self)?.shortcut = shortcut
+            return node
+        }
+    }
+    public func tag<V: Hashable>(_ tag: V) -> some View {
+        let value = AnyHashable(tag)
+        return wrapped { node, _ in TagNode(node, tag: value) }
+    }
+    public func id<ID: Hashable>(_ id: ID) -> some View { Identified(content: self, identity: String(reflecting: id)) }
+    public func selectionDisabled(_ disabled: Bool = true) -> some View {
+        wrapped { node, _ in disabled ? UnselectableNode(node) : node }
+    }
+
+    public func task(_ action: @escaping @MainActor () async -> Void) -> some View {
+        attached("task") { context in context.graph.startOnce(context.path, action) }
+    }
+    public func onChange<V: Equatable>(of value: V, initial: Bool = false, _ action: @escaping @MainActor () -> Void)
+        -> some View
+    {
+        attached("onChange") { context in
+            let before = context.graph.replace(context.path, with: value)
+            if before.map({ $0 != value }) ?? initial { context.graph.afterRender.append(action) }
+        }
+    }
+    public func onAppear(perform action: @escaping @MainActor () -> Void) -> some View {
+        attached("onAppear") { context in context.graph.presence(context.path, appeared: action, disappeared: nil) }
+    }
+    public func onDisappear(perform action: @escaping @MainActor () -> Void) -> some View {
+        attached("onDisappear") { context in context.graph.presence(context.path, appeared: nil, disappeared: action) }
+    }
+    public func onHover(perform action: @escaping @MainActor (Bool) -> Void) -> some View {
+        wrapped { node, context in
+            let id = context.path + "/hover"
+            return AroundNode(node) { node, rect, canvas in
+                canvas.region(id, rect) { $0.hover = action }
+                node.place(rect, &canvas)
+            }
+        }
+    }
+    public func onSubmit(_ action: @escaping @MainActor () -> Void) -> some View {
+        wrapped { node, _ in
+            node.find(FieldNode.self)?.submit = action
+            return node
+        }
+    }
+
+    public func navigationTitle<S: StringProtocol>(_ title: S) -> some View {
+        let words = String(title)
+        // (the innermost title is resolved first, and is the window's)
+        return attached("title") { context in context.pass.title = context.pass.title ?? words }
+    }
+    public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View {
+        wrapped { node, _ in
+            ColumnWidthNode(
+                node, width: .init(least: Double(min ?? ideal), ideal: Double(ideal), most: Double(max ?? ideal)))
+        }
+    }
+    public func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View {
+        let items = content()
+        return attached("toolbar") { context in
+            var inner = context.child("items")
+            inner.environment.place = .toolbar
+            context.pass.toolbar += inner.resolve(items)
+        }
+    }
+    public func searchable(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: String = "Search"
+    ) -> some View {
+        wrapped { node, context in
+            var inner = context.child("search")
+            inner.environment = EnvironmentValues()
+            let field = FieldNode(title: prompt, text: text, prompt: prompt, secure: false, context: inner)
+            field.searches = true
+            let held = PaddingNode(PaddingNode(field, edges: .horizontal, length: 10), edges: .vertical, length: 9)
+            guard context.environment.place == .sidebar else {
+                return StackNode(axis: .vertical, spacing: 0, alignment: .center, children: [held, node])
+            }
+            context.pass.sidebarSearch = held
+            return node
+        }
+    }
+
+    public func sheet<Item: Identifiable, V: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> V)
+        -> some View
+    {
+        attached("sheet") { context in
+            guard let shown = item.wrappedValue else { return }
+            context.present(String(reflecting: shown.id), close: { item.wrappedValue = nil }) {
+                $0.single(content(shown))
+            }
+        }
+    }
+    public func alert<A: View, M: View>(
+        _ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
+    ) -> some View {
+        dialog("alert", title, isPresented, actions(), message())
+    }
+    public func confirmationDialog<A: View, M: View>(
+        _ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
+    ) -> some View {
+        dialog("confirmation", title, isPresented, actions(), message())
+    }
+    private func dialog<A: View, M: View>(
+        _ name: String, _ title: String, _ isPresented: Binding<Bool>, _ actions: A, _ message: M
+    ) -> some View {
+        attached(name) { context in
+            guard isPresented.wrappedValue else { return }
+            let close: @MainActor () -> Void = { isPresented.wrappedValue = false }
+            context.present("panel", close: close) { inner in
+                var items = inner.child("actions").items(actions)
+                if items.isEmpty { items = [MenuItem(title: "OK", role: .cancel)] }
+                return inner.single(AlertPanel(title: title, message: message, items: items, close: close))
+            }
+        }
+    }
+    public func contextMenu<V: View>(@ViewBuilder menuItems: () -> V) -> some View {
+        let content = menuItems()
+        return wrapped { node, context in
+            let id = context.path + "/context"
+            let items = context.child("context").items(content)
+            let interaction = context.interaction
+            return AroundNode(node) { node, rect, canvas in
+                canvas.region(id, rect) {
+                    $0.context = { point in interaction.menu = OpenMenu(items: items, origin: point) }
+                }
+                node.place(rect, &canvas)
+            }
+        }
+    }
+    public func fileImporter(
+        isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool,
+        onCompletion: @escaping @MainActor (Result<[URL], any Error>) -> Void,
+        onCancellation: @escaping @MainActor () -> Void = {}
+    ) -> some View {
+        attached("fileImporter") { context in
+            let asked = context.graph.storage(context.path, initial: false)
+            guard isPresented.wrappedValue, !asked.value else { return }
+            let interaction = context.interaction
+            context.graph.afterRender.append {
+                asked.value = true
+                interaction.chooseFiles(allowedContentTypes, allowsMultipleSelection) { result in
+                    asked.value = false
+                    isPresented.wrappedValue = false
+                    if let result { onCompletion(result) } else { onCancellation() }
+                }
+            }
+        }
+    }
+    /// Never called: the host delivers no drags from other programs.
+    public func dropDestination<T>(
+        for type: T.Type, action: @escaping @MainActor ([T], CGPoint) -> Bool,
+        isTargeted: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) -> some View {
+        environment(changing: { _ in })
+    }
+}
+
+/// A view that is another one, with its own state, when its id changes.
+struct Identified<Content: View>: Primitive {
+    let content: Content
+    let identity: String
+    func nodes(_ context: Context) -> [Node] {
+        context.child("id " + identity.replacingOccurrences(of: "/", with: "%2F")).resolve(content)
+    }
+}
+
+public protocol LabelStyle { var _iconOnly: Bool { get } }
+public struct IconOnlyLabelStyle: LabelStyle { public var _iconOnly: Bool { true } }
+extension LabelStyle where Self == IconOnlyLabelStyle {
+    public static var iconOnly: IconOnlyLabelStyle { .init() }
+}
+
+public protocol ListStyle {}
+public struct InsetListStyle: ListStyle {}
+extension ListStyle where Self == InsetListStyle {
+    public static var inset: InsetListStyle { .init() }
+}
+
+public struct TextSelectability: Sendable {
+    public static let enabled = TextSelectability()
+    public static let disabled = TextSelectability()
+}
+public struct SearchFieldPlacement: Sendable {
+    public static let automatic = SearchFieldPlacement()
+    public static let sidebar = SearchFieldPlacement()
+}
+public struct Glass: Sendable {
+    public static let regular = Glass()
+}
+
+public struct Animation: Sendable {
+    public static func linear(duration: Double) -> Animation { Animation() }
+    public static func easeOut(duration: Double) -> Animation { Animation() }
+    public static func snappy(duration: Double) -> Animation { Animation() }
+    public func repeatForever(autoreverses: Bool = true) -> Animation { self }
+}
+/// The change is made at once: nothing is animated.
+@MainActor public func withAnimation<Result>(_ animation: Animation? = nil, _ body: () throws -> Result) rethrows
+    -> Result
+{
+    try body()
+}
+
+public struct ContentTransition: Sendable {
+    public struct SymbolEffect: Sendable {
+        public static let replace = SymbolEffect()
+    }
+    public static func numericText() -> ContentTransition { ContentTransition() }
+    public static func symbolEffect(_ effect: SymbolEffect) -> ContentTransition { ContentTransition() }
+}

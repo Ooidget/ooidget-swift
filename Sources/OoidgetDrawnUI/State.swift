@@ -1,0 +1,92 @@
+public import Observation
+
+/// A property wrapper of a view that is tied to the host's storage before the view's body is read.
+@MainActor protocol DynamicProperty {
+    func link(_ context: Context, name: String)
+}
+
+/// State that outlives the view values: one per `@State` property per view identity.
+@MainActor final class Storage<Value> {
+    var value: Value { didSet { changed() } }
+    private let changed: () -> Void
+    init(_ value: Value, changed: @escaping () -> Void) {
+        self.value = value
+        self.changed = changed
+    }
+}
+
+@propertyWrapper @MainActor public struct State<Value>: DynamicProperty {
+    /// Shared by the copies of one view value, so that linking a copy (a mirror's) links them all.
+    @MainActor final class Slot {
+        var local: Value
+        var storage: Storage<Value>?
+        init(_ value: Value) { local = value }
+        var value: Value {
+            get { storage?.value ?? local }
+            set { if let storage { storage.value = newValue } else { local = newValue } }
+        }
+    }
+    private let slot: Slot
+
+    public init(wrappedValue: Value) { slot = Slot(wrappedValue) }
+    public init(initialValue: Value) { slot = Slot(initialValue) }
+
+    public var wrappedValue: Value {
+        get { slot.value }
+        nonmutating set { slot.value = newValue }
+    }
+    public var projectedValue: Binding<Value> {
+        let slot = slot
+        return Binding(get: { slot.value }, set: { slot.value = $0 })
+    }
+
+    func link(_ context: Context, name: String) {
+        slot.storage = context.graph.storage(context.path + "." + name, initial: slot.local)
+    }
+}
+
+extension State where Value: ExpressibleByNilLiteral {
+    public init() { self.init(wrappedValue: nil) }
+}
+
+@propertyWrapper @dynamicMemberLookup @MainActor public struct Binding<Value> {
+    private let read: () -> Value
+    private let write: (Value) -> Void
+
+    public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
+        read = get
+        write = set
+    }
+    public init(projectedValue: Binding<Value>) { self = projectedValue }
+    public static func constant(_ value: Value) -> Binding<Value> { Binding(get: { value }, set: { _ in }) }
+
+    public var wrappedValue: Value {
+        get { read() }
+        nonmutating set { write(newValue) }
+    }
+    public var projectedValue: Binding<Value> { self }
+
+    public subscript<Member>(dynamicMember path: WritableKeyPath<Value, Member>) -> Binding<Member> {
+        let read = read
+        let write = write
+        return Binding<Member>(
+            get: { read()[keyPath: path] },
+            set: {
+                var whole = read()
+                whole[keyPath: path] = $0
+                write(whole)
+            })
+    }
+}
+
+/// Bindings to the properties of an `@Observable` object.
+@propertyWrapper @dynamicMemberLookup @MainActor public struct Bindable<Value: AnyObject & Observable> {
+    public var wrappedValue: Value
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    public init(_ wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    public var projectedValue: Bindable<Value> { self }
+    public subscript<Member>(dynamicMember path: ReferenceWritableKeyPath<Value, Member>) -> Binding<Member> {
+        let object = wrappedValue
+        return Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 })
+    }
+}

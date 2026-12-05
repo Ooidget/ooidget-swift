@@ -1,0 +1,284 @@
+public import Foundation
+import OoidgetAppKit
+
+/// The host's virtual keys that the adapter acts on.
+enum VirtualKey {
+    static let backspace = 8, tab = 9, enter = 13, escape = 27, space = 32
+    static let end = 35, home = 36, left = 37, up = 38, right = 39, down = 40, delete = 46
+    static let a = 65, c = 67, v = 86, x = 88
+}
+
+public struct TextFieldStyleKind: Sendable { let rounded, plain: Bool }
+public protocol TextFieldStyle { var _kind: TextFieldStyleKind { get } }
+public struct PlainTextFieldStyle: TextFieldStyle {
+    public var _kind: TextFieldStyleKind { .init(rounded: false, plain: true) }
+}
+public struct RoundedBorderTextFieldStyle: TextFieldStyle {
+    public var _kind: TextFieldStyleKind { .init(rounded: true, plain: false) }
+}
+extension TextFieldStyle where Self == PlainTextFieldStyle {
+    public static var plain: PlainTextFieldStyle { .init() }
+}
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
+    public static var roundedBorder: RoundedBorderTextFieldStyle { .init() }
+}
+
+public struct TextField<Label: View>: Primitive {
+    let title: String
+    let text: Binding<String>
+    let prompt: Text?
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+        self.title = String(title)
+        self.text = text
+        self.prompt = prompt
+    }
+    func nodes(_ context: Context) -> [Node] {
+        [FieldNode(title: title, text: text, prompt: prompt?.string ?? title, secure: false, context: context)]
+    }
+}
+
+public struct SecureField<Label: View>: Primitive {
+    let title: String
+    let text: Binding<String>
+    let prompt: Text?
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+        self.title = String(title)
+        self.text = text
+        self.prompt = prompt
+    }
+    func nodes(_ context: Context) -> [Node] {
+        [FieldNode(title: title, text: text, prompt: prompt?.string ?? title, secure: true, context: context)]
+    }
+}
+
+/// A single line being edited: the caret and selection are the window's (`Interaction.edits`), the text the view's.
+@MainActor struct LineEditor {
+    let id: String
+    let text: Binding<String>
+    let secure: Bool
+    let submit: (@MainActor () -> Void)?
+    let interaction: Interaction
+
+    var edit: TextEdit {
+        let count = text.wrappedValue.count
+        var edit = interaction.edits[id] ?? TextEdit(caret: count, anchor: count)
+        edit.caret = min(max(edit.caret, 0), count)
+        edit.anchor = min(max(edit.anchor, 0), count)
+        return edit
+    }
+
+    private func set(_ caret: Int, selecting: Bool = false) {
+        var next = edit
+        next.caret = min(max(caret, 0), text.wrappedValue.count)
+        if !selecting { next.anchor = next.caret }
+        interaction.edits[id] = next
+        interaction.changed()
+    }
+
+    /// `new` in place of the selection.
+    func insert(_ new: String) {
+        let clean = new.filter { !$0.isNewline && !($0.asciiValue.map { $0 < 32 || $0 == 127 } ?? false) }
+        guard !clean.isEmpty else { return }
+        replace(edit.range, with: clean)
+    }
+
+    private func replace(_ range: Range<Int>, with new: String) {
+        var characters = Array(text.wrappedValue)
+        characters.replaceSubrange(range, with: new)
+        let caret = range.lowerBound + new.count
+        interaction.edits[id] = TextEdit(caret: caret, anchor: caret)
+        text.wrappedValue = String(characters)
+        interaction.changed()
+    }
+
+    private var selected: String { String(Array(text.wrappedValue)[edit.range]) }
+
+    func key(_ key: Int, shift: Bool, ctrl: Bool) -> Bool {
+        switch key {
+        case VirtualKey.backspace, VirtualKey.delete: erase(forward: key == VirtualKey.delete, toEnd: ctrl)
+        case VirtualKey.left, VirtualKey.right, VirtualKey.home, VirtualKey.end, VirtualKey.up, VirtualKey.down:
+            move(key, selecting: shift, toEnd: ctrl)
+        case VirtualKey.enter:
+            guard let submit else { return false }
+            submit()
+        case VirtualKey.a, VirtualKey.c, VirtualKey.x, VirtualKey.v:
+            guard ctrl else { return false }
+            command(key)
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// The selection erased, else the character beside the caret (backwards with Ctrl: all before it).
+    private func erase(forward: Bool, toEnd: Bool) {
+        let edit = edit
+        if !edit.range.isEmpty {
+            replace(edit.range, with: "")
+        } else if forward, edit.caret < text.wrappedValue.count {
+            replace(edit.caret..<edit.caret + 1, with: "")
+        } else if !forward, edit.caret > 0 {
+            replace((toEnd ? 0 : edit.caret - 1)..<edit.caret, with: "")
+        }
+    }
+
+    private func move(_ key: Int, selecting: Bool, toEnd: Bool) {
+        let edit = edit
+        let count = text.wrappedValue.count
+        // (an arrow over a selection goes to that side of it)
+        let collapses = !selecting && !edit.range.isEmpty
+        let target =
+            switch key {
+            case VirtualKey.left: toEnd ? 0 : collapses ? edit.range.lowerBound : edit.caret - 1
+            case VirtualKey.right: toEnd ? count : collapses ? edit.range.upperBound : edit.caret + 1
+            case VirtualKey.home, VirtualKey.up: 0
+            default: count
+            }
+        set(target, selecting: selecting)
+    }
+
+    /// Ctrl with A, C, X or V.
+    private func command(_ key: Int) {
+        if key == VirtualKey.a {
+            interaction.edits[id] = TextEdit(caret: text.wrappedValue.count, anchor: 0)
+            interaction.changed()
+        } else if key == VirtualKey.v {
+            // (only what this app copied: the host cannot read another program's clipboard)
+            if let pasted = NSPasteboard.general.string(forType: .string) { insert(pasted) }
+        } else if !secure, !edit.range.isEmpty {
+            NSPasteboard.general.setString(selected, forType: .string)
+            if key == VirtualKey.x { replace(edit.range, with: "") }
+        }
+    }
+}
+
+final class FieldNode: Node {
+    let id: String
+    let title: String
+    let text: Binding<String>
+    let prompt: String
+    let secure: Bool
+    let environment: EnvironmentValues
+    let editor: LineEditor
+    var submit: (@MainActor () -> Void)?
+    /// Set by a search field: a magnifying glass before the text.
+    var searches = false
+
+    init(title: String, text: Binding<String>, prompt: String, secure: Bool, context: Context) {
+        id = context.path
+        self.title = title
+        self.text = text
+        self.prompt = prompt
+        self.secure = secure
+        environment = context.environment
+        editor = LineEditor(id: context.path, text: text, secure: secure, submit: nil, interaction: context.interaction)
+    }
+
+    private var font: Font { environment.font ?? .body }
+    private var inset: Double { environment.plainFields ? 0 : searches ? 26 : 7 }
+    private var height: Double { environment.plainFields ? font.line.height : searches ? 28 : 24 }
+
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        CGSize(width: proposal.width.map { $0.isFinite ? $0 : .infinity } ?? 120, height: height)
+    }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        (Double(size.height) - font.line.height) / 2 + font.line.baseline
+    }
+
+    private func shown(_ value: String) -> String { secure ? String(repeating: "•", count: value.count) : value }
+
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        let focused = canvas.interaction.focus == id
+        drawBox(rect, focused: focused, &canvas)
+        let value = shown(text.wrappedValue)
+        let room = Double(rect.width) - inset - (environment.plainFields ? 0 : 7)
+        let measure = canvas.measure
+        let face = font
+        let offset: @MainActor (Int) -> Double = { measure.width(String(value.prefix($0)), font: face) }
+        let edit = editor.edit
+        // (the line scrolls so that the caret stays in sight)
+        let scroll = focused ? max(0, offset(edit.caret) - room) : 0
+        let left = Double(rect.minX) + inset
+        let x = left - scroll
+        canvas.clipped(CGRect(x: left - 1, y: Double(rect.minY), width: room + 2, height: Double(rect.height))) {
+            drawLine(
+                value, at: CGPoint(x: x, y: Double(rect.midY) - face.line.height / 2), focused: focused, offset, &$0)
+        }
+        canvas.texts.append(value.isEmpty ? prompt : value)
+        let characters = value.count
+        takeInput(rect, &canvas) { point in
+            let target = Double(point.x) - x
+            return (0...characters).min { abs(offset($0) - target) < abs(offset($1) - target) } ?? 0
+        }
+        canvas.element(secure ? "securefield" : "textfield", title, rect, value: value, enabled: environment.isEnabled)
+    }
+
+    private func drawBox(_ rect: CGRect, focused: Bool, _ canvas: inout Canvas) {
+        if !environment.plainFields {
+            let radius = searches ? 14.0 : 6
+            canvas.fill(
+                rect,
+                canvas.pick(
+                    searches ? (0x000000, 0.05) : (0xffffff, 1), searches ? (0xffffff, 0.08) : (0xffffff, 0.06)),
+                radius: radius)
+            canvas.border(rect, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: radius, width: 0.5)
+            if focused {
+                canvas.border(
+                    rect.insetBy(dx: -2, dy: -2), canvas.rgba(Color.accentColor.opacity(0.55)), radius: radius + 2,
+                    width: 3)
+            }
+        }
+        if searches {
+            canvas.symbol(
+                "magnifyingglass", CGRect(x: rect.minX + 8, y: rect.midY - 7, width: 14, height: 14),
+                canvas.rgba(.secondary))
+        }
+    }
+
+    private func drawLine(
+        _ value: String, at: CGPoint, focused: Bool, _ offset: @MainActor (Int) -> Double, _ canvas: inout Canvas
+    ) {
+        let edit = editor.edit
+        let x = Double(at.x)
+        let top = Double(at.y)
+        if focused, !edit.range.isEmpty {
+            canvas.fill(
+                CGRect(
+                    x: x + offset(edit.range.lowerBound), y: top,
+                    width: offset(edit.range.upperBound) - offset(edit.range.lowerBound), height: font.line.height),
+                canvas.rgba(Color.accentColor.opacity(0.3)))
+        }
+        if value.isEmpty {
+            canvas.text(prompt, x: x, top: top, font: font, canvas.rgba(.tertiary))
+        } else {
+            canvas.text(
+                value, x: x, top: top, font: font,
+                canvas.ink(environment.foreground?._color ?? .primary, tint: environment.tint))
+        }
+        if focused, edit.range.isEmpty {
+            canvas.fill(
+                CGRect(x: x + offset(edit.caret), y: top, width: 1, height: font.line.height),
+                canvas.rgba(.accentColor))
+        }
+    }
+
+    /// Presses and drags place the caret and select; the keys are the editor's.
+    private func takeInput(_ rect: CGRect, _ canvas: inout Canvas, index: @escaping @MainActor (CGPoint) -> Int) {
+        let interaction = canvas.interaction
+        let editor = LineEditor(id: id, text: text, secure: secure, submit: submit, interaction: interaction)
+        let id = id
+        let enabled = environment.isEnabled
+        canvas.region(id, rect) {
+            guard enabled else { return }
+            $0.down = { point in
+                interaction.edits[id] = TextEdit(caret: index(point), anchor: index(point))
+                interaction.changed()
+            }
+            $0.drag = { point in
+                interaction.edits[id] = TextEdit(caret: index(point), anchor: interaction.edits[id]?.anchor ?? 0)
+                interaction.changed()
+            }
+            $0.keys = KeyTaker(key: editor.key, type: editor.insert)
+        }
+    }
+}

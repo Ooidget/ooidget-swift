@@ -1,0 +1,293 @@
+public import Foundation
+
+/// A run of a form's or a list's rows under a header and over a footer.
+final class SectionNode: Node {
+    let header: Node?
+    let rows: [Node]
+    let footer: Node?
+    init(header: Node?, rows: [Node], footer: Node?) {
+        self.header = header
+        self.rows = rows
+        self.footer = footer
+    }
+    override var children: [Node] { [header].compactMap { $0 } + rows + [footer].compactMap { $0 } }
+
+    /// A container's content as sections: loose rows between two sections make one of their own.
+    static func split(_ nodes: [Node]) -> [SectionNode] {
+        var sections: [SectionNode] = []
+        var loose: [Node] = []
+        func flush() {
+            if !loose.isEmpty { sections.append(SectionNode(header: nil, rows: loose, footer: nil)) }
+            loose = []
+        }
+        for node in nodes {
+            if let section = node as? SectionNode {
+                flush()
+                // (a section nothing came of shows nothing, header and all)
+                if !section.rows.isEmpty { sections.append(section) }
+            } else {
+                loose.append(node)
+            }
+        }
+        flush()
+        return sections
+    }
+}
+
+public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
+    let header: Parent
+    let content: Content
+    let footer: Footer
+
+    public init(
+        @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer
+    ) {
+        self.header = header()
+        self.content = content()
+        self.footer = footer()
+    }
+
+    func nodes(_ context: Context) -> [Node] {
+        let place = context.environment.place
+        var head = context.child("header")
+        head.environment.font = place == .form ? .headline : Font(size: 11, weight: 600)
+        if place != .form { head.environment.foreground = AnyShapeStyle(Color.secondary) }
+        head.environment.place = .plain
+        head.environment.stackAxis = nil
+        var foot = context.child("footer")
+        foot.environment.font = .subheadline
+        foot.environment.foreground = AnyShapeStyle(Color.secondary)
+        foot.environment.place = .plain
+        let headers = head.resolve(header)
+        let footers = foot.resolve(footer)
+        return [
+            SectionNode(
+                header: headers.first, rows: context.child("rows").resolve(content), footer: footers.first)
+        ]
+    }
+}
+
+extension Section where Parent == EmptyView, Footer == EmptyView {
+    public init(@ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
+    }
+}
+extension Section where Parent == Text, Footer == EmptyView {
+    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
+    }
+}
+extension Section where Footer == EmptyView {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
+        self.init(content: content, header: header, footer: { EmptyView() })
+    }
+}
+extension Section where Parent == EmptyView {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.init(content: content, header: { EmptyView() }, footer: footer)
+    }
+}
+
+public protocol FormStyle { var _grouped: Bool { get } }
+public struct GroupedFormStyle: FormStyle { public var _grouped: Bool { true } }
+extension FormStyle where Self == GroupedFormStyle {
+    public static var grouped: GroupedFormStyle { .init() }
+}
+
+/// A form in the grouped style, the only one drawn: its sections' rows in rounded boxes, scrolled.
+public struct Form<Content: View>: Primitive {
+    let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    func nodes(_ context: Context) -> [Node] {
+        var inner = context.child("form")
+        inner.environment.place = .form
+        inner.environment.stackAxis = .vertical
+        let sections = SectionNode.split(inner.resolve(content))
+        return [ScrollNode(id: context.path, axis: .vertical, GroupedNode(sections))]
+    }
+}
+
+/// A grouped form, in the measures macOS 27 draws one.
+final class GroupedNode: Node {
+    let sections: [SectionNode]
+    init(_ sections: [SectionNode]) { self.sections = sections }
+    override var children: [Node] { sections }
+
+    private static let margin = 20.0, inset = 10.0, rowPadding = 10.0, headerGap = 10.0, footerGap = 10.0
+    private static let rowHeight = 36.0, separator = 1.0
+    /// The space above a section: more above one with a header.
+    private static func between(_ section: SectionNode) -> Double { section.header == nil ? 10 : 30 }
+
+    private struct Block {
+        var node: Node
+        var frame: CGRect
+    }
+    private struct Layout {
+        var boxes: [(frame: CGRect, separators: [Double])] = []
+        var blocks: [Block] = []
+        var height = 0.0
+    }
+
+    private func layout(_ width: Double, _ measure: TextMeasuring) -> Layout {
+        var layout = Layout()
+        var y = Self.margin
+        let outer = width - 2 * Self.margin
+        let inner = outer - 2 * Self.inset
+        func add(_ node: Node, _ width: Double, x: Double) -> Double {
+            let size = node.size(Proposal(width: width, height: nil), measure)
+            layout.blocks.append(
+                Block(node: node, frame: CGRect(x: x, y: y, width: width, height: Double(size.height))))
+            return Double(size.height)
+        }
+        for (index, section) in sections.enumerated() {
+            if index > 0 { y += Self.between(section) }
+            if let header = section.header { y += add(header, inner, x: Self.margin + Self.inset) + Self.headerGap }
+            let top = y
+            var separators: [Double] = []
+            for (number, row) in section.rows.enumerated() {
+                if number > 0 {
+                    separators.append(y)
+                    y += Self.separator
+                }
+                let size = row.size(Proposal(width: inner, height: nil), measure)
+                let height = max(Double(size.height) + 2 * Self.rowPadding, Self.rowHeight)
+                layout.blocks.append(
+                    Block(
+                        node: row,
+                        frame: CGRect(
+                            x: Self.margin + Self.inset, y: y + (height - Double(size.height)) / 2, width: inner,
+                            height: Double(size.height))))
+                y += height
+            }
+            layout.boxes.append((CGRect(x: Self.margin, y: top, width: outer, height: y - top), separators))
+            if let footer = section.footer {
+                y += Self.footerGap
+                y += add(footer, inner, x: Self.margin + Self.inset)
+            }
+        }
+        layout.height = y + Self.margin
+        return layout
+    }
+
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 480
+        return CGSize(width: width, height: layout(width, measure).height)
+    }
+
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        let layout = layout(Double(rect.width), canvas.measure)
+        for box in layout.boxes {
+            let frame = box.frame.offsetBy(dx: rect.minX, dy: rect.minY)
+            canvas.fill(frame, canvas.pick((0x000000, 0.031), (0xffffff, 0.031)), radius: 12)
+            canvas.box("group", "", frame)
+            for y in box.separators {
+                canvas.fill(
+                    CGRect(
+                        x: frame.minX + Self.inset, y: rect.minY + y, width: frame.width - 2 * Self.inset,
+                        height: Self.separator),
+                    canvas.pick((0x000000, 0.048), (0xffffff, 0.047)))
+            }
+        }
+        for block in layout.blocks {
+            let frame = block.frame.offsetBy(dx: rect.minX, dy: rect.minY)
+            // (a row leads; what does not fill it stays at its start)
+            block.node.placeAligned(in: frame, .leading, &canvas)
+        }
+    }
+}
+
+public struct LabeledContent<Label: View, Content: View>: Primitive {
+    let label: Label
+    let content: Content
+    var dimsContent = false
+
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.content = content()
+        self.label = label()
+    }
+
+    func nodes(_ context: Context) -> [Node] {
+        var trailing = context.child("content")
+        if dimsContent { trailing.environment.foreground = AnyShapeStyle(Color.secondary) }
+        trailing.environment.textAlignment = .trailing
+        trailing.environment.place = .plain
+        return [LabeledNode(label: context.child("label").single(label), content: trailing.single(content))]
+    }
+}
+
+extension LabeledContent where Label == Text, Content == Text {
+    public init<S: StringProtocol, V: StringProtocol>(_ title: S, value: V) {
+        self.init(content: { Text(value) }, label: { Text(title) })
+        dimsContent = true
+    }
+}
+extension LabeledContent where Label == Text {
+    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(content: content, label: { Text(title) })
+    }
+}
+
+/// A label at the leading edge and its content at the trailing one; the content takes up to what the label leaves, and
+/// half the row at least when it asks for it.
+final class LabeledNode: Node {
+    let label: Node
+    let content: Node
+    private static let gap = 12.0
+    init(label: Node, content: Node) {
+        self.label = label
+        self.content = content
+    }
+    override var children: [Node] { [label, content] }
+
+    private func sizes(_ width: Double, _ measure: TextMeasuring) -> (label: CGSize, content: CGSize) {
+        let ideal = label.size(Proposal(width: nil, height: nil), measure)
+        let room = max(width - Self.gap - Double(ideal.width), (width - Self.gap) / 2)
+        let trailing = content.size(Proposal(width: room, height: nil), measure)
+        let leading = label.size(
+            Proposal(width: max(0, width - Self.gap - Double(trailing.width)), height: nil), measure)
+        return (leading, trailing)
+    }
+
+    /// Where the two stand below the row's top so that their first baselines meet, and the height that takes.
+    private func aligned(
+        _ sizes: (label: CGSize, content: CGSize), _ measure: TextMeasuring
+    ) -> (label: Double, content: Double, baseline: Double, height: Double) {
+        let a = label.baseline(sizes.label, measure)
+        let b = content.baseline(sizes.content, measure)
+        let line = max(a, b)
+        let height = max(line - a + Double(sizes.label.height), line - b + Double(sizes.content.height))
+        return (line - a, line - b, line, height)
+    }
+
+    /// The two at their ideal sizes, for a row no width is set to.
+    private var ideal: Proposal { Proposal(width: nil, height: nil) }
+
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        guard let width = proposal.width, width.isFinite else {
+            let both = (label: label.size(ideal, measure), content: content.size(ideal, measure))
+            return CGSize(
+                width: Double(both.label.width + both.content.width) + Self.gap,
+                height: aligned(both, measure).height)
+        }
+        return CGSize(width: width, height: aligned(sizes(width, measure), measure).height)
+    }
+
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        let row = aligned(sizes(Double(size.width), measure), measure)
+        return (Double(size.height) - row.height) / 2 + row.baseline
+    }
+
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        let sizes = sizes(Double(rect.width), canvas.measure)
+        // (the two share their first baseline, and are centred together)
+        let row = aligned(sizes, canvas.measure)
+        let top = Double(rect.midY) - row.height / 2
+        label.place(
+            CGRect(x: Double(rect.minX), y: top + row.label, width: sizes.label.width, height: sizes.label.height),
+            &canvas)
+        content.place(
+            CGRect(
+                x: Double(rect.maxX - sizes.content.width), y: top + row.content, width: sizes.content.width,
+                height: sizes.content.height), &canvas)
+    }
+}

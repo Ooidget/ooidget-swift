@@ -1,0 +1,93 @@
+import Foundation
+
+/// A proposed size; nil in a dimension asks for the ideal one.
+struct Proposal: Equatable {
+    var width: Double?
+    var height: Double?
+
+    func along(_ axis: Axis) -> Double? { axis == .horizontal ? width : height }
+    func across(_ axis: Axis) -> Double? { axis == .horizontal ? height : width }
+    init(width: Double?, height: Double?) {
+        self.width = width
+        self.height = height
+    }
+    init(_ size: CGSize) { self.init(width: Double(size.width), height: Double(size.height)) }
+    init(_ axis: Axis, along: Double?, across: Double?) {
+        self.init(width: axis == .horizontal ? along : across, height: axis == .horizontal ? across : along)
+    }
+}
+
+extension CGSize {
+    func along(_ axis: Axis) -> Double { Double(axis == .horizontal ? width : height) }
+    func across(_ axis: Axis) -> Double { Double(axis == .horizontal ? height : width) }
+}
+
+/// A node of the laid-out tree: it answers a proposal with a size, then draws itself where it is put.
+@MainActor class Node {
+    private var sizes: [(Proposal, CGSize)] = []
+
+    /// `measured`, once for each proposal: containers ask the same again and again.
+    final func size(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        if let known = sizes.first(where: { $0.0 == proposal }) { return known.1 }
+        let size = measured(proposal, measure)
+        sizes.append((proposal, size))
+        return size
+    }
+    func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { .zero }
+    func place(_ rect: CGRect, _ canvas: inout Canvas) {}
+    /// From the node's top to its first text's baseline, at a size; its bottom when it has no text.
+    func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }
+    /// Higher takes space first in a stack.
+    var priority: Double { 0 }
+    var children: [Node] { [] }
+    /// The text in it, for names.
+    var words: String { children.map(\.words).filter { !$0.isEmpty }.joined(separator: " ") }
+    /// This node, or the first of its kind within it.
+    final func find<T: Node>(_ type: T.Type) -> T? {
+        if let found = self as? T { return found }
+        for child in children { if let found = child.find(type) { return found } }
+        return nil
+    }
+}
+
+/// A node around one other, which it sizes and places as itself unless a subclass says otherwise.
+class Wrapper: Node {
+    let content: Node
+    init(_ content: Node) { self.content = content }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) { content.place(rect, &canvas) }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { content.baseline(size, measure) }
+    override var priority: Double { content.priority }
+    override var children: [Node] { [content] }
+}
+
+/// A node that draws itself by closures: for the small controls.
+final class DrawnNode: Node {
+    let sizing: @MainActor (Proposal, TextMeasuring) -> CGSize
+    let drawing: @MainActor (CGRect, inout Canvas) -> Void
+    init(
+        _ sizing: @escaping @MainActor (Proposal, TextMeasuring) -> CGSize,
+        _ drawing: @escaping @MainActor (CGRect, inout Canvas) -> Void
+    ) {
+        self.sizing = sizing
+        self.drawing = drawing
+    }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { sizing(proposal, measure) }
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) { drawing(rect, &canvas) }
+}
+
+/// A button's like among a menu's contents, or the line between two.
+final class ItemNode: Node {
+    let item: MenuItem
+    init(_ item: MenuItem) { self.item = item }
+}
+
+/// A node with something done around its drawing.
+final class AroundNode: Wrapper {
+    let around: @MainActor (Node, CGRect, inout Canvas) -> Void
+    init(_ content: Node, _ around: @escaping @MainActor (Node, CGRect, inout Canvas) -> Void) {
+        self.around = around
+        super.init(content)
+    }
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) { around(content, rect, &canvas) }
+}

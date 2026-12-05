@@ -1,0 +1,306 @@
+public import Foundation
+import OoidgetAppKit
+public import OoidgetKit
+
+/// Widths of single lines, as the renderer that draws them sets them.
+@MainActor protocol TextMeasuring {
+    func width(_ text: String, font: Font) -> Double
+}
+
+/// The substitute faces of the Mac's: Inter for its system face, JetBrains Mono for its monospaced one. Apple's may not
+/// be shipped; letter shapes and widths differ from a Mac's.
+public enum AdapterFonts {
+    static let mono = "ooidget-adapter-mono"
+    private static let folders = [
+        "/usr/share/fonts", "/usr/local/share/fonts", NSHomeDirectory() + "/.local/share/fonts",
+    ]
+
+    private static func find(_ name: String) -> String? {
+        var all = folders
+        if let named = ProcessInfo.processInfo.environment["OOIDGET_ADAPTER_FONTS"] { all.insert(named, at: 0) }
+        for folder in all {
+            guard let files = FileManager.default.enumerator(atPath: folder) else { continue }
+            while let file = files.nextObject() as? String {
+                if (file as NSString).lastPathComponent == name { return folder + "/" + file }
+            }
+        }
+        return nil
+    }
+
+    /// An application whose windows are set in the substitutes. A face that is not installed leaves the host's own,
+    /// said on standard error.
+    public static func application(name: String) throws -> Application {
+        let body = find("InterVariable.ttf")
+        let application = try Application(name: name, uiFont: body)
+        if let file = find("JetBrainsMono-Regular.ttf") { try application.addFont(file: file, family: mono) }
+        if body == nil { FileHandle.standardError.write(Data("ooidget adapters: Inter is not installed\n".utf8)) }
+        return application
+    }
+}
+
+/// A host's measures, each asked once.
+@MainActor final class HostTextMeasure: TextMeasuring {
+    private struct Key: Hashable {
+        let text: String
+        let font: Font
+    }
+    private let application: Application
+    private var known: [Key: Double] = [:]
+    private var saidUnmeasured = false
+    /// Measures kept before they are thrown away and asked again.
+    private static let kept = 20_000
+
+    init(_ application: Application) { self.application = application }
+
+    func width(_ text: String, font: Font) -> Double {
+        let key = Key(text: text, font: font)
+        if let width = known[key] { return width }
+        let measured = application.lineWidth(
+            text, family: font.mono ? AdapterFonts.mono : "", size: SubstituteFit.size(font), weight: font.weight)
+        if measured == nil, !saidUnmeasured {
+            saidUnmeasured = true
+            _Desktop._report("the host measures no text: widths are guessed")
+        }
+        let width = measured ?? Double(text.count) * font.size / 2
+        if known.count >= Self.kept { known = [:] }
+        known[key] = width
+        return width
+    }
+}
+
+/// A stretch of text set one way.
+struct Span: Equatable {
+    var text: String
+    var font: Font?
+    var bold = false
+    var italic = false
+    var code = false
+    var link: URL?
+    var background: Color?
+}
+
+public struct Text: Primitive {
+    public enum TruncationMode: Sendable { case head, middle, tail }
+
+    let spans: [Span]
+    public init<S: StringProtocol>(_ string: S) { spans = [Span(text: String(string))] }
+    public init(verbatim string: String) { spans = [Span(text: string)] }
+    public init(_ styled: AttributedString) {
+        spans = styled.runs.map { run in
+            let intent = run.inlinePresentationIntent ?? []
+            return Span(
+                text: String(styled[run.range].characters), font: run[AttributeScopes.SwiftUIAttributes.FontKey.self],
+                bold: intent.contains(.stronglyEmphasized), italic: intent.contains(.emphasized),
+                code: intent.contains(.code), link: run.link,
+                background: run[AttributeScopes.SwiftUIAttributes.BackgroundKey.self])
+        }
+    }
+
+    var string: String { spans.map(\.text).joined() }
+
+    func nodes(_ context: Context) -> [Node] {
+        let environment = context.environment
+        // (among a menu's contents, words are a choice's name)
+        return [TextNode(spans: spans, environment: environment)]
+    }
+}
+
+final class TextNode: Node {
+    /// A run of a line: its text, its face and where it starts.
+    struct Piece {
+        var text: String
+        var span: Span
+        var font: Font
+        var x: Double
+        var width: Double
+    }
+    let spans: [Span]
+    private let environment: EnvironmentValues
+    private var laid: [(width: Double?, lines: [[Piece]])] = []
+
+    init(spans: [Span], environment: EnvironmentValues) {
+        self.spans = spans
+        self.environment = environment
+    }
+
+    private var font: Font { environment.font ?? .body }
+    override var words: String { spans.map(\.text).joined() }
+
+    private func face(_ span: Span) -> Font {
+        var face = span.font ?? font
+        if span.bold { face.weight = max(face.weight, 700) }
+        if span.code { face.mono = true }
+        return face
+    }
+
+    private func width(_ pieces: [Piece], _ measure: TextMeasuring) -> Double {
+        pieces.last.map { $0.x + $0.width } ?? 0
+    }
+
+    private func append(_ text: String, _ span: Span, to line: inout [Piece], _ measure: TextMeasuring) {
+        let face = face(span)
+        if var last = line.last, last.span == span {
+            last.text += text
+            last.width = measure.width(last.text, font: face)
+            line[line.count - 1] = last
+        } else {
+            line.append(
+                Piece(
+                    text: text, span: span, font: face, x: width(line, measure), width: measure.width(text, font: face))
+            )
+        }
+    }
+
+    /// Words with the spaces before them, and breaks, each with its span.
+    private var tokens: [(String, Span)] {
+        spans.flatMap { span -> [(String, Span)] in
+            var tokens: [(String, Span)] = []
+            var word = ""
+            for character in span.text {
+                if character == "\n" || (character == " " && !word.allSatisfy({ $0 == " " })) {
+                    tokens.append((word, span))
+                    word = ""
+                }
+                if character == "\n" { tokens.append(("\n", span)) } else { word.append(character) }
+            }
+            if !word.isEmpty { tokens.append((word, span)) }
+            return tokens
+        }
+    }
+
+    /// The lines, and the numbers of those that go on from the one before with no space between: a word broken, or
+    /// two runs that touch.
+    private func wrap(_ available: Double, _ measure: TextMeasuring) -> (lines: [[Piece]], midWord: Set<Int>) {
+        var lines: [[Piece]] = [[]]
+        var midWord: Set<Int> = []
+        for (token, span) in tokens {
+            if token == "\n" {
+                lines.append([])
+                continue
+            }
+            var line = lines[lines.count - 1]
+            var trial = line
+            append(token, span, to: &trial, measure)
+            if !line.isEmpty, width(trial, measure) > available + 0.5 {
+                lines.append([])
+                line = []
+                trial = []
+                if !token.hasPrefix(" ") { midWord.insert(lines.count - 1) }
+                append(String(token.drop { $0 == " " }), span, to: &trial, measure)
+            }
+            // (a word wider than a line is broken where it must be)
+            while line.isEmpty, width(trial, measure) > available + 0.5, let whole = trial.first?.text, whole.count > 1
+            {
+                let kept = longest(whole.count - 1) {
+                    measure.width(String(whole.prefix($0)), font: face(span)) <= available
+                }
+                var head: [Piece] = []
+                append(String(whole.prefix(max(kept, 1))), span, to: &head, measure)
+                lines[lines.count - 1] = head
+                midWord.insert(lines.count)
+                lines.append([])
+                trial = []
+                append(String(whole.dropFirst(max(kept, 1))), span, to: &trial, measure)
+            }
+            lines[lines.count - 1] = trial
+        }
+        return (lines, midWord)
+    }
+
+    /// The largest count up to `most` that fits, by halving.
+    private func longest(_ most: Int, _ fits: (Int) -> Bool) -> Int {
+        var low = 0
+        var high = most
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if fits(middle) { low = middle } else { high = middle - 1 }
+        }
+        return low
+    }
+
+    private func cut(_ line: [Piece], _ available: Double, _ measure: TextMeasuring, always: Bool) -> [Piece] {
+        guard always || width(line, measure) > available + 0.5, let first = line.first else { return line }
+        let characters = Array(line.map(\.text).joined())
+        let mode = environment.truncationMode
+        func shortened(_ kept: Int) -> String {
+            switch mode {
+            case .tail: String(characters.prefix(kept)) + "…"
+            case .head: "…" + String(characters.suffix(kept))
+            case .middle: String(characters.prefix((kept + 1) / 2)) + "…" + String(characters.suffix(kept / 2))
+            }
+        }
+        // (a cut line is set in its first run's face)
+        let kept = longest(characters.count) { measure.width(shortened($0), font: first.font) <= available }
+        var result: [Piece] = []
+        append(shortened(kept), first.span, to: &result, measure)
+        return result
+    }
+
+    /// The lines at a width: broken at spaces, no more than the limit, the last one cut with an ellipsis.
+    func lines(_ available: Double?, _ measure: TextMeasuring) -> [[Piece]] {
+        // (measured and then placed at one width: broken once)
+        if let known = laid.first(where: { $0.width == available }) { return known.lines }
+        let lines = broken(available, measure)
+        laid.append((available, lines))
+        return lines
+    }
+
+    private func broken(_ available: Double?, _ measure: TextMeasuring) -> [[Piece]] {
+        let width = available.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
+        var (lines, midWord) = wrap(width, measure)
+        // (a limit under one line shows one, as SwiftUI does)
+        guard let limit = environment.lineLimit.map({ max($0, 1) }), lines.count > limit else { return lines }
+        var last = lines[limit - 1]
+        for number in limit..<lines.count {
+            for (index, piece) in lines[number].enumerated() {
+                let gap = index == 0 && !midWord.contains(number) ? " " : ""
+                append(gap + piece.text, piece.span, to: &last, measure)
+            }
+        }
+        lines = Array(lines.prefix(limit - 1)) + [cut(last, width, measure, always: true)]
+        return lines
+    }
+
+    private var lineHeight: Double { font.line.height + Double(environment.lineSpacing) }
+
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        let lines = lines(proposal.width, measure)
+        // (rounded up: a box narrower than its text by a fraction would wrap it again)
+        let widest = lines.reduce(0) { max($0, width($1, measure)) }.rounded(.up)
+        return CGSize(width: widest, height: lineHeight * Double(lines.count) - Double(environment.lineSpacing))
+    }
+
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        guard !canvas.isOutOfSight(rect) else { return }
+        let lines = lines(Double(rect.width), canvas.measure)
+        let base = environment.foreground?._color ?? .primary
+        for (index, line) in lines.enumerated() {
+            let free = Double(rect.width) - width(line, canvas.measure)
+            let shift =
+                environment.textAlignment == .center ? free / 2 : environment.textAlignment == .trailing ? free : 0
+            let top = Double(rect.minY) + lineHeight * Double(index)
+            for piece in line {
+                let x = Double(rect.minX) + max(shift, 0) + piece.x
+                // (runs in another face or size stand on the line's baseline)
+                let raised = top + font.line.baseline - piece.font.line.baseline
+                let box = CGRect(x: x, y: raised, width: piece.width, height: piece.font.line.height)
+                if let background = piece.span.background {
+                    canvas.fill(box.insetBy(dx: -2, dy: 0), canvas.rgba(background, tint: environment.tint), radius: 4)
+                }
+                let color = canvas.ink(piece.span.link == nil ? base : .accentColor, tint: environment.tint)
+                canvas.text(piece.text, x: x, top: raised, font: piece.font, italic: piece.span.italic, color)
+                if let url = piece.span.link {
+                    let open = environment.openURL
+                    canvas.region("link \(url.absoluteString) \(Int(x)) \(Int(raised))", box) {
+                        $0.press = { open(url) }
+                    }
+                    canvas.element("link", piece.text, box)
+                }
+            }
+        }
+        canvas.texts.append(words)
+        canvas.box("text", words, rect)
+    }
+
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { font.line.baseline }
+}

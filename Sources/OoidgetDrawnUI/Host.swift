@@ -1,0 +1,352 @@
+public import Foundation
+import Observation
+public import OoidgetAppKit
+public import OoidgetKit
+public import OoidgetUTType
+
+/// A frame as it was drawn.
+public struct RenderedFrame {
+    /// The draw list (the host's DrawList.h).
+    public let bytes: [UInt8]
+    public let elements: [Element]
+    /// Geometry apart from the elements, for comparing with a reference: each run of words ("text"), label ("label"),
+    /// box of a grouped form ("group") and switch's drawn box ("switch").
+    public let boxes: [Element]
+    /// The words shown, top-level first.
+    public let texts: [String]
+    public let missingSymbols: [String]
+    public let title: String
+
+    /// The last part shown (the one on top) of this role whose words are, or else start with, `label`.
+    public func element(_ label: String, role: String? = nil) -> Element? {
+        let fitting = elements.filter { role == nil || $0.role == role }
+        return fitting.last { $0.label == label } ?? fitting.last { $0.label.hasPrefix(label) }
+    }
+}
+
+/// A view tree kept alive at a size: draws it as a draw list, takes the input that falls on that, and keeps its state.
+@MainActor public final class ViewHost<Root: View> {
+    private let root: Root
+    private let graph = Graph()
+    private let interaction = Interaction()
+    private let measure: TextMeasuring
+    private var regions: [Region] = []
+    private var layers = 0
+    private var escapes: [@MainActor () -> Void] = []
+    private var captured: Region?
+    private var saidUnsettled = false
+    /// Read by every frame's tracking and bumped before the next, so the tracker of a frame gone by fires and goes
+    /// rather than waits for the objects to change.
+    private let frames = FrameCount()
+    /// Called when the window may show something else now: state, an observed object or the pointer changed.
+    var changed: (@MainActor () -> Void)?
+    public var size: CGSize { didSet { if size != oldValue { changed?() } } }
+    public var isDark: Bool { didSet { if isDark != oldValue { changed?() } } }
+    /// Whether the view asked to be dismissed.
+    public private(set) var isDismissed = false
+    /// How long the pointer rests before a tooltip shows is the window's to say (`showTooltip`).
+    var hoveredTooltip: ((_ id: String?) -> Void)?
+    /// Renders after which actions queued by a render still changed something: a loop in the view.
+    private static var settleLimit: Int { 8 }
+
+    public init(_ application: Application, view root: Root, size: CGSize, dark: Bool = false) {
+        self.root = root
+        self.size = size
+        isDark = dark
+        measure = HostTextMeasure(application)
+        graph.changed = { [weak self] in self?.changed?() }
+        interaction.changed = { [weak self] in self?.changed?() }
+        interaction.chooseFiles = { types, multiple, done in
+            Self.choose(application, types, multiple, done)
+        }
+    }
+
+    private static func choose(
+        _ application: Application, _ types: [UTType], _ multiple: Bool,
+        _ done: @escaping @MainActor (Result<[URL], any Error>?) -> Void
+    ) {
+        // (a package is a folder here: where folders or packages may be chosen, the desktop's folder dialog)
+        let folders = types.contains { $0.conforms(to: .directory) }
+        do {
+            let request = FileDialogRequest(kind: folders ? .folder : .open, title: "Choose", multiple: multiple)
+            try application.fileDialog(request) { answer in
+                switch answer {
+                case .chosen(let paths, _): done(.success(paths.map { URL(fileURLWithPath: $0) }))
+                case .cancelled(let reason): done(reason.map { .failure(OoidgetError(description: $0)) })
+                case .unavailable:
+                    // (said here too: a view may pay the failure no heed)
+                    _Desktop._report("this system has no dialog to choose files with")
+                    done(.failure(OoidgetError(description: "this system has no dialog to choose files with")))
+                }
+            }
+        } catch {
+            _Desktop._report("no file dialog: \(error)")
+            done(.failure(error))
+        }
+    }
+
+    private func dismiss() {
+        isDismissed = true
+        changed?()
+    }
+
+    /// The view as it is now, drawn at the host's size.
+    @discardableResult public func render() -> RenderedFrame {
+        var frame = pass()
+        for _ in 0..<Self.settleLimit where !graph.afterRender.isEmpty {
+            let pending = graph.afterRender
+            graph.afterRender = []
+            let before = graph.changes
+            for action in pending { action() }
+            if graph.changes != before { frame = pass() }
+        }
+        if !graph.afterRender.isEmpty, !saidUnsettled {
+            saidUnsettled = true
+            _Desktop._report("the view changes itself every frame (an onChange or onAppear loop)")
+        }
+        return frame
+    }
+
+    private func pass() -> RenderedFrame {
+        let pass = Pass(graph: graph, interaction: interaction)
+        var environment = EnvironmentValues()
+        environment.colorScheme = isDark ? .dark : .light
+        environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
+        var canvas = Canvas(
+            measure: measure, appearance: isDark ? ._dark : ._light, interaction: interaction, size: size)
+        // (what the views read of observed objects: a change to any asks for another frame)
+        frames.count += 1
+        let drawn = frames.count
+        let signal = ChangeSignal { [weak self] in
+            guard let self, self.frames.count == drawn else { return }
+            self.changed?()
+        }
+        graph.beginRender()
+        withObservationTracking {
+            _ = frames.count
+            draw(pass, environment, &canvas)
+        } onChange: {
+            signal.raise()
+        }
+        graph.endRender()
+        regions = canvas.regions
+        layers = pass.presentations.count
+        escapes = pass.presentations.map(\.cancel)
+        return RenderedFrame(
+            bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,
+            missingSymbols: canvas.missingSymbols, title: pass.title ?? "")
+    }
+
+    private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout Canvas) {
+        let node = Context(pass: pass, environment: environment).single(root)
+        let all = CGRect(origin: .zero, size: size)
+        canvas.fill(all, canvas.pick((0xffffff, 1), (0x1e1e1e, 1)))
+        node.placeAligned(in: all, .center, &canvas)
+        for (index, presentation) in pass.presentations.enumerated() {
+            canvas.layer = index + 1
+            drawPresentation(presentation, &canvas)
+        }
+        if let menu = interaction.menu {
+            canvas.layer = pass.presentations.count + 1
+            drawMenu(menu, &canvas)
+        }
+        if let tip = interaction.tooltip { drawTooltip(tip.text, at: tip.at, &canvas) }
+    }
+
+    private func drawTooltip(_ text: String, at: CGPoint, _ canvas: inout Canvas) {
+        let font = Font(size: 11)
+        let node = TextNode(
+            spans: [Span(text: text)],
+            environment: {
+                var e = EnvironmentValues()
+                e.font = font
+                return e
+            }())
+        let inner = node.size(Proposal(width: 260, height: nil), canvas.measure)
+        let x = max(4, min(Double(at.x), Double(size.width - inner.width) - 16))
+        let y = min(Double(at.y) + 18, Double(size.height - inner.height) - 12)
+        let box = CGRect(x: x, y: y, width: Double(inner.width) + 12, height: Double(inner.height) + 8)
+        canvas.shadow(box, radius: 5, alpha: 0.2, blur: 8, y: 2)
+        canvas.fill(box, canvas.pick((0xf6f6f6, 1), (0x2f2f31, 1)), radius: 5)
+        canvas.border(box, canvas.pick((0x000000, 0.12), (0xffffff, 0.15)), radius: 5, width: 0.5)
+        node.place(box.insetBy(dx: 6, dy: 4), &canvas)
+    }
+
+    /// Waits for the tasks the view started (`.task`), and those they led to.
+    public func settle() async {
+        render()
+        while !graph.unfinished.isEmpty {
+            for task in graph.unfinished.values { await task.value }
+            // (a button's own `Task` is not the graph's: let what is queued run)
+            for _ in 0..<4 { await Task.yield() }
+            render()
+        }
+    }
+
+    /// The view going: tasks cancelled, `onDisappear`s run.
+    public func close() { graph.close() }
+
+    // MARK: Input
+
+    /// The regions under a point, topmost first, down to the first that blocks.
+    private func under(_ point: CGPoint) -> [Region] {
+        var found: [Region] = []
+        for region in regions.reversed() where region.rect.contains(point) {
+            found.append(region)
+            if region.blocks { break }
+        }
+        return found
+    }
+
+    private func hover(_ point: CGPoint) {
+        interaction.pointer = point
+        let now = under(point)
+        let ids = Set(now.map(\.id))
+        guard ids != interaction.hovered else { return }
+        let before = interaction.hovered
+        interaction.hovered = ids
+        for region in regions where region.hover != nil && ids.contains(region.id) != before.contains(region.id) {
+            region.hover?(ids.contains(region.id))
+        }
+        interaction.tooltip = nil
+        hoveredTooltip?(now.first { $0.tooltip != nil }?.id)
+        changed?()
+    }
+
+    /// The ids of the parts of the last frame that have a tooltip.
+    var tooltipParts: [String] { regions.filter { $0.tooltip != nil }.map(\.id) }
+
+    /// The tooltip of the part with this id, if the pointer is still on it.
+    func showTooltip(_ id: String) {
+        guard interaction.hovered.contains(id),
+            let text = regions.last(where: { $0.id == id && $0.tooltip != nil })?.tooltip
+        else { return }
+        interaction.tooltip = (id, text, interaction.pointer)
+        changed?()
+    }
+
+    private func down(_ point: CGPoint) {
+        hover(point)
+        interaction.tooltip = nil
+        let hit = under(point).first { $0.down != nil || $0.press != nil || $0.blocks }
+        captured = hit
+        interaction.pressed = hit?.id
+        // (a click elsewhere takes the focus from a field; buttons do not take it)
+        if let hit, hit.keys != nil {
+            interaction.focus = hit.id
+        } else if hit?.press == nil, hit?.down == nil {
+            interaction.focus = nil
+        }
+        hit?.down?(point)
+        changed?()
+    }
+
+    private func up(_ point: CGPoint) {
+        hover(point)
+        let pressed = captured
+        captured = nil
+        interaction.pressed = nil
+        // (the part as the last frame has it, if it is still the one under the pointer: its action is the view's as it
+        //  is now, and a part gone or covered since the press does nothing)
+        if let pressed, let now = under(point).first(where: { $0.press != nil || $0.blocks }), now.id == pressed.id {
+            now.press?()
+        }
+        changed?()
+    }
+
+    private func wheel(_ point: CGPoint, _ dx: Double, _ dy: Double) {
+        interaction.tooltip = nil
+        for region in under(point) where region.scroll?(dx, dy) == true { return }
+    }
+
+    private var topLayer: [Region] {
+        let top = interaction.menu != nil ? layers + 1 : layers
+        return regions.filter { $0.layer == top }
+    }
+
+    private func moveFocus(_ step: Int) {
+        // (as a Mac without full keyboard access: Tab goes between fields and lists)
+        var ids: [String] = []
+        for region in topLayer where region.keys != nil && !ids.contains(region.id) { ids.append(region.id) }
+        guard !ids.isEmpty else { return }
+        let now = interaction.focus.flatMap { ids.firstIndex(of: $0) }
+        interaction.focus = ids[now.map { ($0 + step + ids.count) % ids.count } ?? (step > 0 ? 0 : ids.count - 1)]
+        if let focus = interaction.focus { interaction.edits[focus] = nil }
+        changed?()
+    }
+
+    private func key(_ key: Int, shift: Bool, ctrl: Bool) {
+        if interaction.menu != nil {
+            if key == VirtualKey.escape {
+                interaction.menu = nil
+                changed?()
+            }
+            return
+        }
+        if key == VirtualKey.tab { return moveFocus(shift ? -1 : 1) }
+        let top = topLayer
+        if let focus = interaction.focus, let taker = top.last(where: { $0.id == focus && $0.keys != nil })?.keys,
+            taker.key(key, shift, ctrl)
+        {
+            return
+        }
+        if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key }) {
+            shortcut.press?()
+            changed?()
+        } else if key == VirtualKey.escape, interaction.menu == nil, layers > 0 {
+            escapes[layers - 1]()
+            changed?()
+        }
+    }
+
+    private func type(_ text: String) {
+        guard interaction.menu == nil, let focus = interaction.focus else { return }
+        topLayer.last { $0.id == focus && $0.keys != nil }?.keys?.type?(text)
+    }
+
+    /// The primary button pressed and released at a point of the frame last rendered.
+    public func click(_ point: CGPoint) {
+        down(point)
+        render()
+        up(point)
+    }
+
+    /// Input on the frame last rendered, as the host gives a slot's.
+    public func handle(_ event: SlotEvent) {
+        switch event {
+        case .move(let x, let y, _, _, _):
+            hover(CGPoint(x: x, y: y))
+            captured?.drag?(CGPoint(x: x, y: y))
+        case .down(let x, let y, _, _, _): down(CGPoint(x: x, y: y))
+        case .up(let x, let y, _, _, _): up(CGPoint(x: x, y: y))
+        case .context(let x, let y, _, _, _):
+            hover(CGPoint(x: x, y: y))
+            under(CGPoint(x: x, y: y)).first { $0.context != nil }?.context?(CGPoint(x: x, y: y))
+            changed?()
+        case .wheel(let x, let y, _, _, let dx, let dy, _): wheel(CGPoint(x: x, y: y), dx, dy)
+        case .key(let code, let modifiers): key(code, shift: modifiers.shift, ctrl: modifiers.ctrl)
+        case .char(let text, let modifiers): if !modifiers.ctrl { type(text) }
+        case .leave: hover(CGPoint(x: -1, y: -1))
+        case .cancel:
+            captured = nil
+            interaction.pressed = nil
+            changed?()
+        case .keyup, .unknown: break
+        }
+    }
+}
+
+@Observable private final class FrameCount {
+    var count = 0
+}
+
+/// A change to an observed object, told on the main thread.
+private struct ChangeSignal: Sendable {
+    let tell: @MainActor @Sendable () -> Void
+    init(_ tell: @escaping @MainActor @Sendable () -> Void) { self.tell = tell }
+    func raise() {
+        // (observation says so before the value is there: the frame is asked for once the change is made)
+        let tell = tell
+        Task { @MainActor in tell() }
+    }
+}

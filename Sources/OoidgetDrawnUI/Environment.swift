@@ -1,0 +1,75 @@
+import Foundation
+import OoidgetAppKit
+
+public struct DismissAction {
+    let action: @MainActor () -> Void
+    @MainActor public func callAsFunction() { action() }
+}
+
+public struct OpenWindowAction {
+    let action: @MainActor (String) -> Void
+    @MainActor public func callAsFunction(id: String) { action(id) }
+}
+
+public struct OpenURLAction {
+    public struct Result: Sendable {
+        let kind: Int
+        public static let handled = Result(kind: 0)
+        public static let discarded = Result(kind: 1)
+        public static let systemAction = Result(kind: 2)
+    }
+    let handler: @MainActor (URL) -> Result
+    public init(handler: @escaping @MainActor (URL) -> Result) { self.handler = handler }
+    @MainActor public func callAsFunction(_ url: URL) {
+        if handler(url).kind == Result.systemAction.kind { _ = _Desktop.open(url) }
+    }
+}
+
+public enum ColorScheme: Sendable { case light, dark }
+
+/// What views hand down to the views inside them.
+public struct EnvironmentValues {
+    public internal(set) var dismiss = DismissAction(action: {})
+    public internal(set) var openWindow = OpenWindowAction { id in
+        _Desktop._report("openWindow(id: \(id)): no scene of that name can be opened yet")
+    }
+    public var openURL = OpenURLAction { _ in .systemAction }
+    public internal(set) var colorScheme = ColorScheme.light
+    public internal(set) var accessibilityReduceMotion = false
+    public internal(set) var accessibilityReduceTransparency = false
+    public var isEnabled = true
+    public var font: Font?
+    public var lineLimit: Int?
+    public var lineSpacing: CGFloat = 0
+    public var truncationMode = Text.TruncationMode.tail
+    public var controlSize = ControlSize.regular
+    var textAlignment = TextAlignment.leading
+    var foreground: AnyShapeStyle?
+    var tint: Color?
+    var buttonStyle: any PrimitiveButtonStyle = DefaultButtonStyle()
+    var customButtonStyle: (any ButtonStyle)?
+    var toggleStyle = ToggleKind.automatic
+    var roundedFields = false
+    var plainFields = false
+    var iconOnlyLabels = false
+    var labelsHidden = false
+    var alternatingRows = false
+    var stackAxis: Axis?
+    var place = Place.plain
+    var collectsItems = false
+}
+
+/// The kind of container a view is in, which decides how some controls look.
+enum Place { case plain, form, sidebar, list, toolbar }
+
+@propertyWrapper @MainActor public struct Environment<Value>: DynamicProperty {
+    @MainActor final class Slot {
+        var values = EnvironmentValues()
+    }
+    private let path: KeyPath<EnvironmentValues, Value>
+    private let slot = Slot()
+
+    public init(_ path: KeyPath<EnvironmentValues, Value>) { self.path = path }
+    public var wrappedValue: Value { slot.values[keyPath: path] }
+    func link(_ context: Context, name: String) { slot.values = context.environment }
+}

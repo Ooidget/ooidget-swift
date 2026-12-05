@@ -1,0 +1,778 @@
+diff -ruN a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+--- a/ooidget-native/app/CMakeLists.txt	2026-12-05 10:27:20.000000000 +0100
++++ b/ooidget-native/app/CMakeLists.txt	2026-12-05 14:38:08.233280005 +0100
+@@ -15,7 +15,7 @@
+     message(FATAL_ERROR "OOIDGET_APP builds the libraries into ooidget_app: OOIDGET_SHARED=OFF")
+ endif()
+ 
+-set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp)
++set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp)
+ find_package(Threads REQUIRED)   # (SettingsWatch's thread: Platform.cpp)
+ if(UNIX AND NOT APPLE)   # (the desktop's settings portal: where it puts a window's buttons)
+     find_package(PkgConfig REQUIRED)
+diff -ruN a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+--- a/ooidget-native/app/include/ooidget_app.h	2026-12-05 14:38:08.225988489 +0100
++++ b/ooidget-native/app/include/ooidget_app.h	2026-12-05 14:38:08.233342456 +0100
+@@ -412,6 +412,24 @@
+ OO_APP_API int oo_snapshot_png_input(OoApp* app, const char* bundle_json, const char* root, const char* state_json, const char* themes_json, int width, int height, float scale, const char* input_json,
+                                      const char* path);
+ 
++#include <stddef.h>
++
++/* A slot filled with a draw list (DrawList.h's bytes, copied), replacing what filled it; its pointer and keys then go to the
++ * app, as a pixel slot's. Coordinates are the root's design units from the slot's top left. UI thread. */
++OO_APP_API int oo_window_slot_draw_list(OoWindow* window, const char* slot, const uint8_t* bytes, size_t length);
++/* The encoded picture (PNG, JPEG) the window's draw lists name `name`; NULL bytes: forgotten. A name keeps its first
++ * picture once drawn: a new picture needs a new name. */
++OO_APP_API int oo_window_list_asset(OoWindow* window, const char* name, const uint8_t* bytes, size_t length);
++/* The window's frame as it would be shown, at `scale`, written as a PNG: no window needed. */
++OO_APP_API int oo_window_snapshot_png(OoWindow* window, float scale, const char* path);
++/* The slot that has the keys from the start and whenever no press has given them to another: for an app that draws the
++ * whole window in one slot. */
++OO_APP_API int oo_window_slot_keys(OoWindow* window, const char* slot);
++/* A line's width as a draw list draws it (shaped, in the face, weight and style), -1 on failure; and that face's line:
++ * its baseline below the line's top, and the line's height. */
++OO_APP_API float oo_app_line_width(OoApp* app, const char* family, float size, int weight, int italic, const char* text);
++OO_APP_API int oo_app_line_metrics(OoApp* app, const char* family, float size, int weight, int italic, float* baseline, float* height);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff -ruN a/ooidget-native/app/src/App.cpp b/ooidget-native/app/src/App.cpp
+--- a/ooidget-native/app/src/App.cpp	2026-12-05 14:38:08.226052811 +0100
++++ b/ooidget-native/app/src/App.cpp	2026-12-05 14:38:08.233413937 +0100
+@@ -326,10 +326,36 @@
+ bool OoWindow::drawSlot(ooidget_ui::Canvas& c, const std::string& name, Rect at)
+ {
+     if (slotDrawer.draw(c, slotFills, name, at)) return true;
++    if (const auto list = slotFills.findList(name)) return drawList(c, *list, at);
+     const auto document = slotFills.findDocument(name);   // (held here: the app may replace it as it hears a command)
+     return document && document->draw(c, at, host.zoom() > 0 ? host.zoom() : 1, host.hostEnv);
+ }
+ 
++// a slot's list, its units the root's, from the slot's top left, clipped to it
++bool OoWindow::drawList(ooidget_ui::Canvas& c, const std::vector<uint8_t>& list, Rect at)
++{
++    const float z = host.zoom() > 0 ? host.zoom() : 1;
++    c.clip(at);
++    c.pushAffine(z, 0, 0, z, at.x, at.y);
++    std::string error;
++    try {
++        ooidget_app::drawList(c, list.data(), list.size(), listAssets);
++    } catch (const std::exception& e) {
++        error = e.what();
++    }
++    if (!error.empty() && error != listError) std::fprintf(stderr, "ooidget-app: a draw list: %s\n", error.c_str());
++    listError = std::move(error);
++    c.popTransform();
++    c.unclip();
++    return true;
++}
++
++void OoWindow::fillList(const std::string& name, std::vector<uint8_t> bytes)
++{
++    disposeLater(slotFills.putList(name, std::make_shared<const std::vector<uint8_t>>(std::move(bytes))));
++    askSlotFrame();
++}
++
+ void OoWindow::fillDocument(const std::string& name, const char* bundle, const char* root, const char* state)
+ {
+     auto sink = [this, name](const std::string& command) {
+diff -ruN a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+--- a/ooidget-native/app/src/App.h	2026-12-05 14:38:08.226106352 +0100
++++ b/ooidget-native/app/src/App.h	2026-12-05 14:38:08.233474498 +0100
+@@ -3,6 +3,7 @@
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+ #include "Canvas.h"
++#include "DrawList.h"
+ #include "DesktopFrame.h"
+ #include "Document.h"
+ #include "FileDialogs.h"
+@@ -86,9 +87,14 @@
+     nlohmann::json slotsTold = nlohmann::json::object();   // (the slots' boxes as the app last heard them)
+     std::atomic<bool> slotFrameAsked{ false };   // (a frame for a slot's new image is already posted)
+     bool drawSlot(ooidget_ui::Canvas& c, const std::string& name, Rect at);   // (host.drawSlot: false - not filled)
++    bool drawList(ooidget_ui::Canvas& c, const std::vector<uint8_t>& list, Rect at);   // (drawSlot's, for a draw list)
+     // a slot filled with, or cleared of, an image; any thread: the UI thread is asked for a frame, once while it has not run
+     bool fillSlot(const std::string& name, const uint8_t* rgba, int w, int h, int stride, uint64_t version);
+     bool clearSlot(const std::string& name);
++    // a slot filled with a draw list, replacing what filled it; the UI thread's
++    void fillList(const std::string& name, std::vector<uint8_t> bytes);
++    ooidget_app::ListAssets listAssets;   // (the pictures its slots' lists name)
++    std::string listError;   // (why the last list could not be drawn whole; "" none)
+     // a slot filled with a document, replacing what filled it; the UI thread's. Throws, saying why, when it is not good.
+     void fillDocument(const std::string& name, const char* bundle, const char* root, const char* state);
+     bool measures = false;   // (its canvas measures text: a shown window's, or a headless one's text-only canvas)
+diff -ruN a/ooidget-native/app/src/DrawListApi.cpp b/ooidget-native/app/src/DrawListApi.cpp
+--- a/ooidget-native/app/src/DrawListApi.cpp	1970-01-01 01:00:00.000000000 +0100
++++ b/ooidget-native/app/src/DrawListApi.cpp	2026-12-05 14:38:08.234083379 +0100
+@@ -0,0 +1,113 @@
++// The draw list's functions of ooidget_app.h: a slot filled with a list, the pictures lists name,
++// a window's frame written as a picture with no screen, text measured as a list draws it, and the
++// slot that has the keys from the start.
++#define OOIDGET_APP_BUILD
++#include "ooidget_app.h"
++#include "App.h"
++#include "Png.h"
++#include "RenderValues.h"
++#include <fstream>
++#include <stdexcept>
++
++namespace {
++// f's result; failed, the reason kept, when it throws (as CApi.cpp guards its own)
++template <class R, class F> R guard(R failed, F&& f) noexcept
++{
++    try {
++        return f();
++    } catch (const std::exception& e) {
++        ooidget_app::setError(e.what());
++    }
++    return failed;
++}
++OoWindow& open(OoWindow* window)
++{
++    if (!window || !window->hwnd) throw std::invalid_argument("no window");
++    return *window;
++}
++// `f` run on the app's text canvas, the face set for it alone
++template <class F> void inFace(OoApp* app, const char* family, int weight, int italic, F&& f)
++{
++    if (!app) throw std::invalid_argument("no app");
++    ooidget_ui::Canvas& canvas = app->textCanvas();
++    const ooidget_app::FaceScope face(canvas, family);
++    canvas.weight(weight);
++    canvas.italic(italic != 0);
++    f(canvas);
++    canvas.italic(false);
++    canvas.weight(0);
++}
++}
++
++extern "C" {
++OO_APP_API int oo_window_slot_draw_list(OoWindow* window, const char* slot, const uint8_t* bytes, size_t length)
++{
++    return guard(0, [&] {
++        if (!slot || !*slot) throw std::invalid_argument("a slot has a name");
++        if (!bytes && length) throw std::invalid_argument("a draw list's bytes are not there");
++        open(window).fillList(slot, std::vector<uint8_t>(bytes, bytes + length));
++        return 1;
++    });
++}
++OO_APP_API int oo_window_list_asset(OoWindow* window, const char* name, const uint8_t* bytes, size_t length)
++{
++    return guard(0, [&] {
++        if (!name || !*name) throw std::invalid_argument("a picture has a name");
++        OoWindow& w = open(window);
++        if (bytes) w.listAssets.pictures[name] = std::vector<unsigned char>(bytes, bytes + length);
++        else if (w.listAssets.pictures.erase(name)) w.listAssets.forgotten.emplace_back(name);
++        return 1;
++    });
++}
++OO_APP_API int oo_window_slot_keys(OoWindow* window, const char* slot)
++{
++    return guard(0, [&] {
++        if (!slot) throw std::invalid_argument("a slot has a name");
++        open(window).slotInput.standingKeys(slot);
++        return 1;
++    });
++}
++OO_APP_API int oo_window_snapshot_png(OoWindow* window, float scale, const char* path)
++{
++    return guard(0, [&] {
++        OoWindow& w = open(window);
++        if (!path || !(scale > 0 && scale <= 16)) throw std::invalid_argument("a snapshot needs a path and a scale over 0, at most 16");
++        const auto area = w.area();
++        ooidget_ui::Canvas canvas;
++        w.app->prepare(canvas);
++        if (!canvas.initialiseOffscreen((unsigned)(area.w * scale), (unsigned)(area.h * scale), 96 * scale)) throw std::runtime_error("no offscreen canvas");
++        // (twice: the first frame lays out and decodes, the second draws what settled)
++        for (int pass = 0; pass < 2; ++pass) {
++            canvas.captureNext = true;
++            canvas.begin();
++            w.drawFrame(canvas);
++            if (!canvas.end()) throw std::runtime_error("the frame could not be drawn");
++        }
++        if (!w.listError.empty()) throw std::runtime_error(w.listError);
++        std::ofstream out(path, std::ios::binary);
++        out << ooidget_app::encodePng(canvas.captured, canvas.capturedW, canvas.capturedH);
++        if (!out) throw std::runtime_error(std::string("cannot write ") + path);
++        return 1;
++    });
++}
++OO_APP_API float oo_app_line_width(OoApp* app, const char* family, float size, int weight, int italic, const char* text)
++{
++    return guard(-1.f, [&] {
++        float width = 0;
++        inFace(app, family, weight, italic, [&](ooidget_ui::Canvas& c) { width = c.textWidth(ooidget::render::wide(text ? text : ""), size); });
++        return width;
++    });
++}
++OO_APP_API int oo_app_line_metrics(OoApp* app, const char* family, float size, int weight, int italic, float* baseline, float* height)
++{
++    return guard(0, [&] {
++        if (!baseline || !height) throw std::invalid_argument("nowhere to put the metrics");
++        inFace(app, family, weight, italic, [&](ooidget_ui::Canvas& c) {
++            const auto line = c.lineMetrics(size);
++            *baseline = line.baseline;
++            *height = line.height;
++        });
++        return 1;
++    });
++}
++}
+diff -ruN a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp	1970-01-01 01:00:00.000000000 +0100
++++ b/ooidget-native/app/src/DrawList.cpp	2026-12-05 14:38:08.234056688 +0100
+@@ -0,0 +1,377 @@
++// Replays a slot's draw list (DrawList.h) on the canvas.
++#include "DrawList.h"
++#include "App.h"   // (FaceScope)
++#include <algorithm>
++#include <array>
++#include <cstring>
++#include <stdexcept>
++
++namespace ooidget_ui {
++
++struct ListPath {
++    struct Verb {
++        uint8_t kind;
++        std::array<float, 6> p;
++    };
++    bool evenOdd = false;
++    std::vector<Verb> verbs;
++    // the box round its points, control points included
++    Rect bounds() const;
++};
++
++struct ListPaint {
++    uint8_t kind = 0;
++    uint32_t colour = 0;
++    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // (radial: centre x0 y0, radius x1)
++    std::vector<D2D1_GRADIENT_STOP> stops;
++};
++
++struct ListStroke {
++    float width;
++    uint8_t cap, join;
++};
++
++namespace {
++constexpr int kPoints[] = { 2, 2, 4, 6, 0 };
++
++D2D1_COLOR_F colourOf(uint32_t rgba) { return D2D1::ColorF(rgba >> 8, (rgba & 255) / 255.f); }
++}
++
++Rect ListPath::bounds() const
++{
++    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
++    bool any = false;
++    for (const Verb& v : verbs)
++        for (int i = 0; i + 1 < kPoints[v.kind]; i += 2) {
++            const float x = v.p[(size_t)i], y = v.p[(size_t)i + 1];
++            x0 = any ? std::min(x0, x) : x;
++            y0 = any ? std::min(y0, y) : y;
++            x1 = any ? std::max(x1, x) : x;
++            y1 = any ? std::max(y1, y) : y;
++            any = true;
++        }
++    return { x0, y0, x1 - x0, y1 - y0 };
++}
++
++// The canvas's own geometry, brushes and layers, for paths of any shape (a friend of Canvas).
++struct ShapePainter {
++    Canvas& c;
++
++    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geometry(const ListPath& path) const
++    {
++        Microsoft::WRL::ComPtr<ID2D1PathGeometry> made;
++        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
++        if (FAILED(c.factory->CreatePathGeometry(&made)) || FAILED(made->Open(&sink))) throw std::runtime_error("no path geometry");
++        sink->SetFillMode(path.evenOdd ? D2D1_FILL_MODE_ALTERNATE : D2D1_FILL_MODE_WINDING);
++        bool open = false;
++        D2D1_POINT_2F start{}, at{};
++        const auto begin = [&] {
++            if (!open) sink->BeginFigure(at, D2D1_FIGURE_BEGIN_FILLED), start = at, open = true;
++        };
++        const auto end = [&](D2D1_FIGURE_END how) {
++            if (open) sink->EndFigure(how), open = false;
++        };
++        for (const auto& v : path.verbs) {
++            const auto& p = v.p;
++            if (v.kind == 0) end(D2D1_FIGURE_END_OPEN), at = { p[0], p[1] };
++            else if (v.kind == 4) end(D2D1_FIGURE_END_CLOSED), at = start;
++            else {
++                begin();
++                if (v.kind == 1) sink->AddLine(at = { p[0], p[1] });
++                else if (v.kind == 2) sink->AddQuadraticBezier({ { p[0], p[1] }, at = { p[2], p[3] } });
++                else sink->AddBezier({ { p[0], p[1] }, { p[2], p[3] }, at = { p[4], p[5] } });
++            }
++        }
++        end(D2D1_FIGURE_END_OPEN);
++        sink->Close();
++        return made;
++    }
++
++    // the brush of a paint, handed to `draw`; nothing drawn when the canvas has none to give
++    template <class F> void with(const ListPaint& paint, F&& draw) const
++    {
++        if (paint.kind == 0) {
++            c.colour(paint.colour >> 8, (paint.colour & 255) / 255.f);
++            draw(static_cast<ID2D1Brush*>(c.brush.Get()));
++            return;
++        }
++        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stops;
++        if (FAILED(c.target->CreateGradientStopCollection(paint.stops.data(), (UINT32)paint.stops.size(), stops.GetAddressOf()))) return;
++        if (paint.kind == 1) {
++            if (auto* g = c.linear(paint.stops.data(), (int)paint.stops.size(), { paint.x0, paint.y0 }, { paint.x1, paint.y1 })) draw(static_cast<ID2D1Brush*>(g));
++            return;
++        }
++        Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> radial;
++        const D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES props{ { paint.x0, paint.y0 }, { 0, 0 }, paint.x1, paint.x1 };
++        if (SUCCEEDED(c.target->CreateRadialGradientBrush(props, stops.Get(), radial.GetAddressOf()))) draw(static_cast<ID2D1Brush*>(radial.Get()));
++    }
++
++    void fill(const ListPath& path, const ListPaint& paint) const
++    {
++        const auto shape = geometry(path);
++        with(paint, [&](ID2D1Brush* b) { c.target->FillGeometry(shape.Get(), b); });
++    }
++
++    void stroke(const ListPath& path, const ListStroke& line, const ListPaint& paint) const
++    {
++        static constexpr D2D1_CAP_STYLE caps[] = { D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_SQUARE };
++        static constexpr D2D1_LINE_JOIN joins[] = { D2D1_LINE_JOIN_MITER, D2D1_LINE_JOIN_ROUND, D2D1_LINE_JOIN_BEVEL };
++        const D2D1_CAP_STYLE cap = caps[std::min<int>(line.cap, 2)];
++        Microsoft::WRL::ComPtr<ID2D1StrokeStyle> style;
++        const auto props = D2D1::StrokeStyleProperties(cap, cap, cap, joins[std::min<int>(line.join, 2)], 10.f);
++        if (FAILED(c.factory->CreateStrokeStyle(props, nullptr, 0, style.GetAddressOf()))) return;
++        const auto shape = geometry(path);
++        with(paint, [&](ID2D1Brush* b) { c.target->DrawGeometry(shape.Get(), b, line.width, style.Get()); });
++    }
++
++    // the decoded bitmaps of pictures taken back (Canvas::pictureSize's keys)
++    void forget(const std::vector<std::string>& names) const
++    {
++        for (const auto& name : names) c.images.erase(L"picture|" + ooidget::render::wide(name));
++    }
++
++    void clip(const ListPath& path) const
++    {
++        const auto shape = geometry(path);
++        c.target->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
++        c.clipLayers.push_back(true);
++    }
++};
++
++}
++
++namespace ooidget_app {
++namespace {
++using ooidget_ui::Canvas;
++using ooidget_ui::ListPaint;
++using ooidget_ui::ListPath;
++using ooidget_ui::Rect;
++
++class Reader {
++public:
++    Reader(const uint8_t* bytes, size_t length) : at_(bytes), end_(bytes + length) {}
++    bool done() const { return at_ == end_; }
++    template <class T> T take()
++    {
++        T value;
++        std::memcpy(&value, bytes(sizeof value), sizeof value);
++        return value;
++    }
++    float number() { return take<float>(); }
++    std::string string()
++    {
++        const auto n = take<uint32_t>();
++        return std::string((const char*)bytes(n), n);
++    }
++    ListPath path()
++    {
++        ListPath path;
++        path.evenOdd = take<uint8_t>() != 0;
++        const auto n = take<uint32_t>();
++        if (n > (size_t)(end_ - at_)) throw std::invalid_argument("a draw list's path is cut short");
++        path.verbs.resize(n);
++        for (auto& v : path.verbs) {
++            v.kind = take<uint8_t>();
++            if (v.kind > 4) throw std::invalid_argument("a draw list's path has an unknown verb");
++            for (int i = 0; i < ooidget_ui::kPoints[v.kind]; ++i) v.p[(size_t)i] = number();
++        }
++        return path;
++    }
++    ListPaint paint()
++    {
++        ListPaint paint;
++        paint.kind = take<uint8_t>();
++        if (paint.kind == 0) {
++            paint.colour = take<uint32_t>();
++            return paint;
++        }
++        if (paint.kind > 2) throw std::invalid_argument("a draw list has an unknown paint");
++        paint.x0 = number(), paint.y0 = number(), paint.x1 = number();
++        if (paint.kind == 1) paint.y1 = number();
++        paint.stops.resize(take<uint8_t>());
++        for (auto& stop : paint.stops) {
++            stop.position = number();
++            stop.color = ooidget_ui::colourOf(take<uint32_t>());
++        }
++        if (paint.stops.empty()) throw std::invalid_argument("a draw list's gradient has no stops");
++        return paint;
++    }
++
++private:
++    const uint8_t* bytes(size_t n)
++    {
++        if (n > (size_t)(end_ - at_)) throw std::invalid_argument("a draw list is cut short");
++        const uint8_t* from = at_;
++        at_ += n;
++        return from;
++    }
++    const uint8_t* at_;
++    const uint8_t* end_;
++};
++
++// What a list has pushed and not popped, so that a list that is wrong leaves the canvas as it was.
++class Replay {
++public:
++    Replay(Canvas& canvas, const ListAssets& assets) : c(canvas), shapes{ canvas }, assets_(assets), wasGray_(canvas.textGray(true)) {}
++    ~Replay()
++    {
++        for (auto it = open_.rbegin(); it != open_.rend(); ++it) close(*it);
++        c.textGray(wasGray_);
++    }
++    Replay(const Replay&) = delete;
++    Replay& operator=(const Replay&) = delete;
++
++    void run(Reader& in)
++    {
++        switch (in.take<Command>()) {
++        case Command::pushTransform: return transform(in);
++        case Command::popTransform: return pop(Command::pushTransform);
++        case Command::pushOpacity: c.pushOpacity(in.number()); return open_.push_back(Command::pushOpacity);
++        case Command::popOpacity: return pop(Command::pushOpacity);
++        case Command::clip: shapes.clip(in.path()); return open_.push_back(Command::clip);
++        case Command::unclip: return pop(Command::clip);
++        case Command::fill: {
++            const ListPath path = in.path();
++            return shapes.fill(path, in.paint());
++        }
++        case Command::stroke: return stroke(in);
++        case Command::shadow: return shadow(in);
++        case Command::text: return text(in);
++        case Command::image: return image(in);
++        case Command::backdrop: return backdrop(in);
++        }
++        throw std::invalid_argument("a draw list has an unknown command");
++    }
++
++private:
++    void close(Command pushed)
++    {
++        if (pushed == Command::pushTransform) c.popTransform();
++        else if (pushed == Command::pushOpacity) c.popOpacity();
++        else c.unclip();
++    }
++    void pop(Command pushed)
++    {
++        if (open_.empty() || open_.back() != pushed) throw std::invalid_argument("a draw list pops what it did not push last");
++        open_.pop_back();
++        close(pushed);
++    }
++    void transform(Reader& in)
++    {
++        std::array<float, 6> m;
++        for (float& v : m) v = in.number();
++        c.pushAffine(m[0], m[1], m[2], m[3], m[4], m[5]);
++        open_.push_back(Command::pushTransform);
++    }
++    void stroke(Reader& in)
++    {
++        const ListPath path = in.path();
++        ooidget_ui::ListStroke line;
++        line.width = in.number();
++        line.cap = in.take<uint8_t>();
++        line.join = in.take<uint8_t>();
++        shapes.stroke(path, line, in.paint());
++    }
++    // the shape filled and blurred, kept by the canvas under what it looks like: a shape that
++    // only moves is blurred once
++    void shadow(Reader& in)
++    {
++        const ListPath path = in.path();
++        const float sigma = in.number(), dx = in.number(), dy = in.number();
++        const auto colour = in.take<uint32_t>();
++        const Rect box = path.bounds();
++        if (box.w <= 0 || box.h <= 0) return;
++        const float alpha = (colour & 255) / 255.f;
++        const auto cast = [&](Rect at, uint32_t rgba) {
++            ListPaint paint;
++            paint.colour = rgba;
++            c.pushAffine(1, 0, 0, 1, at.x - box.x, at.y - box.y);
++            shapes.fill(path, paint);
++            c.popTransform();
++        };
++        const Rect at{ box.x + dx, box.y + dy, box.w, box.h };
++        if (sigma > 0 && c.shadowOf(key(path, box, sigma, colour >> 8), at, sigma, colour >> 8, [&](Rect r) { cast(r, 0x000000ff); }, alpha)) return;
++        // (no blur here - a turned view, or none asked for: the shape itself, fainter when it was to be soft)
++        cast(at, (colour & ~255u) | (uint32_t)((colour & 255) * (sigma > 0 ? .5f : 1.f)));
++    }
++    // (the colour is baked into the kept picture; the alpha is not: it is applied as it is put down)
++    static std::wstring key(const ListPath& path, Rect box, float sigma, uint32_t rgb)
++    {
++        uint64_t hash = 14695981039346656037ull;
++        const auto mix = [&](long long v) { hash = (hash ^ (uint64_t)v) * 1099511628211ull; };
++        mix(path.evenOdd);
++        mix(rgb);
++        mix((long long)(sigma * 100));
++        for (const auto& v : path.verbs) {
++            mix(v.kind);
++            for (int i = 0; i < ooidget_ui::kPoints[v.kind]; ++i) mix((long long)std::lround((v.p[(size_t)i] - (i % 2 ? box.y : box.x)) * 100));
++        }
++        return L"list|" + std::to_wstring(hash);
++    }
++    void text(Reader& in)
++    {
++        const float x = in.number(), baseline = in.number(), size = in.number();
++        const auto weight = in.take<uint16_t>();
++        const bool italic = in.take<uint8_t>() != 0;
++        const auto colour = in.take<uint32_t>();
++        const std::string family = in.string();
++        const std::wstring s = ooidget::render::wide(in.string());
++        const FaceScope face(c, family.c_str());
++        c.weight(weight);
++        c.italic(italic);
++        const Canvas::LineMetrics line = c.lineMetrics(size);
++        const float alpha = std::exchange(c.textAlpha, (colour & 255) / 255.f);
++        c.text({ x, baseline - line.baseline, c.textWidth(s, size) + 2, line.height }, s, size, colour >> 8);
++        c.textAlpha = alpha;
++        c.italic(false);
++        c.weight(0);
++    }
++    void image(Reader& in)
++    {
++        Rect r;
++        r.x = in.number(), r.y = in.number(), r.w = in.number(), r.h = in.number();
++        const auto mode = in.take<uint8_t>();
++        const float alpha = in.number();
++        const std::string name = in.string();
++        const auto found = assets_.pictures.find(name);
++        if (found == assets_.pictures.end()) return;
++        const std::wstring picture = ooidget::render::wide(name);
++        float w = 0, h = 0;
++        if (!c.pictureSize(picture, found->second, w, h) || w <= 0 || h <= 0) return;
++        Rect to = r;
++        if (mode != 0) {
++            const float k = mode == 1 ? std::max(r.w / w, r.h / h) : std::min(r.w / w, r.h / h);
++            to = { r.x + (r.w - w * k) / 2, r.y + (r.h - h * k) / 2, w * k, h * k };
++        }
++        c.clip(r);
++        c.picture(to, picture, found->second, alpha);
++        c.unclip();
++    }
++    void backdrop(Reader& in)
++    {
++        const ListPath path = in.path();
++        const float sigma = in.number();
++        std::vector<float> outline;
++        for (const auto& v : path.verbs)
++            if (v.kind == 0 || v.kind == 1) outline.insert(outline.end(), { v.p[0], v.p[1] });
++        static constexpr std::array<float, 20> unchanged{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
++        c.backdrop(outline, sigma, unchanged);
++    }
++
++    Canvas& c;
++    ooidget_ui::ShapePainter shapes;
++    const ListAssets& assets_;
++    std::vector<Command> open_;
++    const bool wasGray_;
++};
++}
++
++void drawList(ooidget_ui::Canvas& canvas, const uint8_t* bytes, size_t length, ListAssets& assets)
++{
++    ooidget_ui::ShapePainter{ canvas }.forget(std::exchange(assets.forgotten, {}));
++    Reader in(bytes, length);
++    Replay replay(canvas, assets);
++    while (!in.done()) replay.run(in);
++}
++
++}
+diff -ruN a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+--- a/ooidget-native/app/src/DrawList.h	1970-01-01 01:00:00.000000000 +0100
++++ b/ooidget-native/app/src/DrawList.h	2026-12-05 14:38:08.234072018 +0100
+@@ -0,0 +1,46 @@
++// A slot's drawing as a list of canvas calls, in bytes: what an app that lays out and hit-tests
++// its own tree gives the host each frame, instead of a document for the host to evaluate.
++//
++// Little endian. Numbers are f32 unless said; a colour is u32 0xRRGGBBAA; a string is u32 length
++// and that many bytes of UTF-8. Each command is a u8 and its payload (Command below).
++//   path:  u8 evenOdd, u32 verbs, then each u8 verb and its points
++//          (0 move x y, 1 line x y, 2 quad cx cy x y, 3 cubic c1x c1y c2x c2y x y, 4 close)
++//   paint: u8 kind: 0 colour; 1 linear x0 y0 x1 y1 stops; 2 radial cx cy radius stops
++//          (stops: u8 count, then each position and colour)
++#pragma once
++#include "Canvas.h"
++#include <cstddef>
++#include <cstdint>
++#include <map>
++#include <string>
++#include <vector>
++
++namespace ooidget_app {
++
++enum class Command : uint8_t {
++    pushTransform = 1,   // a b c d tx ty: x' = a x + c y + tx, y' = b x + d y + ty
++    popTransform,
++    pushOpacity,   // alpha: what follows composited as one layer
++    popOpacity,
++    clip,   // path
++    unclip,
++    fill,   // path, paint
++    stroke,   // path, width, u8 cap (0 butt, 1 round, 2 square), u8 join (0 miter, 1 round, 2 bevel), paint
++    shadow,   // path, sigma, dx, dy, colour: the shape's shadow
++    text,   // x, baseline, size, u16 weight, u8 italic, colour, string family, string text
++    image,   // x y w h, u8 mode (0 stretch, 1 aspect fill, 2 aspect fit), alpha, string asset
++    backdrop,   // path (lines only), sigma: what is drawn so far under it, blurred
++};
++
++// The pictures a list names: their encoded bytes (PNG, JPEG), and those taken back whose decoded bitmaps the canvas
++// that draws the lists still holds.
++struct ListAssets {
++    std::map<std::string, std::vector<unsigned char>> pictures;
++    std::vector<std::string> forgotten;
++};
++
++// `bytes` drawn on `canvas` under its current transform. Throws std::invalid_argument for a list
++// that is cut short or holds an unknown command; whatever it had pushed is popped first.
++void drawList(ooidget_ui::Canvas& canvas, const uint8_t* bytes, size_t length, ListAssets& assets);
++
++}
+diff -ruN a/ooidget-native/app/src/Slots.cpp b/ooidget-native/app/src/Slots.cpp
+--- a/ooidget-native/app/src/Slots.cpp	2026-12-05 10:27:20.000000000 +0100
++++ b/ooidget-native/app/src/Slots.cpp	2026-12-05 14:38:08.233511879 +0100
+@@ -60,10 +60,27 @@
+     return std::any_of(fills_.begin(), fills_.end(), [](const auto& fill) { return fill.second.document != nullptr; });
+ }
+ 
++SlotFills::List SlotFills::findList(const std::string& name) const
++{
++    const std::lock_guard hold(lock_);
++    const auto it = fills_.find(name);
++    return it == fills_.end() ? nullptr : it->second.list;
++}
++
++SlotFills::Document SlotFills::putList(const std::string& name, List list)
++{
++    const std::lock_guard hold(lock_);
++    Fill& fill = fills_[name];
++    fill.image = nullptr;
++    fill.list = std::move(list);
++    return std::exchange(fill.document, nullptr);
++}
++
+ SlotFills::Document SlotFills::put(const std::string& name, std::shared_ptr<const SlotBuffer> buffer)
+ {
+     const std::lock_guard hold(lock_);
+     Fill& fill = fills_[name];
++    fill.list = nullptr;
+     fill.image = std::move(buffer);
+     return std::exchange(fill.document, nullptr);
+ }
+@@ -280,8 +297,8 @@
+ // keys go to the slot the last press began on, while nothing of the root is being edited
+ bool SlotInput::takesKeys() const
+ {
+-    if (!listening() || focus_.empty() || host_.editing()) return false;
+-    return fills_.filled(focus_) && (fn_ || taker(focus_));
++    if (!listening() || keySlot().empty() || host_.editing()) return false;
++    return fills_.filled(keySlot()) && (fn_ || taker(keySlot()));
+ }
+ 
+ SlotInput::Taken SlotInput::key(int vk, bool pressed)
+@@ -291,20 +308,20 @@
+     json event{ { "key", vk } };
+     // (a press or a release the document did not use is the app's, as an unused wheel is: its shortcuts, or the way out of
+     // the document; a release is often unused though its press was used)
+-    if (const auto document = taker(focus_)) {
+-        const std::string slot = focus_;   // (the document's answer may move the keys)
++    if (const auto document = taker(keySlot())) {
++        const std::string slot = keySlot();   // (the document's answer may move the keys)
+         const bool used = document->key(vk, pressed, held());
+         if (!used) emit(slot, type, std::move(event));
+         return used;
+     }
+-    emit(focus_, type, std::move(event));
++    emit(keySlot(), type, std::move(event));
+     return false;
+ }
+ 
+ SlotInput::Taken SlotInput::character(wchar_t ch)
+ {
+     if (!takesKeys()) return std::nullopt;
+-    return forward(focus_, "char", { { "text", ooidget::render::narrow(std::wstring_view(&ch, 1)) } }, [&](NestedSlot& n) { return n.character(ch, held()); });
++    return forward(keySlot(), "char", { { "text", ooidget::render::narrow(std::wstring_view(&ch, 1)) } }, [&](NestedSlot& n) { return n.character(ch, held()); });
+ }
+ 
+ void SlotInput::focus(const FocusTarget& target)
+diff -ruN a/ooidget-native/app/src/Slots.h b/ooidget-native/app/src/Slots.h
+--- a/ooidget-native/app/src/Slots.h	2026-12-05 10:27:20.000000000 +0100
++++ b/ooidget-native/app/src/Slots.h	2026-12-05 14:38:08.233546579 +0100
+@@ -39,6 +39,9 @@
+     std::shared_ptr<const SlotBuffer> find(const std::string& name) const;
+     Document findDocument(const std::string& name) const;
+     bool filled(const std::string& name) const;
++    using List = std::shared_ptr<const std::vector<uint8_t>>;   // (a draw list's bytes)
++    List findList(const std::string& name) const;
++    [[nodiscard]] Document putList(const std::string& name, List list);
+     bool anyDocument() const;
+     [[nodiscard]] Document put(const std::string& name, std::shared_ptr<const SlotBuffer> buffer);
+     void putDocument(const std::string& name, Document document);
+@@ -52,6 +55,7 @@
+     struct Fill {
+         std::shared_ptr<const SlotBuffer> image;
+         Document document;
++        List list = nullptr;
+     };
+     mutable std::mutex lock_;
+     std::map<std::string, Fill> fills_;
+@@ -97,6 +101,8 @@
+     Taken left();   // (the pointer left the window)
+     Taken key(int vk, bool pressed);
+     Taken character(wchar_t ch);
++    // the slot that has the keys while no press has given them to another: for an app that is one slot
++    void standingKeys(std::string slot) { standing_ = std::move(slot); }
+     std::string cursor(const std::string& root) const;   // (the cursor of the document the pointer is over, else `root`)
+     // the window lost the focus, or its root is going: a press under way is cancelled, the pointer has left
+     void release();
+@@ -122,6 +128,7 @@
+     json point(float x, float y) const;
+     void emit(const std::string& slot, const char* type, json event = json::object()) const;
+     bool takesKeys() const;
++    const std::string& keySlot() const { return focus_.empty() ? standing_ : focus_; }
+     bool listening() const { return fn_ || fills_.anyDocument(); }   // (a document takes input with no app to hear it)
+     // the slot's document that takes the input itself - not one the app drives alone (mode 1) - or null
+     SlotFills::Document taker(const std::string& name) const;
+@@ -136,6 +143,7 @@
+     std::string hover_;   // (the slot the pointer is over)
+     std::string captured_;   // (the slot a press began on, until its release)
+     std::string focus_;   // (the slot the last press began on: where the keys go)
++    std::string standing_;   // (standingKeys')
+     ooidget::Rect box_;   // (captured_'s, or hover_'s: where the pointer is measured from)
+     bool dirty_ = false;
+     bool outerDown_ = false;   // (a press began on the root's widgets)
+diff -ruN a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h	2026-12-05 10:27:20.000000000 +0100
++++ b/ooidget-native/Canvas.h	2026-12-05 14:38:08.233589880 +0100
+@@ -58,6 +58,7 @@
+ inline Highlight highlight{ 0xffffff, .6f, 3.f };
+ }
+ class Canvas {
++    friend struct ShapePainter;   // (a slot's draw list: paths of any shape, filled, stroked and clipped to)
+ public:
+     // Profiling (an app turns it on): time spent in, and calls of, each drawing primitive since the last reset. (Some
+     // slots are an app's own drawings': a subclass's waveforms.)

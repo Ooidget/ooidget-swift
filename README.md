@@ -8,6 +8,7 @@ and its logic, and depends on this package. The windows are ooidget-native's app
 |---|---|
 | `OoidgetKit` | `Application`, `Window`, `JSON`: the host in Swift. `Screen`, `ScreenStack`, `ScreenWindow`: the app loop. `KitList`: the kit's list. `UIThread`: calls from other threads. `UIResources`, `BundleTokens`: the interface's files. `ScreenSnapshot`: screens drawn into PNGs. |
 | `OoidgetViews` | Components said in Swift. |
+| `OoidgetSwiftUI`, `SwiftUI` | An early adapter for SwiftUI source, over Ooidget ([Adapters](#adapters)). |
 | `OoidgetTesting` | For an app's tests: `SharedApplication`, `HostDrive` (input to a headless window), `StoredPNG`, `TemporaryFolder`. |
 | `build.sh` | Builds, tests, runs and installs an app (Linux, macOS). |
 | `tools/pack.mjs` | An app's `UI/src` packed into `UI/<id>.bundle.json`, with the kit's components it uses, its references checked. |
@@ -198,6 +199,94 @@ committed first, so the screen judges all there is. A quit closes every window o
 `app.checkModule(name:source:)` says whether a text compiles as an ES module, for an editor of components' modules: nil,
 or the engine's message with a line and a UTF-16 column (neither where it names no place). Nothing of the module runs and
 its imports are not looked for: what it throws at its top level, and an unknown import, show only as `app.call` loads it.
+
+## Adapters
+
+Source written for Apple's frameworks, compiled against modules of the same names that draw through Ooidget. Early: as
+much of each as real screens needed. The plan is in [tasks/adapters.md](tasks/adapters.md).
+
+`SwiftUI` has two engines for now. The default one emits an Ooidget component tree (below). The newer one lays out and
+draws everything itself, into one draw-list slot: `OOIDGET_ADAPTERS=drawn` picks it, and with it come `AppKit`,
+`Security` and `UniformTypeIdentifiers`. Nothing else depends on either, and under Apple's names they are products only
+where Apple has none, or with `OOIDGET_APPLE_ADAPTERS=1`.
+
+### The draw list's engine
+
+```swift
+let application = try AdapterFonts.application(name: "mine")    // the host, set in the substitute fonts
+Symbols.provider = { name in ... }        // the app's own drawings for SF Symbol names
+let scene = try SceneWindow(application, title: "Mine", view: MyView(), size: CGSize(width: 900, height: 640))
+application.run()
+
+let host = ViewHost(application, view: MyView(), size: size)       // or without a window
+host.click(host.render().element("Save", role: "button")!.frame.origin)
+host.handle(.key(key: 13, modifiers: .init()))                     // input as a slot gives it
+```
+
+`render()` gives the draw list with what it shows: elements (role, label, value, frame), the places of words and form
+boxes (`boxes`), words, title and the symbol names that have no drawing. `SceneWindow(headless:)` and `window.writeSnapshot(to:scale:)` write pictures with no
+screen. It needs a host built with [host/patches](host/patches) (the draw list), as `test.sh` builds it; the patch also
+carries image, backdrop, asset and line-metrics calls that nothing in Swift makes yet.
+
+- **There:** state, bindings, `@Observable` updates, environment; stacks, `Spacer`, `Divider`, `GeometryReader`,
+  shapes, gradients; text with wrapping, truncation, attributed runs and inline Markdown; buttons and styles, toggles,
+  text and secure fields with own editing, menus, menu pickers, `List` with selection and arrow keys, `Form` (grouped),
+  `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
+  toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
+  dialog), Tab, Return and Escape; light and dark.
+- **Does nothing, silently:** `dropDestination` (never called: the host delivers no drags), `withAnimation` and every
+  animation and transition (changes are at once), `mask`, `textSelection`, `listStyle`, `formStyle`, `contentShape`,
+  `contentTransition`, `allowsHitTesting`, `monospacedDigit`, `searchable`'s `placement`, `ToolbarItemPlacement`,
+  `.toolbar` outside a `NavigationSplitView` (its items are not drawn), `keyboardShortcut` on what holds no button and
+  `onSubmit` on what holds no field.
+- **Limits:** one window at a time (the clipboard, "show in file manager" and appearance hooks are the latest
+  window's); one view value placed twice shares its `@State`; a Foundation `Timer` set while nothing else happens waits
+  for the next input or change; SVG drawings from the symbol provider read `M L H V C A Z` only and stop at anything
+  else; `fileImporter`'s content types only choose between folders and files. Not tried on Apple platforms, where some
+  of its stand-ins for Foundation's types are likely to clash.
+- **Stands in:** the spinner is still; `glassEffect` and materials are flat veils; corners are circular; no scroll bars;
+  a security-scoped URL grants nothing (`false`); `openWindow` only says on stderr that it cannot;
+  the clipboard is written to the system's but read only for what this process wrote; the Keychain is memory only and
+  says so on stderr at the first key (an app that notes elsewhere that a key is saved still says so after a restart, when
+  the key is gone); fonts are Inter and JetBrains Mono (from `OOIDGET_ADAPTER_FONTS` or the system's);
+  a symbol with no drawing is a crossed box.
+- **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
+  heights, the widths of the substitute faces, and the measures of grouped forms, sidebar lists, search fields, labels,
+  bordered buttons, switches and empty views. Everything else (toolbar, sidebar material, selection, menus, alerts,
+  focus rings, checkboxes, pop-ups, symbol sizes) is written from memory and fitted to nothing.
+- **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
+  some tens of controls; about 3 ms with 500 flat buttons in a scroll view. Every change resolves the whole view.
+
+### The component tree's engine
+
+`OoidgetSwiftUI` is the implementation, and builds everywhere.
+
+```swift
+let window = try LiveWindow(application, title: "Mine", view: MyView(), size: CGSize(width: 540, height: 560))
+application.run()                         // its controls act on the view, and the window follows its state
+
+let host = ViewHost(MyView(), size: size, measure: HostTextMeasure(application))   // or without a window
+await host.settle()                       // the view's .task
+let bundle = host.bundle()                // an Ooidget bundle showing the view; its root is SceneBundle.root
+host.send("sui.press", ["id": "..."])     // a command from its controls: the view's action runs
+```
+
+A live window needs a call the host does not have yet, `oo_window_set_bundle` (`Window.replaceBundle`): the bundle
+replaced with the focus and an edit under way kept (while the button is down, the replacement waits; an open menu keeps
+its old choices, and picks by value). It is a patch to ooidget-native in [host/patches](host/patches):
+`host/patched.sh <folder>` exports the two checkouts' HEAD there and applies it, and the host is configured with
+`-DOOIDGET_CORE_DIR=<folder>/ooidget-core -DOOIDGET_NATIVE_DIR=<folder>/ooidget-native` (`test.sh` does). Over the stock
+host `Window.canReplaceBundle` is false and everything else builds and runs as before. Replacing is for trees of
+tens of parts: 500 controls take some 85 ms a change.
+
+- **There:** `View`, `@ViewBuilder`, `@State`, `@Binding`, `@Environment(\.dismiss)`; `VStack`, `HStack`, `Spacer`,
+  `Divider`, `Text`, `Image(systemName:)`, `Label`, `Button`, `Toggle`, `TextField`, `Picker`, `List`, `ForEach`,
+  `ProgressView`, `ContentUnavailableView`; their common modifiers, `.task` and `.onChange(of:)`.
+- **Order:** a part that comes later is put after the others in the bundle, whatever its place on screen, so that those
+  keep theirs: Tab order and stacking can differ from the layout, and places of parts gone stay as gaps.
+- **Not there:** scrolling, `@Observable` updates, `ZStack`, gestures, animation, sheets, dark appearance. `keyboardShortcut`, `listStyle`,
+  `contentShape` and `monospacedDigit` do nothing; the spinner is still; the few `systemName` pictures are own
+  stand-ins, a crossed box for the others.
 
 ## Tests
 
