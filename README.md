@@ -203,4 +203,4 @@ its imports are not looked for: what it throws at its top level, and an unknown 
 
 `./test.sh`: the tools' tests, the packages' (headless) and the Hello example's pictures.
 
-Licence: Apache-2.0 ([LICENSE](LICENSE)).
+Licence: MIT ([LICENSE](LICENSE)), copyright (c) 2026 da-z.
