@@ -203,4 +203,4 @@ its imports are not looked for: what it throws at its top level, and an unknown 
 
 `./test.sh`: the tools' tests, the packages' (headless) and the Hello example's pictures.
 
-Licence: MIT ([LICENSE](LICENSE)), copyright (c) 2026 da-z.
+Licence: MIT ([LICENSE](LICENSE)), copyright (c) 2026 Ooidget Contributors.
