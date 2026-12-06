@@ -111,8 +111,9 @@ open class CALayer {
         }
     }
 
-    /// Turns the layer's space over, for what it draws and its sublayers: y down from the bounds' top (Core Animation's
-    /// header: "the geometry of the layer and its sublayers"; unseen on the Mac: tasks/mac.md asks).
+    /// Turns the layer's space over, for what it draws and its sublayers: y down from the bounds' top. As on the Mac
+    /// (tasks/mac/r7/observed.md): the layer's own drawing, and a shape layer's path, start at the top left when exactly
+    /// one of the layer and its superlayer is flipped, and at the bottom left when neither or both are.
     open var isGeometryFlipped = false { didSet { changed() } }
 
     /// Whether this layer's space is upside down from the root's container: an odd number of flips from the layer up,
@@ -413,13 +414,16 @@ open class CALayer {
         }
         if shadowOpacity > 0, !masksToBounds, let color = shadowColor {
             let shadow = color.copy(alpha: color.alpha * CGFloat(shadowOpacity))
+            // (`shadowRadius` is a Gaussian's standard deviation, as measured on the Mac: tasks/mac/r7/observed.md;
+            //  Core Graphics' blur is two of them)
+            let blur = shadowRadius * 2
             if let shadowPath {
                 ctx.saveGState()
-                ctx.setShadow(offset: shadowOffset, blur: shadowRadius, color: shadow)
+                ctx.setShadow(offset: shadowOffset, blur: blur, color: shadow)
                 ctx.castShadow(of: shadowPath)
                 ctx.restoreGState()
             } else {
-                ctx.setShadow(offset: shadowOffset, blur: shadowRadius, color: shadow)
+                ctx.setShadow(offset: shadowOffset, blur: blur, color: shadow)
             }
         }
         if let color = backgroundColor {

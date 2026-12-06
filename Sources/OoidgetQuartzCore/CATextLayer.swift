@@ -102,11 +102,16 @@ open class CATextLayer: CALayer {
     private func truncated(_ line: String, room: Double) -> String {
         guard width(line) > room else { return line }
         let characters = Array(line)
+        // (as on the Mac, the white space beside the ellipsis is dropped: "one two…", not "one two …")
+        func trimmedEnd(_ s: String) -> String { String(s.reversed().drop { $0 == " " }.reversed()) }
+        func trimmedStart(_ s: String) -> String { String(s.drop { $0 == " " }) }
         func cut(_ keep: Int) -> String {
             switch truncationMode {
-            case .start: "…" + String(characters.suffix(keep))
-            case .middle: String(characters.prefix((keep + 1) / 2)) + "…" + String(characters.suffix(keep / 2))
-            default: String(characters.prefix(keep)) + "…"
+            case .start: "…" + trimmedStart(String(characters.suffix(keep)))
+            case .middle:
+                trimmedEnd(String(characters.prefix((keep + 1) / 2))) + "…"
+                    + trimmedStart(String(characters.suffix(keep / 2)))
+            default: trimmedEnd(String(characters.prefix(keep))) + "…"
             }
         }
         // (the most characters kept that fit: found by halves, each a measure of the host's)

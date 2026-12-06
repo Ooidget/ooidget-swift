@@ -185,7 +185,7 @@ private func near(_ a: CGRect, _ b: CGRect) -> Bool {
             return
         }
         #expect(near(shape.box, CGRect(x: 0, y: 0, width: 10, height: 10)))
-        #expect(sigma == 6 && dx == 0 && dy == 5)
+        #expect(sigma == 12 && dx == 0 && dy == 5)
         #expect(colour == 0x0000_0080)
         // (as dark as what casts it: a background at half casts half as dark)
         layer.backgroundColor = red.copy(alpha: 0.5)
@@ -343,6 +343,11 @@ private func near(_ a: CGRect, _ b: CGRect) -> Bool {
             #expect(text.lines() == ["one t…four"])
             text.truncationMode = .start
             #expect(text.lines() == ["…hree four"])
+            // (a cut after a space drops it, as on the Mac: "one two…")
+            text.string = "one two three four five"
+            text.frame = CGRect(x: 0, y: 0, width: 90, height: 20)
+            text.truncationMode = .end
+            #expect(text.lines() == ["one two…"])
         }
     }
 
