@@ -148,7 +148,12 @@ install_for_user() {
     local data="${XDG_DATA_HOME:-$HOME/.local/share}" bin
     bin="$(program)"
     [ -x "$bin" ] || { echo "install: no program $bin (the package's executable product is named by --id)" >&2; exit 1; }
-    install -Dm644 "${icon:-UI/assets/icon/$id.svg}" "$data/icons/hicolor/scalable/apps/$id.svg"
+    # (the icon is the app's own to install when it has no SVG: a raster master is resized into the theme by the app's tools)
+    local svg="${icon:-UI/assets/icon/$id.svg}" icon_note=""
+    if [ -f "$svg" ]; then
+        install -Dm644 "$svg" "$data/icons/hicolor/scalable/apps/$id.svg"
+        icon_note=", $data/icons/hicolor/scalable/apps/$id.svg"
+    fi
     mkdir -p "$data/applications"
     local entry=("[Desktop Entry]" "Type=Application" "Name=$name")
     [ -z "$generic_name" ] || entry+=("GenericName=$generic_name")
@@ -157,7 +162,7 @@ install_for_user() {
     printf '%s\n' "${entry[@]}" > "$data/applications/$id.desktop"
     # (KDE's launcher keeps a cache of entries: refreshed, or it may start a moved build's old path)
     if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1; fi
-    echo "installed: $data/applications/$id.desktop, $data/icons/hicolor/scalable/apps/$id.svg"
+    echo "installed: $data/applications/$id.desktop$icon_note"
 }
 
 case "$action" in
