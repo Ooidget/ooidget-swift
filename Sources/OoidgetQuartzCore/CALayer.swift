@@ -474,7 +474,7 @@ extension CGPath {
 extension CGContext {
     /// The state's shadow, cast by a shape in this context's space; the shape itself is not drawn.
     package func castShadow(of shape: CGPath) {
-        castShadow(mapped(Path(cgPath: shape)))
+        castShadow(mapped(ListPath(cgPath: shape)))
         drawn()
     }
 }

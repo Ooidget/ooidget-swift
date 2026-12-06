@@ -218,7 +218,7 @@ private class Noting: NSView {
         tree.inner.addSubview(Filled(frame: CGRect(x: 0, y: 0, width: 50, height: 30)))
         var expected = Painter()
         // (the view's bottom left is at 10, 20 from the window's: 80 down from its top)
-        expected.fill(Path([.move(11, 78), .line(14, 78), .line(14, 74), .line(11, 74), .close]), _RGBA(0, 0, 0))
+        expected.fill(ListPath([.move(11, 78), .line(14, 78), .line(14, 74), .line(11, 74), .close]), _RGBA(0, 0, 0))
         #expect(tree.window._display() == expected.bytes)
     }
 

@@ -14,6 +14,9 @@ import OoidgetAppKit
     /// Set while a selected row is drawn: the ink its words take.
     var emphasis: _RGBA?
     private(set) var regions: [Region] = []
+    var regionCount: Int { regions.count }
+    /// The first part placed since `index` that takes keys: what a `focused` binding follows.
+    func firstKeyTaker(after index: Int) -> String? { regions[index...].first { $0.keys != nil }?.id }
     var elements: [Element] = []
     /// Places to be checked against a reference, apart from the elements (`RenderedFrame.boxes`).
     private(set) var boxes: [Element] = []
@@ -52,7 +55,7 @@ import OoidgetAppKit
     }
     mutating func line(from: CGPoint, to: CGPoint, _ color: _RGBA, width: Double) {
         painter.stroke(
-            Path([.move(Double(from.x), Double(from.y)), .line(Double(to.x), Double(to.y))]), color, width: width)
+            ListPath([.move(Double(from.x), Double(from.y)), .line(Double(to.x), Double(to.y))]), color, width: width)
     }
     mutating func shadow(_ rect: CGRect, radius: Double, alpha: Double, blur: Double, y: Double) {
         painter.shadow(.rounded(rect, radius), _RGBA(0, 0, 0, alpha), sigma: blur / 2, dx: 0, dy: y)
@@ -71,6 +74,15 @@ import OoidgetAppKit
     mutating func clipped(_ rect: CGRect, radius: Double = 0, _ draw: (inout Canvas) -> Void) {
         clips.append(visible.intersection(rect))
         painter.clip(.rounded(rect, radius))
+        draw(&self)
+        painter.unclip()
+        clips.removeLast()
+    }
+
+    /// What is drawn is cut to an outline, which lies in `rect`.
+    mutating func clipped(to outline: Path, in rect: CGRect, _ draw: (inout Canvas) -> Void) {
+        clips.append(visible.intersection(rect))
+        painter.clip(ListPath(cgPath: outline.cgPath))
         draw(&self)
         painter.unclip()
         clips.removeLast()

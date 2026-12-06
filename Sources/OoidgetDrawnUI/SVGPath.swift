@@ -51,7 +51,7 @@ enum SVGPath {
     private struct Pen {
         let scale: Double
         let origin: CGPoint
-        var path = Path()
+        var path = ListPath()
         private var at = (x: 0.0, y: 0.0)
         private var start = (x: 0.0, y: 0.0)
 
@@ -104,14 +104,14 @@ enum SVGPath {
     }
 
     /// The outline of the data; what could not be read is said, as a symbol that is half drawn must not pass for whole.
-    @MainActor static func parse(_ data: String, scale: Double, origin: CGPoint) -> Path {
+    @MainActor static func parse(_ data: String, scale: Double, origin: CGPoint) -> ListPath {
         let (path, rest) = parsed(data, scale: scale, origin: origin)
         if !rest.isEmpty { _Desktop._report("SVG path data is not read from: \(rest.prefix(24))") }
         return path
     }
 
     /// The outline, and the data from where it stopped (empty when all was read).
-    static func parsed(_ data: String, scale: Double, origin: CGPoint) -> (path: Path, rest: Substring) {
+    static func parsed(_ data: String, scale: Double, origin: CGPoint) -> (path: ListPath, rest: Substring) {
         var reader = Reader(rest: data[...])
         var pen = Pen(scale: scale, origin: origin)
         var last: Character?

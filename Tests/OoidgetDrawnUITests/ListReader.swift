@@ -1,0 +1,142 @@
+import Foundation
+
+/// A draw list read back (host/patches/01's format): what the tests compare.
+enum Drawn: Equatable, CustomStringConvertible {
+    case pushTransform([Float])
+    case popTransform
+    case pushOpacity(Float)
+    case popOpacity
+    case clip(Shape)
+    case unclip
+    case fill(Shape, Paint)
+    case stroke(Shape, width: Float, cap: UInt8, join: UInt8, Paint)
+    case shadow(Shape, sigma: Float, dx: Float, dy: Float, colour: UInt32)
+    case text(x: Float, baseline: Float, size: Float, colour: UInt32, family: String, words: String)
+
+    struct Shape: Equatable {
+        var evenOdd: Bool
+        /// Each verb: its kind (0 move, 1 line, 2 quad, 3 cubic, 4 close) and points.
+        var verbs: [(UInt8, [Float])]
+        static func == (a: Shape, b: Shape) -> Bool {
+            a.evenOdd == b.evenOdd && a.verbs.count == b.verbs.count
+                && zip(a.verbs, b.verbs).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+        }
+        /// The box round every point.
+        var box: CGRect {
+            let points = verbs.flatMap { verb in
+                stride(from: 0, to: verb.1.count, by: 2).map { (verb.1[$0], verb.1[$0 + 1]) }
+            }
+            let xs = points.map(\.0)
+            let ys = points.map(\.1)
+            guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return .null }
+            return CGRect(x: CGFloat(x0), y: CGFloat(y0), width: CGFloat(x1 - x0), height: CGFloat(y1 - y0))
+        }
+        var moves: Int { verbs.filter { $0.0 == 0 }.count }
+    }
+
+    enum Paint: Equatable {
+        case solid(UInt32)
+        case linear(from: CGPoint, to: CGPoint, stops: Int)
+        case radial(centre: CGPoint, radius: Float, stops: Int)
+    }
+
+    var description: String {
+        switch self {
+        case .fill(let s, let p): "fill \(s.box) \(p)"
+        case .stroke(let s, let w, _, _, _): "stroke \(s.box) \(w)"
+        case .clip(let s): "clip \(s.box)"
+        default: "\(self)"
+        }
+    }
+
+    static func read(_ bytes: [UInt8]) -> [Drawn] {
+        var at = 0
+        func byte() -> UInt8 {
+            defer { at += 1 }
+            return bytes[at]
+        }
+        func u32() -> UInt32 {
+            defer { at += 4 }
+            return (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[at + $1]) << (8 * $1) }
+        }
+        func u16() -> UInt16 {
+            defer { at += 2 }
+            return UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8
+        }
+        func number() -> Float { Float(bitPattern: u32()) }
+        func string() -> String {
+            let count = Int(u32())
+            defer { at += count }
+            return String(decoding: bytes[at..<at + count], as: UTF8.self)
+        }
+        func shape() -> Shape {
+            let evenOdd = byte() != 0
+            let count = Int(u32())
+            let points: [UInt8: Int] = [0: 2, 1: 2, 2: 4, 3: 6, 4: 0]
+            return Shape(
+                evenOdd: evenOdd,
+                verbs: (0..<count).map { _ in
+                    let kind = byte()
+                    return (kind, (0..<points[kind]!).map { _ in number() })
+                })
+        }
+        func paint() -> Paint {
+            switch byte() {
+            case 0: return .solid(u32())
+            case 1:
+                let (x0, y0, x1, y1) = (number(), number(), number(), number())
+                let count = Int(byte())
+                for _ in 0..<count { _ = (number(), u32()) }
+                return .linear(
+                    from: CGPoint(x: CGFloat(x0), y: CGFloat(y0)), to: CGPoint(x: CGFloat(x1), y: CGFloat(y1)),
+                    stops: count)
+            default:
+                let (x, y, r) = (number(), number(), number())
+                let count = Int(byte())
+                for _ in 0..<count { _ = (number(), u32()) }
+                return .radial(centre: CGPoint(x: CGFloat(x), y: CGFloat(y)), radius: r, stops: count)
+            }
+        }
+        var found: [Drawn] = []
+        while at < bytes.count {
+            switch byte() {
+            case 1: found.append(.pushTransform((0..<6).map { _ in number() }))
+            case 2: found.append(.popTransform)
+            case 3: found.append(.pushOpacity(number()))
+            case 4: found.append(.popOpacity)
+            case 5: found.append(.clip(shape()))
+            case 6: found.append(.unclip)
+            case 7: found.append(.fill(shape(), paint()))
+            case 8:
+                let s = shape()
+                let width = number()
+                let (cap, join) = (byte(), byte())
+                found.append(.stroke(s, width: width, cap: cap, join: join, paint()))
+            case 9:
+                let s = shape()
+                found.append(.shadow(s, sigma: number(), dx: number(), dy: number(), colour: u32()))
+            case 10:
+                let (x, baseline, size) = (number(), number(), number())
+                _ = (u16(), byte())
+                let colour = u32()
+                let family = string()
+                found.append(
+                    .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
+            default: fatalError("not a command")
+            }
+        }
+        return found
+    }
+}
+
+extension Array where Element == Drawn {
+    var fills: [(CGRect, Drawn.Paint)] {
+        compactMap { if case .fill(let s, let p) = $0 { (s.box, p) } else { nil } }
+    }
+    var strokes: [(Drawn.Shape, Float)] {
+        compactMap { if case .stroke(let s, let w, _, _, _) = $0 { (s, w) } else { nil } }
+    }
+    var texts: [(x: Float, baseline: Float, words: String)] {
+        compactMap { if case .text(let x, let b, _, _, _, let w) = $0 { (x, b, w) } else { nil } }
+    }
+}

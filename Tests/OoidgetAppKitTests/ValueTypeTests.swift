@@ -179,6 +179,18 @@ private final class Target: NSObject, SelectorDispatching, NSMenuItemValidation 
 
     @Test func fileKindsAreByTheirExtensionAndConformTheirParents() {
         #expect(UTType(filenameExtension: "mov") == .quickTimeMovie)
+        // (a kind has several parents: the text kinds are data as well as content)
+        #expect(UTType(filenameExtension: "json") == .json && UTType(filenameExtension: "txt") == .plainText)
+        #expect(UTType(filenameExtension: "pdf") == .pdf && UTType(filenameExtension: "md") == .markdown)
+        #expect(
+            UTType.image.conforms(to: .content) && UTType.png.conforms(to: .content) && UTType.json.conforms(to: .data))
+        // (equal by identifier: a kind of the app's own, however it was made)
+        #expect(
+            UTType(exportedAs: "public.png") == UTType.png
+                && UTType(exportedAs: "x.y", conformingTo: .json) == UTType("x.y"))
+        // (a panel that allows a kind shows its subkinds' extensions)
+        #expect(UTType.image._allExtensions.contains("png") && UTType.image._allExtensions.contains("jpg"))
+        #expect(Set(UTType.movie._allExtensions) == ["mov", "qt", "mp4", "mpg", "mpeg"])
         #expect(UTType.quickTimeMovie.conforms(to: .movie) && UTType.movie.conforms(to: .audiovisualContent))
         #expect(UTType.png.conforms(to: .image) && !UTType.png.conforms(to: .movie))
         #expect(UTType.png.preferredFilenameExtension == "png" && UTType.jpeg._extensions == ["jpg", "jpeg"])
@@ -190,25 +202,77 @@ private final class Target: NSObject, SelectorDispatching, NSMenuItemValidation 
 
     // MARK: Gradient and cursor
 
-    @Test func aGradientFillsItsRectAlongItsAngle() throws {
+    /// The gradient's line in the list, for a context that is a view's: `flipped`, y goes down as the list's; else the
+    /// context turns the space over, as a view that is not flipped does.
+    private func gradientLine(angle: CGFloat, flipped: Bool) throws -> (from: CGPoint, to: CGPoint) {
         let context = CGContext()
+        if !flipped { context.concatenate((1, 0, 0, -1, 0, 40)) }
         let before = NSGraphicsContext.current
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: flipped)
         defer { NSGraphicsContext.current = before }
         let gradient = try #require(
             NSGradient(
                 starting: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
                 ending: NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)))
-        gradient.draw(in: CGRect(x: 0, y: 0, width: 100, height: 40), angle: 0)
-        guard
-            case .fill(_, .linear(let from, let to, 2))? = Drawn.read(context.painter.bytes).first(where: {
-                if case .fill = $0 { true } else { false }
-            })
-        else {
-            Issue.record("no linear fill")
-            return
+        gradient.draw(in: CGRect(x: 0, y: 0, width: 100, height: 40), angle: angle)
+        let fills = Drawn.read(context.painter.bytes).compactMap { command -> (CGPoint, CGPoint)? in
+            if case .fill(_, .linear(let from, let to, 2)) = command { (from, to) } else { nil }
         }
-        #expect(from == CGPoint(x: 0, y: 20) && to == CGPoint(x: 100, y: 20))
+        let line = try #require(fills.first)
+        return (line.0, line.1)
+    }
+
+    @Test func aGradientRunsAlongItsAngleInTheViewsOwnSpaceFlippedOrNot() throws {
+        // (0 degrees: left to right, as it reads)
+        for flipped in [true, false] {
+            let line = try gradientLine(angle: 0, flipped: flipped)
+            #expect(line.from == CGPoint(x: 0, y: 20) && line.to == CGPoint(x: 100, y: 20))
+        }
+        // (90: toward +y of the view's space. In a flipped view that is down the screen, as the patch cards ask)
+        let down = try gradientLine(angle: 90, flipped: true)
+        #expect(abs(down.from.x - 50) < 1e-6 && abs(down.from.y - 0) < 1e-6 && abs(down.to.y - 40) < 1e-6)
+        // (in a view that is not flipped, +y is up the screen: from the bottom to the top)
+        let up = try gradientLine(angle: 90, flipped: false)
+        #expect(abs(up.from.y - 40) < 1e-6 && abs(up.to.y - 0) < 1e-6)
+        let back = try gradientLine(angle: 270, flipped: true)
+        #expect(abs(back.from.y - 40) < 1e-6 && abs(back.to.y - 0) < 1e-6)
+    }
+
+    @Test func aReleasedObservationStopsAndAnInvalidatedOneToo() async {
+        final class Thing: NSObject { var value = 1 }
+        let thing = Thing()
+        var seen = 0
+        var observation: NSKeyValueObservation? = thing.observe(\.value) { _, _ in seen += 1 }
+        thing._notify(\.value)
+        #expect(seen == 1)
+        observation = nil
+        // (an isolated deinit runs on the actor, which the test's executor gives a turn)
+        for _ in 0..<20 { await Task.yield() }
+        thing._notify(\.value)
+        #expect(seen == 1)
+        _ = observation
+    }
+
+    @Test func aMenuDisablesAnItemItsTargetCannotTakeAndOneThatDoesNothing() {
+        let target = Target()
+        let menu = NSMenu()
+        let wrong = menu.addItem(withTitle: "Wrong", action: Selector("nope:"), keyEquivalent: "")
+        wrong.target = target
+        let idle = menu.addItem(withTitle: "Idle", action: nil, keyEquivalent: "")
+        let parent = menu.addItem(withTitle: "More", action: nil, keyEquivalent: "")
+        parent.submenu = NSMenu(title: "More")
+        let right = menu.addItem(withTitle: "Right", action: Selector("go:"), keyEquivalent: "")
+        right.target = target
+        menu.update()
+        #expect(!wrong.isEnabled && !idle.isEnabled && parent.isEnabled && right.isEnabled)
+    }
+
+    @Test func anAlertAnswersWithItsCancelButtonWhereverItIs() {
+        let alert = NSAlert()
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Keep Both")
+        #expect(alert.runModal() == .alertSecondButtonReturn)
     }
 
     @Test func aCursorIsSetThroughTheHostAndPopsBack() {

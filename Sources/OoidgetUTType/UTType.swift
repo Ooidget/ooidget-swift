@@ -1,30 +1,38 @@
 @_exported public import Foundation
 
 /// A kind of file, by identifier: as much of Apple's as apps and file panels ask for. The table behind it holds the kinds
-/// below, with their file name extensions; there is no system database.
+/// below, with their file name extensions; there is no system database. Two are equal when their identifiers are.
 public struct UTType: Hashable, Sendable {
     public let identifier: String
+    /// The identifiers it conforms to beyond its own: every ancestor in the table, and those of a kind of the app's.
     public let conforming: [String]
 
-    /// A kind of an app's own, or one of the table's; the parent's identifiers and its parents' are what it conforms to.
+    /// A kind of an app's own, or one of the table's. For an app's own, `parent` is what it conforms to; for one of the
+    /// table's, what the table says (and `parent` too, if given).
     public init(exportedAs identifier: String, conformingTo parent: UTType? = nil) {
         self.identifier = identifier
-        let known = Self.table[identifier]?.parent.flatMap { Self.table[$0] != nil ? $0 : nil }
-        conforming = parent.map { [$0.identifier] + $0.conforming } ?? known.map { Self.chain(from: $0) } ?? []
+        var ancestors = Self.ancestors(of: identifier)
+        if let parent {
+            for name in [parent.identifier] + parent.conforming where !ancestors.contains(name) {
+                ancestors.append(name)
+            }
+        }
+        conforming = ancestors
     }
 
-    /// A kind by its identifier: those of the table, and any other as an exported one (as Apple's gives nil only for none).
+    /// A kind by its identifier: those of the table, and any other as an exported one.
     public init?(_ identifier: String) {
         guard !identifier.isEmpty else { return nil }
         self.init(exportedAs: identifier)
     }
 
-    /// The kind a file name extension names, among the table's; nil for another.
+    /// The kind a file name extension names, among the table's; nil for another or one that is not a `supertype`.
     public init?(filenameExtension: String, conformingTo supertype: UTType = .data) {
         let ending = filenameExtension.lowercased()
         guard
-            let found = Self.table.first(where: { $0.value.extensions.contains(ending) })
-                .map({ UTType(exportedAs: $0.key) }),
+            let found = Self.table.first(where: { $0.value.extensions.contains(ending) }).map({
+                UTType(exportedAs: $0.key)
+            }),
             found.conforms(to: supertype)
         else { return nil }
         self = found
@@ -32,8 +40,9 @@ public struct UTType: Hashable, Sendable {
 
     public init?(mimeType: String, conformingTo supertype: UTType = .data) {
         guard
-            let found = Self.table.first(where: { $0.value.mime == mimeType.lowercased() })
-                .map({ UTType(exportedAs: $0.key) }),
+            let found = Self.table.first(where: { $0.value.mime == mimeType.lowercased() }).map({
+                UTType(exportedAs: $0.key)
+            }),
             found.conforms(to: supertype)
         else { return nil }
         self = found
@@ -43,69 +52,86 @@ public struct UTType: Hashable, Sendable {
         identifier == other.identifier || conforming.contains(other.identifier)
     }
 
+    public static func == (a: UTType, b: UTType) -> Bool { a.identifier == b.identifier }
+    public func hash(into hasher: inout Hasher) { hasher.combine(identifier) }
+
     /// The extensions files of this kind have, the first the one a new file gets.
     public var _extensions: [String] { Self.table[identifier]?.extensions ?? [] }
+    /// The extensions of this kind and of every kind in the table that conforms to it: what a panel that allows the kind
+    /// shows (`.image` shows png, jpg...).
+    public var _allExtensions: [String] {
+        var found = _extensions
+        for (name, entry) in Self.table.sorted(by: { $0.key < $1.key })
+        where name != identifier && Self.ancestors(of: name).contains(identifier) {
+            for ending in entry.extensions where !found.contains(ending) { found.append(ending) }
+        }
+        return found
+    }
     public var preferredFilenameExtension: String? { _extensions.first }
     public var preferredMIMEType: String? { Self.table[identifier]?.mime }
     public var isDynamic: Bool { false }
 
-    private static func chain(from identifier: String) -> [String] {
+    private static func ancestors(of identifier: String) -> [String] {
         var found: [String] = []
-        var next: String? = identifier
-        while let current = next, !found.contains(current) {
-            found.append(current)
-            next = table[current]?.parent
+        var queue = Self.table[identifier]?.parents ?? []
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard !found.contains(next) else { continue }
+            found.append(next)
+            queue += Self.table[next]?.parents ?? []
         }
         return found
     }
 
     private struct Entry {
-        var parent: String?
+        var parents: [String] = []
         var extensions: [String] = []
         var mime: String?
     }
 
     private static let table: [String: Entry] = [
         "public.item": Entry(),
-        "public.directory": Entry(parent: "public.item"),
-        "public.folder": Entry(parent: "public.directory"),
-        "com.apple.package": Entry(parent: "public.directory"),
-        "public.data": Entry(parent: "public.item"),
-        "public.content": Entry(parent: "public.item"),
-        "public.image": Entry(parent: "public.data"),
-        "public.png": Entry(parent: "public.image", extensions: ["png"], mime: "image/png"),
-        "public.jpeg": Entry(parent: "public.image", extensions: ["jpg", "jpeg"], mime: "image/jpeg"),
-        "com.compuserve.gif": Entry(parent: "public.image", extensions: ["gif"], mime: "image/gif"),
-        "public.tiff": Entry(parent: "public.image", extensions: ["tiff", "tif"], mime: "image/tiff"),
-        "public.heic": Entry(parent: "public.image", extensions: ["heic"], mime: "image/heic"),
-        "org.webmproject.webp": Entry(parent: "public.image", extensions: ["webp"], mime: "image/webp"),
-        "com.microsoft.bmp": Entry(parent: "public.image", extensions: ["bmp"], mime: "image/bmp"),
-        "public.svg-image": Entry(parent: "public.image", extensions: ["svg"], mime: "image/svg+xml"),
-        "public.audiovisual-content": Entry(parent: "public.data"),
-        "public.movie": Entry(parent: "public.audiovisual-content"),
-        "com.apple.quicktime-movie": Entry(parent: "public.movie", extensions: ["mov", "qt"], mime: "video/quicktime"),
-        "public.mpeg-4": Entry(parent: "public.movie", extensions: ["mp4"], mime: "video/mp4"),
-        "public.mpeg": Entry(parent: "public.movie", extensions: ["mpg", "mpeg"], mime: "video/mpeg"),
-        "public.audio": Entry(parent: "public.audiovisual-content"),
-        "public.mp3": Entry(parent: "public.audio", extensions: ["mp3"], mime: "audio/mpeg"),
-        "com.microsoft.waveform-audio": Entry(parent: "public.audio", extensions: ["wav"], mime: "audio/wav"),
-        "public.text": Entry(parent: "public.content"),
-        "public.plain-text": Entry(parent: "public.text", extensions: ["txt", "text"], mime: "text/plain"),
-        "public.utf8-plain-text": Entry(parent: "public.plain-text"),
-        "public.json": Entry(parent: "public.text", extensions: ["json"], mime: "application/json"),
-        "public.html": Entry(parent: "public.text", extensions: ["html", "htm"], mime: "text/html"),
-        "public.xml": Entry(parent: "public.text", extensions: ["xml"], mime: "application/xml"),
-        "public.source-code": Entry(parent: "public.text"),
+        "public.directory": Entry(parents: ["public.item"]),
+        "public.folder": Entry(parents: ["public.directory"]),
+        "com.apple.package": Entry(parents: ["public.directory"]),
+        "public.data": Entry(parents: ["public.item"]),
+        "public.content": Entry(parents: ["public.item"]),
+        "public.image": Entry(parents: ["public.data", "public.content"]),
+        "public.png": Entry(parents: ["public.image"], extensions: ["png"], mime: "image/png"),
+        "public.jpeg": Entry(parents: ["public.image"], extensions: ["jpg", "jpeg"], mime: "image/jpeg"),
+        "com.compuserve.gif": Entry(parents: ["public.image"], extensions: ["gif"], mime: "image/gif"),
+        "public.tiff": Entry(parents: ["public.image"], extensions: ["tiff", "tif"], mime: "image/tiff"),
+        "public.heic": Entry(parents: ["public.image"], extensions: ["heic"], mime: "image/heic"),
+        "org.webmproject.webp": Entry(parents: ["public.image"], extensions: ["webp"], mime: "image/webp"),
+        "com.microsoft.bmp": Entry(parents: ["public.image"], extensions: ["bmp"], mime: "image/bmp"),
+        "public.svg-image": Entry(parents: ["public.image", "public.xml"], extensions: ["svg"], mime: "image/svg+xml"),
+        "public.audiovisual-content": Entry(parents: ["public.data", "public.content"]),
+        "public.movie": Entry(parents: ["public.audiovisual-content"]),
+        "com.apple.quicktime-movie": Entry(
+            parents: ["public.movie"], extensions: ["mov", "qt"], mime: "video/quicktime"),
+        "public.mpeg-4": Entry(parents: ["public.movie"], extensions: ["mp4"], mime: "video/mp4"),
+        "public.mpeg": Entry(parents: ["public.movie"], extensions: ["mpg", "mpeg"], mime: "video/mpeg"),
+        "public.audio": Entry(parents: ["public.audiovisual-content"]),
+        "public.mp3": Entry(parents: ["public.audio"], extensions: ["mp3"], mime: "audio/mpeg"),
+        "com.microsoft.waveform-audio": Entry(parents: ["public.audio"], extensions: ["wav"], mime: "audio/wav"),
+        "public.text": Entry(parents: ["public.data", "public.content"]),
+        "public.plain-text": Entry(parents: ["public.text"], extensions: ["txt", "text"], mime: "text/plain"),
+        "public.utf8-plain-text": Entry(parents: ["public.plain-text"]),
+        "public.json": Entry(parents: ["public.text"], extensions: ["json"], mime: "application/json"),
+        "public.html": Entry(parents: ["public.text"], extensions: ["html", "htm"], mime: "text/html"),
+        "public.xml": Entry(parents: ["public.text"], extensions: ["xml"], mime: "application/xml"),
+        "public.source-code": Entry(parents: ["public.plain-text"]),
         "com.netscape.javascript-source": Entry(
-            parent: "public.source-code", extensions: ["js", "mjs"], mime: "text/javascript"),
+            parents: ["public.source-code"], extensions: ["js", "mjs"], mime: "text/javascript"),
         "net.daringfireball.markdown": Entry(
-            parent: "public.plain-text", extensions: ["md", "markdown"], mime: "text/markdown"),
-        "com.adobe.pdf": Entry(parent: "public.content", extensions: ["pdf"], mime: "application/pdf"),
-        "com.pixar.universal-scene-description-mobile": Entry(parent: "public.data", extensions: ["usdz"]),
-        "com.pixar.universal-scene-description": Entry(parent: "public.data", extensions: ["usd", "usda", "usdc"]),
-        "public.zip-archive": Entry(parent: "public.data", extensions: ["zip"], mime: "application/zip"),
-        "org.khronos.gltf": Entry(parent: "public.data", extensions: ["gltf"], mime: "model/gltf+json"),
-        "org.khronos.glb": Entry(parent: "public.data", extensions: ["glb"], mime: "model/gltf-binary"),
+            parents: ["public.plain-text"], extensions: ["md", "markdown"], mime: "text/markdown"),
+        "com.adobe.pdf": Entry(
+            parents: ["public.data", "public.content"], extensions: ["pdf"], mime: "application/pdf"),
+        "com.pixar.universal-scene-description-mobile": Entry(parents: ["public.data"], extensions: ["usdz"]),
+        "com.pixar.universal-scene-description": Entry(parents: ["public.data"], extensions: ["usd", "usda", "usdc"]),
+        "public.zip-archive": Entry(parents: ["public.data"], extensions: ["zip"], mime: "application/zip"),
+        "org.khronos.gltf": Entry(parents: ["public.data"], extensions: ["gltf"], mime: "model/gltf+json"),
+        "org.khronos.glb": Entry(parents: ["public.data"], extensions: ["glb"], mime: "model/gltf-binary"),
     ]
 
     public static let item = UTType(exportedAs: "public.item")

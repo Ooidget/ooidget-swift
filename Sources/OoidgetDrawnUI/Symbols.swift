@@ -52,7 +52,7 @@ extension Canvas {
         let scale = Double(min(rect.width, rect.height)) / drawing.side
         let origin = CGPoint(
             x: Double(rect.midX) - drawing.side * scale / 2, y: Double(rect.midY) - drawing.side * scale / 2)
-        func place(_ data: String) -> Path { SVGPath.parse(data, scale: scale, origin: origin) }
+        func place(_ data: String) -> ListPath { SVGPath.parse(data, scale: scale, origin: origin) }
         if !drawing.filled.isEmpty { painter.fill(place(drawing.filled), color) }
         if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), color, width: drawing.lineWidth * scale) }
     }

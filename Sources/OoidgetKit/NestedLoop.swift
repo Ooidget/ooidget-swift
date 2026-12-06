@@ -12,7 +12,9 @@ extension Application {
 
     /// Runs the host's loop, as a modal dialog does, until `done` says it is time (asked first and after each message the
     /// loop handles: an answer to a dialog, a timer, work posted). Returns false where the host cannot, or the app is
-    /// quitting. UI thread, and not from inside the loop's own handling of a draw.
+    /// quitting. The UI thread's: from another it would wait for messages that are not its to take (the host cannot tell
+    /// which thread is the UI's; tests run the main actor elsewhere than on the main thread). Not from inside the loop's own
+    /// handling of a draw.
     @discardableResult public func runNested(until done: @escaping () -> Bool) -> Bool {
         guard let call = Self.runNestedCall else { return false }
         final class Box {

@@ -129,8 +129,14 @@ extension NSMenuDelegate {
         delegate?.menuNeedsUpdate(self)
         guard autoenablesItems else { return }
         for item in items where !item.isSeparatorItem {
-            guard let action = item.action else { continue }
-            let receiver: Any? = item.target ?? NSApp.target(forAction: action, to: nil, from: item)
+            guard let action = item.action else {
+                // (a title that opens a submenu is on; one with nothing to do is off)
+                item.isEnabled = item.submenu != nil
+                continue
+            }
+            let receiver: Any? =
+                item.target.flatMap { _responds($0, to: action) ? $0 : nil }
+                ?? (item.target == nil ? NSApp.target(forAction: action, to: nil, from: item) : nil)
             if let validation = receiver as? NSMenuItemValidation {
                 item.isEnabled = validation.validateMenuItem(item)
             } else {

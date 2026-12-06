@@ -93,6 +93,9 @@ public import Foundation
     }
 
     /// The window as it is now, as a draw list. A view marked after the frame had drawn it asks for another.
+    /// The pictures the last display's list names (`_CGPictures`): to be given to what shows it.
+    public private(set) var _pictureNames: Set<String> = []
+
     public func _display() -> [UInt8] {
         drawing = true
         frames += 1
@@ -112,6 +115,7 @@ public import Foundation
         askedWhileDrawing = false
         askedAgain = missed ? askedAgain + 1 : 0
         if missed { askAgain() }
+        _pictureNames = context.pictureNames
         return context.painter.bytes
     }
 

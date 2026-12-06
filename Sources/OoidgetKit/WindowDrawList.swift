@@ -13,6 +13,18 @@ public enum DrawListHost {
     private typealias LineWidth =
         @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, Float, Int32, Int32, UnsafePointer<CChar>?) -> Float
 
+    private typealias ListAsset =
+        @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, UnsafePointer<UInt8>?, Int) -> Int32
+    private static let listAsset = hostSymbol("oo_window_list_asset", as: ListAsset.self)
+
+    static func asset(_ window: OpaquePointer, _ name: String, _ bytes: Data?) -> Bool {
+        guard let listAsset else { return false }
+        guard let bytes else { return listAsset(window, name, nil, 0) != 0 }
+        return bytes.withUnsafeBytes {
+            listAsset(window, name, $0.bindMemory(to: UInt8.self).baseAddress, bytes.count) != 0
+        }
+    }
+
     private static let slotList = hostSymbol("oo_window_slot_draw_list", as: SlotList.self)
     private static let slotKeys = hostSymbol("oo_window_slot_keys", as: SlotKeys.self)
     private static let snapshot = hostSymbol("oo_window_snapshot_png", as: Snapshot.self)
@@ -49,6 +61,12 @@ public enum DrawListHost {
 }
 
 extension Window {
+    /// A picture's file (PNG, JPEG...) that the window's lists may name; `nil` forgets it. A name keeps its first picture once
+    /// drawn: a new picture needs a new name.
+    @discardableResult public func setListAsset(_ name: String, _ bytes: Data?) -> Bool {
+        handle.map { DrawListHost.asset($0, name, bytes) } ?? false
+    }
+
     /// The slot filled with a draw list (the host's DrawList.h), replacing what filled it; its input then comes to
     /// `onSlotInput`. UI thread. False when the window is closed, or the host refused or has no draw lists.
     @discardableResult public func setSlotDrawList(_ slot: String, _ bytes: [UInt8]) -> Bool {

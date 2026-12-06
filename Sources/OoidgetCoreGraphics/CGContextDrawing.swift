@@ -54,18 +54,18 @@ extension CGContext {
     }
 
     public func fillEllipse(in rect: CGRect) {
-        fill(Path.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2))
+        fill(ListPath.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2))
     }
 
     public func strokeEllipse(in rect: CGRect) {
         stroke(
-            Path.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2), width: state.lineWidth,
+            ListPath.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2), width: state.lineWidth,
             cap: state.cap, join: state.join)
     }
 
     /// A line between each pair of points.
     public func strokeLineSegments(between points: [CGPoint]) {
-        var outline = Path()
+        var outline = ListPath()
         for index in stride(from: 0, to: points.count - 1, by: 2) {
             let (a, b) = (points[index], points[index + 1])
             outline.verbs += [.move(Double(a.x), Double(a.y)), .line(Double(b.x), Double(b.y))]
@@ -125,7 +125,7 @@ extension CGContext {
         _ gradient: CGGradient, start: CGPoint, end: CGPoint, options: CGGradientDrawingOptions
     ) {
         let (from, to) = (devicePoint(start), devicePoint(end))
-        let everywhere = Path.rounded(CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6), 0)
+        let everywhere = ListPath.rounded(CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6), 0)
         painter.fill(everywhere, from: from, to: to, stops: gradient.stops.map { ($0.0, $0.1.times(state.alpha)) })
         reachesEverywhere()
         drawn()
@@ -139,7 +139,7 @@ extension CGContext {
     ) {
         let m = device
         let scale = abs(m.a * m.d - m.b * m.c).squareRoot()
-        let everywhere = Path.rounded(CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6), 0)
+        let everywhere = ListPath.rounded(CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6), 0)
         painter.fill(
             everywhere, centre: devicePoint(endCenter), radius: Double(endRadius) * scale,
             stops: gradient.stops.map { ($0.0, $0.1.times(state.alpha)) })
@@ -165,7 +165,7 @@ extension CGContext {
         let width =
             _CGText.width(text, family: family, size: size, weight: weight, italic: italic) ?? size * 0.6
             * Double(text.count)
-        let box = Path.rounded(
+        let box = ListPath.rounded(
             CGRect(
                 x: Double(point.x) - size, y: Double(point.y) - size * 1.5, width: width + 2 * size, height: size * 3),
             0)
@@ -189,16 +189,15 @@ extension CGContext {
         guard rect.width > 0, rect.height > 0, state.alpha * Double(alpha) > 0 else { return }
         let name = _CGPictures.register(image)
         pictureNames.insert(name)
-        castShadow(mapped(Path.rounded(rect, 0)), alpha: 1)
+        castShadow(mapped(ListPath.rounded(rect, 0)), alpha: 1)
         painter.pushTransform(device)
-        // (the list draws a picture's top row at the smaller y: that is the top where y goes down; where y goes up, the
-        //  space is turned, and the picture is turned back about its middle)
-        let upright = device.a * device.d - device.b * device.c < 0
-        if !upright { painter.pushTransform((1, 0, 0, -1, 0, Double(rect.minY + rect.maxY))) }
+        // (Core Graphics puts a picture's first row at the larger y of the rect, in whatever space it is given; the list
+        //  draws it at the smaller: the picture is turned over about the rect's middle, always)
+        painter.pushTransform((1, 0, 0, -1, 0, Double(rect.minY + rect.maxY)))
         painter.image(name, in: rect, alpha: state.alpha * Double(alpha))
-        if !upright { painter.popTransform() }
         painter.popTransform()
-        reaches(mapped(Path.rounded(rect, 0)), pad: 1)
+        painter.popTransform()
+        reaches(mapped(ListPath.rounded(rect, 0)), pad: 1)
         drawn()
     }
 
@@ -217,7 +216,7 @@ extension _RGBA {
     package func times(_ factor: Double) -> _RGBA { _RGBA(red, green, blue, alpha * factor) }
 }
 
-extension Path {
+extension ListPath {
     package init(cgPath: CGPath) {
         self.init()
         var from = CGPoint.zero

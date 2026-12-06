@@ -131,7 +131,10 @@ public enum NSCompositingOperation: UInt, Sendable {
         switch storageType {
         case .png: return _image._encoded(.png)
         case .jpeg:
-            let factor = (properties[.compressionFactor] as? NSNumber)?.doubleValue ?? 0.8
+            let given = properties[.compressionFactor]
+            let factor =
+                (given as? Double) ?? (given as? CGFloat).map(Double.init) ?? (given as? Float).map(Double.init)
+                ?? (given as? NSNumber)?.doubleValue ?? 0.8
             return _image._encoded(.jpeg, quality: Int((min(max(factor, 0), 1) * 100).rounded()))
         default: return nil
         }
@@ -139,13 +142,10 @@ public enum NSCompositingOperation: UInt, Sendable {
 
     /// The colour of a pixel, from the top left (straight, in sRGB); nil outside the picture.
     open func colorAt(x: Int, y: Int) -> NSColor? {
-        guard x >= 0, y >= 0, x < _image.width, y < _image.height else { return nil }
-        let pixels = _image._straightRGBA
-        let at = (y * _image.width + x) * 4
+        guard let pixel = _image._straightPixel(x: x, y: y) else { return nil }
         return NSColor(
-            srgbRed: CGFloat(pixels[at]) / 255, green: CGFloat(pixels[at + 1]) / 255,
-            blue: CGFloat(pixels[at + 2]) / 255,
-            alpha: CGFloat(pixels[at + 3]) / 255)
+            srgbRed: CGFloat(pixel.0) / 255, green: CGFloat(pixel.1) / 255, blue: CGFloat(pixel.2) / 255,
+            alpha: CGFloat(pixel.3) / 255)
     }
 }
 
@@ -169,7 +169,8 @@ public enum NSCompositingOperation: UInt, Sendable {
 
     public convenience init?(colors: [NSColor]) { self.init(colors: colors, atLocations: nil, colorSpace: .sRGB) }
 
-    /// Fills the rect with the gradient at `angle` degrees (0: left to right, anticlockwise), in the current context.
+    /// Fills the rect with the gradient at `angle` degrees from the x axis toward +y of the context's own space, flipped or
+    /// not (in a flipped view, where y goes down, 90 degrees is toward the bottom), in the current context.
     open func draw(in rect: CGRect, angle: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let radians = angle * .pi / 180
@@ -177,19 +178,17 @@ public enum NSCompositingOperation: UInt, Sendable {
         // (the line through the middle, as long as the rect is along it)
         let half = abs(dx) * rect.width / 2 + abs(dy) * rect.height / 2
         let (cx, cy) = (rect.midX, rect.midY)
-        // (y up in a view that is not flipped: the angle turns anticlockwise there, clockwise in a flipped one)
-        let flipped = NSGraphicsContext.current?.isFlipped == true
-        let direction = flipped ? -dy : dy
-        let places = locations.map { Double($0) }
-        let stops = zip(places, colors).map { ($0, $1._resolve(.currentDrawing)) }
+        let places = locations
+        let gradient = places.withUnsafeBufferPointer {
+            CGGradient(colorsSpace: nil, colors: colors.map { $0.cgColor }, locations: $0.baseAddress)
+        }
+        guard let gradient else { return }
         context.saveGState()
-        context.addPath(CGPath(rect: rect, transform: nil))
-        context.clip()
-        context.painter.fill(
-            Path.rounded(rect, 0), from: CGPoint(x: cx - dx * half, y: cy - direction * half),
-            to: CGPoint(x: cx + dx * half, y: cy + direction * half), stops: stops)
+        context.clip(to: rect)
+        context.drawLinearGradient(
+            gradient, start: CGPoint(x: cx - dx * half, y: cy - dy * half),
+            end: CGPoint(x: cx + dx * half, y: cy + dy * half), options: [])
         context.restoreGState()
-        context.drawn()
     }
 }
 

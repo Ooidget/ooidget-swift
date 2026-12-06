@@ -78,6 +78,18 @@ extension CGImage {
         return out
     }
 
+    /// One pixel as straight RGBA from the top left; nil outside the picture.
+    public func _straightPixel(x: Int, y: Int) -> (UInt8, UInt8, UInt8, UInt8)? {
+        guard x >= 0, y >= 0, x < width, y < height, let layout = Bitmap.Layout(bitmapInfo) else { return nil }
+        let at = y * bytesPerRow + x * 4
+        let alpha = layout.skipsAlpha ? 255 : Int(pixels[at + layout.alpha])
+        func part(_ i: Int) -> UInt8 {
+            guard !layout.skipsAlpha, alpha < 255 else { return pixels[at + i] }
+            return alpha == 0 ? 0 : UInt8(min(255, (Int(pixels[at + i]) * 255 + alpha / 2) / alpha))
+        }
+        return (part(layout.red), part(layout.green), part(layout.blue), UInt8(alpha))
+    }
+
     /// The picture as a file: a PNG, or a JPEG at `quality` (1 to 100); nil where the host does not encode.
     public func _encoded(_ format: _CGCodec.Format, quality: Int = 80) -> Data? {
         _CGCodec.encode(_straightRGBA, width: width, height: height, format: format, quality: quality)
@@ -92,6 +104,9 @@ extension CGImage {
 
     /// The part of the picture in `rect` (whole pixels from the top left, as Core Graphics': the rect is rounded out).
     public func cropping(to rect: CGRect) -> CGImage? {
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite, rect.height.isFinite else {
+            return nil
+        }
         let box = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !box.isNull, box.width >= 1, box.height >= 1 else { return nil }
         let (x0, y0, w, h) = (Int(box.minX), Int(box.minY), Int(box.width), Int(box.height))

@@ -96,9 +96,10 @@ extension NSApplication {
     /// Asks, and waits for the answer.
     @discardableResult open func runModal() -> NSApplication.ModalResponse {
         if let answer = _Desktop.runAlert { return answer(self) }
-        // (no button, as AppKit adds "OK")
-        let count = max(buttons.count, 1)
-        return NSApplication.ModalResponse(rawValue: 1000 + count - 1)
+        // (no dialog is drawn: the button that declines answers, a "Cancel" or else the last; none given is AppKit's "OK")
+        let declining = buttons.firstIndex { $0.title == "Cancel" } ?? max(buttons.count, 1) - 1
+        _Desktop._report("an alert is not shown (\"\(messageText)\"): answered with its button \(declining + 1)")
+        return NSApplication.ModalResponse(rawValue: 1000 + declining)
     }
 
     open func beginSheetModal(
@@ -134,21 +135,39 @@ extension NSApplication {
 
     /// Asks, and waits for the answer.
     @discardableResult open func runModal() -> NSApplication.ModalResponse {
-        _chosen = _Desktop.runFilePanel?(self) ?? []
+        _chosen = _named(_Desktop.runFilePanel?(self) ?? [])
         return _chosen.isEmpty ? .cancel : .OK
     }
 
+    /// A file chosen to be saved gets the extension of the first kind allowed when its name has none of them, as AppKit
+    /// adds it (unless the panel allows other kinds).
+    open func _named(_ urls: [URL]) -> [URL] {
+        guard self is NSOpenPanel == false, !allowsOtherFileTypes,
+            let first = allowedContentTypes.first?.preferredFilenameExtension
+        else { return urls }
+        let allowed = Set(allowedContentTypes.flatMap(\._allExtensions))
+        return urls.map { url in
+            allowed.contains(url.pathExtension.lowercased()) ? url : url.appendingPathExtension(first)
+        }
+    }
+
     open func begin(completionHandler handler: @escaping (NSApplication.ModalResponse) -> Void) {
-        let answer = runModal()
-        Task { @MainActor in handler(answer) }
+        // (without waiting where the desktop's dialog can answer later; else as `runModal`, and told after)
+        guard let begin = _Desktop.beginFilePanel else {
+            let answer = runModal()
+            Task { @MainActor in handler(answer) }
+            return
+        }
+        begin(self) { [self] chosen in
+            _chosen = chosen
+            handler(chosen.isEmpty ? .cancel : .OK)
+        }
     }
 
     open func beginSheetModal(
         for window: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil
     ) {
-        let answer = runModal()
-        guard let handler else { return }
-        Task { @MainActor in handler(answer) }
+        begin { handler?($0) }
     }
 }
 

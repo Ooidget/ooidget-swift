@@ -226,7 +226,7 @@ extension String {
 extension NSAttributedString {
     /// The box the text takes, in the font of its first run (as one line per paragraph).
     @MainActor public func size() -> CGSize {
-        let font = attributes(at: 0, effectiveRange: nil)[.font] as? NSFont
+        let font = length > 0 ? attributes(at: 0, effectiveRange: nil)[.font] as? NSFont : nil
         return string._measured(font.map { [.font: $0] })
     }
 }

@@ -22,6 +22,8 @@ struct OpenMenu {
     var hovered: Set<String> = []
     var pressed: String?
     var focus: String?
+    /// For each part a `focused` binding follows: whether the binding was last told it has the focus.
+    var focusReported: [String: Bool] = [:]
     var edits: [String: TextEdit] = [:]
     var scrolls: [String: CGPoint] = [:]
     var menu: OpenMenu?

@@ -17,7 +17,7 @@ import Testing
         paint: [UInt8], only: @escaping @Sendable (Int, Int) -> Bool = { _, _ in true }, _ body: (Seen) throws -> T
     ) rethrows -> T {
         let seen = Seen()
-        _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format, region in
+        _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format, region, _ in
             seen.lists.append(list)
             seen.formats.append(format)
             seen.regions.append(region)

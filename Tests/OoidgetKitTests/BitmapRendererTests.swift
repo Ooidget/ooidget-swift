@@ -161,6 +161,27 @@
             }
         }
 
+        /// A 1 x 2 picture, red above blue, in a 4 x 4 bitmap's whole rect: the host is given its file by name.
+        @Test func aPictureIsDrawnTheRightWayUpThroughTheHost() throws {
+            try host.with { _, _ in
+                let picture = try #require(
+                    CGImage(straightRGBA: [255, 0, 0, 255, 0, 0, 255, 255], width: 1, height: 2))
+                let context = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue, size: 4))
+                // (y up, as a bitmap's own space: the picture's first row is at the rect's top, the larger y)
+                context.draw(picture, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+                let image = try #require(context.makeImage())
+                #expect(pixel(image, 2, 0)[0] > 200 && pixel(image, 2, 0)[2] < 60)
+                #expect(pixel(image, 2, 3)[2] > 200 && pixel(image, 2, 3)[0] < 60)
+                // (turned over in the space, as a flipped view's is: the same rect, now upside down, as Core Graphics')
+                let other = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue, size: 4))
+                other.translateBy(x: 0, y: 4)
+                other.scaleBy(x: 1, y: -1)
+                other.draw(picture, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+                let turned = try #require(other.makeImage())
+                #expect(pixel(turned, 2, 0)[2] > 200 && pixel(turned, 2, 3)[0] > 200)
+            }
+        }
+
         @Test func aStrokedPathAndAClipAreDrawn() throws {
             try host.with { _, _ in
                 let context = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue, size: 16))

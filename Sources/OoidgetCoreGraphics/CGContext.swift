@@ -28,7 +28,7 @@ public final class CGContext {
 
     var state = State()
     private var saved: [State] = []
-    var path = Path()
+    var path = ListPath()
     package var painter: Painter
     /// The pictures this context's list names, to be given to what shows the list.
     package var pictureNames: Set<String> = []
@@ -127,7 +127,7 @@ public final class CGContext {
         for group in openGroupsDrawn { list += painter.bytes[group.opening] }
         list += painter.bytes[drawnTo...]
         list += openGroups.reversed().map(\.closer)
-        guard bitmap.draw(list, region) else {
+        guard bitmap.draw(list, region, pictures: pictureNames) else {
             _report("the bitmap's renderer could not draw what was drawn into it")
             return false
         }
@@ -241,7 +241,7 @@ public final class CGContext {
         }
     }
 
-    public func beginPath() { path = Path() }
+    public func beginPath() { path = ListPath() }
     public func move(to point: CGPoint) { path.verbs.append(.move(Double(point.x), Double(point.y))) }
     public func addLine(to point: CGPoint) { path.verbs.append(.line(Double(point.x), Double(point.y))) }
     public func addCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) {
@@ -251,9 +251,9 @@ public final class CGContext {
                 Double(end.y)))
     }
     public func closePath() { path.verbs.append(.close) }
-    public func addRect(_ rect: CGRect) { path.verbs += Path.rounded(rect, 0).verbs }
+    public func addRect(_ rect: CGRect) { path.verbs += ListPath.rounded(rect, 0).verbs }
     public func addEllipse(in rect: CGRect) {
-        path.verbs += Path.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2).verbs
+        path.verbs += ListPath.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2).verbs
     }
 
     public func fillPath() {
@@ -268,13 +268,13 @@ public final class CGContext {
         clip(to: path)
         beginPath()
     }
-    public func fill(_ rect: CGRect) { fill(Path.rounded(rect, 0)) }
+    public func fill(_ rect: CGRect) { fill(ListPath.rounded(rect, 0)) }
     public func stroke(_ rect: CGRect) {
-        stroke(Path.rounded(rect, 0), width: state.lineWidth, cap: state.cap, join: state.join)
+        stroke(ListPath.rounded(rect, 0), width: state.lineWidth, cap: state.cap, join: state.join)
     }
-    public func clip(to rect: CGRect) { clip(to: Path.rounded(rect, 0)) }
+    public func clip(to rect: CGRect) { clip(to: ListPath.rounded(rect, 0)) }
 
-    package func fill(_ outline: Path) {
+    package func fill(_ outline: ListPath) {
         guard !outline.verbs.isEmpty, state.fill.alpha * state.alpha > 0 else { return }
         var shape = mapped(outline)
         shape.evenOdd = outline.evenOdd
@@ -286,7 +286,7 @@ public final class CGContext {
 
     /// The state's shadow, cast by a shape in the list's space, under what is drawn next.
     /// `alpha`: what is drawn's own, which its shadow is as dark as.
-    package func castShadow(_ shape: Path, alpha: Double = 1) {
+    package func castShadow(_ shape: ListPath, alpha: Double = 1) {
         guard let shadow = state.shadow, shadow.color.alpha * state.alpha * alpha > 0 else { return }
         // (Core Graphics' blur is about two of a Gaussian's sigmas; the host blurs no more than 1000)
         let sigma = min(Double(shadow.blur) / 2, 1000)
@@ -307,13 +307,13 @@ public final class CGContext {
         reaches(moved, pad: sigma * 3)
     }
 
-    package func stroke(_ outline: Path, width: Double, cap: Painter.Cap, join: Painter.Join) {
+    package func stroke(_ outline: ListPath, width: Double, cap: Painter.Cap, join: Painter.Join) {
         guard !outline.verbs.isEmpty, state.stroke.alpha * state.alpha > 0, width > 0 else { return }
         // (a line is as wide as the transform scales areas; one stretched one way only is drawn evenly)
         let m = device
         var outline = outline
         if let dash = state.dash {
-            outline = Path(cgPath: outline.cgPath.copy(dashingWithPhase: dash.phase, lengths: dash.lengths))
+            outline = ListPath(cgPath: outline.cgPath.copy(dashingWithPhase: dash.phase, lengths: dash.lengths))
             guard !outline.verbs.isEmpty else { return }
         }
         let shape = mapped(outline)
@@ -321,7 +321,7 @@ public final class CGContext {
         if state.shadow != nil {
             let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt
             let lineJoin: CGLineJoin = join == .round ? .round : join == .bevel ? .bevel : .miter
-            let outline = Path(
+            let outline = ListPath(
                 cgPath: outline.cgPath.copy(
                     strokingWithWidth: width, lineCap: lineCap, lineJoin: lineJoin, miterLimit: 10))
             castShadow(mapped(outline), alpha: state.stroke.alpha)
@@ -333,7 +333,7 @@ public final class CGContext {
         drawn()
     }
 
-    package func clip(to outline: Path) {
+    package func clip(to outline: ListPath) {
         let start = painter.bytes.count
         var shape = mapped(outline)
         shape.evenOdd = outline.evenOdd
@@ -372,7 +372,7 @@ public final class CGContext {
     }
 
     /// A bitmap's pending drawing reaches the shape's box (its control points'), and `pad` round it.
-    func reaches(_ shape: Path, pad: Double) {
+    func reaches(_ shape: ListPath, pad: Double) {
         guard bitmap != nil else { return }
         var low = (x: Double.infinity, y: Double.infinity)
         var high = (x: -Double.infinity, y: -Double.infinity)
@@ -405,11 +405,11 @@ public final class CGContext {
         )
     }
 
-    package func mapped(_ outline: Path) -> Path {
+    package func mapped(_ outline: ListPath) -> ListPath {
         let m = device
         func x(_ px: Double, _ py: Double) -> Double { m.a * px + m.c * py + m.tx }
         func y(_ px: Double, _ py: Double) -> Double { m.b * px + m.d * py + m.ty }
-        return Path(
+        return ListPath(
             outline.verbs.map { verb in
                 switch verb {
                 case .move(let px, let py): .move(x(px, py), y(px, py))
@@ -496,10 +496,10 @@ package final class Bitmap {
 
     /// The list drawn over the pixels as they are. In the renderer's own format they are drawn in place; else through a
     /// copy in RGBA. A skipped alpha byte is drawn as opaque, and left so.
-    func draw(_ list: [UInt8], _ region: _CGRasterizer.Region) -> Bool {
+    func draw(_ list: [UInt8], _ region: _CGRasterizer.Region, pictures: Set<String>) -> Bool {
         if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
         if let format = layout.native {
-            let done = renderer(list, width, height, bytesPerRow, data, format, region)
+            let done = renderer(list, width, height, bytesPerRow, data, format, region, pictures)
             if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
             return done
         }
@@ -507,7 +507,7 @@ package final class Bitmap {
         let order = [layout.red, layout.green, layout.blue, layout.alpha]
         copy(order: order, toRGBA: true, &rgba)
         let done = rgba.withUnsafeMutableBytes {
-            renderer(list, width, height, width * 4, $0.baseAddress!, .rgbaPremultiplied, region)
+            renderer(list, width, height, width * 4, $0.baseAddress!, .rgbaPremultiplied, region, pictures)
         }
         if done { copy(order: order, toRGBA: false, &rgba) }
         if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }

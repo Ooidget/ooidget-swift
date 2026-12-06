@@ -127,6 +127,8 @@ public final class CGImage: @unchecked Sendable {
     public let colorSpace: CGColorSpace?
     /// The pixels, row after row from the top.
     package let pixels: [UInt8]
+    /// The picture's name, once made (`_CGPictures`).
+    nonisolated(unsafe) package var _kept: String?
 
     package init(
         width: Int, height: Int, bytesPerRow: Int, bitmapInfo: CGBitmapInfo, colorSpace: CGColorSpace?, pixels: [UInt8]
@@ -153,7 +155,7 @@ public enum _CGRasterizer {
     public typealias Draw =
         @Sendable (
             _ list: [UInt8], _ width: Int, _ height: Int, _ bytesPerRow: Int, _ pixels: UnsafeMutableRawPointer,
-            _ format: Format, _ region: Region
+            _ format: Format, _ region: Region, _ pictures: Set<String>
         ) -> Bool
 
     /// Whole pixels from the top left.

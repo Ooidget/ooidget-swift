@@ -31,7 +31,7 @@ public struct NSKeyValueObservingOptions: OptionSet, Sendable {
         cancel?()
         cancel = nil
     }
-    deinit {}
+    isolated deinit { invalidate() }
 }
 
 /// What is observed here are the properties a type says it changes (`_notify(_:)`), not every property: Swift without

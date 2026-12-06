@@ -61,6 +61,21 @@ public final class NSColor: Sendable, Hashable {
     public var blueComponent: CGFloat { CGFloat(_resolve(.currentDrawing).blue) }
     public var alphaComponent: CGFloat { CGFloat(_resolve(.currentDrawing).alpha) }
 
+    /// The colour as Core Graphics': its components as they are in the appearance being drawn, in sRGB.
+    public var cgColor: CGColor {
+        let c = _resolve(.currentDrawing)
+        return CGColor(red: CGFloat(c.red), green: CGFloat(c.green), blue: CGFloat(c.blue), alpha: CGFloat(c.alpha))
+    }
+
+    /// A colour from Core Graphics': its sRGB (or gray) components, fixed.
+    public convenience init?(cgColor: CGColor) {
+        guard let parts = cgColor.components, parts.count == 2 || parts.count == 4 else { return nil }
+        self.init(
+            _rgba: parts.count == 2
+                ? _RGBA(Double(parts[0]), Double(parts[0]), Double(parts[0]), Double(parts[1]))
+                : _RGBA(Double(parts[0]), Double(parts[1]), Double(parts[2]), Double(parts[3])))
+    }
+
     /// Fixed components, as they are in the appearance being drawn.
     public func usingColorSpace(_ space: NSColorSpace) -> NSColor? { NSColor(_rgba: _resolve(.currentDrawing)) }
 

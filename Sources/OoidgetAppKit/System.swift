@@ -34,6 +34,8 @@ public import OoidgetKit
     public static var runAlert: ((NSAlert) -> NSApplication.ModalResponse)?
     /// Shows a file panel and says what it chose; empty for none. Without it, a panel is cancelled.
     public static var runFilePanel: ((NSSavePanel) -> [URL])?
+    /// Shows a file panel without waiting, and tells what it chose (empty for none) when it is answered.
+    public static var beginFilePanel: ((NSSavePanel, @escaping ([URL]) -> Void) -> Void)?
     /// The pointer's shape over the window.
     public static var setCursor: ((NSCursor) -> Void)?
     /// A sound from a file; whether it played.

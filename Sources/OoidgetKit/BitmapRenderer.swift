@@ -18,6 +18,9 @@
                 UnsafeMutablePointer<Float>?
             ) -> Int32
         private static let lineMetrics = hostSymbol("oo_app_line_metrics", as: LineMetrics.self)
+        private typealias ListAsset =
+            @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, UnsafePointer<UInt8>?, Int) -> Int32
+        private static let listAsset = hostSymbol("oo_app_list_asset", as: ListAsset.self)
 
         private typealias Decode =
             @convention(c) (
@@ -71,13 +74,18 @@
         private final class Owner: @unchecked Sendable {
             let lock = NSLock()
             var handle: OpaquePointer?
+            /// The pictures the app has been given, by name.
+            var given: Set<String> = []
         }
         private static let owner = Owner()
 
         static func install(_ handle: OpaquePointer) {
             installCodec()
             guard let drawPixels else { return }
-            owner.lock.withLock { owner.handle = handle }
+            owner.lock.withLock {
+                owner.handle = handle
+                owner.given = []
+            }
             let owner = owner
             // (text as the host sets it, for what lays out words with no window: Quartz Core's text layers)
             let lineMetrics = lineMetrics
@@ -97,13 +105,22 @@
                         return done != 0 ? (Double(baseline), Double(height)) : nil
                     }
                 })
-            _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format, region in
+            let listAsset = listAsset
+            _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format, region, pictures in
                 // (the host refuses sizes past its limits: these only keep the numbers whole)
                 guard bytesPerRow <= Int(Int32.max), width <= 16384, height <= 16384 else { return false }
                 // (held for the call: the app is not freed while its canvas draws. The host has a lock of its own, for
                 //  what its canvases share; this one is for the app's lifetime)
                 return owner.lock.withLock {
                     guard let handle = owner.handle else { return false }
+                    // (a picture the list names that the app has not had: its file goes first)
+                    for name in pictures where !owner.given.contains(name) {
+                        guard let file = _CGPictures.file(named: name), let listAsset else { continue }
+                        let taken = file.withUnsafeBytes {
+                            listAsset(handle, name, $0.bindMemory(to: UInt8.self).baseAddress, file.count)
+                        }
+                        if taken != 0 { owner.given.insert(name) }
+                    }
                     return list.withUnsafeBufferPointer {
                         drawPixels(
                             handle, $0.baseAddress, $0.count, Int32(width), Int32(height), Int32(bytesPerRow),

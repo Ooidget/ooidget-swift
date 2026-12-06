@@ -144,8 +144,10 @@ extension View {
         let radius = Double(shape._cornerRadius)
         return wrapped { node, context in
             LayeredNode(
-                node, ShapeNode(radius: radius, style: style, line: nil, tint: context.environment.tint), above: false,
-                alignment: .center)
+                node,
+                ShapeNode(
+                    shape: shape, radius: radius, style: style, stroke: nil, inset: false, eoFill: false,
+                    tint: context.environment.tint), above: false, alignment: .center)
         }
     }
     public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
@@ -191,7 +193,13 @@ extension View {
     }
     public func clipShape<S: Shape>(_ shape: S) -> some View {
         let radius = Double(shape._cornerRadius)
-        return around { node, rect, canvas in canvas.clipped(rect, radius: radius) { node.place(rect, &$0) } }
+        return around { node, rect, canvas in
+            if radius >= 0 {
+                canvas.clipped(rect, radius: radius) { node.place(rect, &$0) }
+            } else {
+                canvas.clipped(to: shape.path(in: rect), in: rect) { node.place(rect, &$0) }
+            }
+        }
     }
     /// Accepted: a view is pressed anywhere in its box.
     public func contentShape<S: Shape>(_ shape: S) -> some View { environment(changing: { _ in }) }

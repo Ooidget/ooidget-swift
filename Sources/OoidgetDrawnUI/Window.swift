@@ -14,6 +14,8 @@ public import OoidgetKit
     private var input = _InputTranslator()
     private let application: Application
     private var shown: [UInt8] = []
+    /// The pictures the host window has had.
+    private var givenPictures: Set<String> = []
     private var title = ""
     private var refreshAsked = false
     /// The wait before a frame that asked for another of itself is shown again.
@@ -28,26 +30,22 @@ public import OoidgetKit
     private static var root: String { "scene" }
     private static var slot: String { "scene" }
 
-    /// A panel of AppKit's as a request for the host's dialog, waited for in the host's own loop, as `runModal` waits.
-    private static func runFilePanel(_ application: Application, _ panel: NSSavePanel) -> [URL] {
+    /// A panel of AppKit's as a request for the host's dialog.
+    private static func filePanelRequest(_ panel: NSSavePanel) -> FileDialogRequest? {
         let open = panel as? NSOpenPanel
         let kind: FileDialogRequest.Kind =
             open == nil ? .save : (open!.canChooseDirectories && !open!.canChooseFiles ? .folder : .open)
-        let filters =
-            panel.allowedContentTypes.isEmpty
-            ? []
-            : [
-                FileDialogRequest.Filter(
-                    name: "Files",
-                    patterns: panel.allowedContentTypes.flatMap { type in
-                        type._extensions.isEmpty ? [] : type._extensions.map { "*.\($0)" }
-                    })
-            ].filter { !$0.patterns.isEmpty }
-        let request = FileDialogRequest(
-            kind: kind, title: panel.title ?? panel.message ?? panel.prompt,
-            name: kind == .save ? panel.nameFieldStringValue : nil, directory: panel.directoryURL?.path,
-            filters: filters,
-            multiple: open?.allowsMultipleSelection ?? false)
+        // (a kind allowed shows the extensions of its subkinds too: `.image` shows png, jpg...)
+        let patterns = panel.allowedContentTypes.flatMap { $0._allExtensions }.map { "*.\($0)" }
+        let filters = patterns.isEmpty ? [] : [FileDialogRequest.Filter(name: "Files", patterns: patterns)]
+        return FileDialogRequest(
+            kind: kind, title: panel.title ?? panel.message, name: kind == .save ? panel.nameFieldStringValue : nil,
+            directory: panel.directoryURL?.path, filters: filters, multiple: open?.allowsMultipleSelection ?? false)
+    }
+
+    /// A panel as the host's dialog, waited for in the host's own loop, as `runModal` waits.
+    private static func runFilePanel(_ application: Application, _ panel: NSSavePanel) -> [URL] {
+        guard let request = filePanelRequest(panel) else { return [] }
         var answer: FileDialogAnswer?
         do {
             try application.fileDialog(request) { answer = $0 }
@@ -56,7 +54,8 @@ public import OoidgetKit
             return []
         }
         guard application.runNested(until: { answer != nil }) else {
-            _Desktop._report("a file panel needs a host that can run its loop from inside a call (host/patches/05)")
+            _Desktop._report(
+                "a file panel needs the host's loop run from inside a call, on the UI thread (host/patches/05)")
             return []
         }
         if case .chosen(let paths, _)? = answer { return paths.map { URL(fileURLWithPath: $0) } }
@@ -113,6 +112,21 @@ public import OoidgetKit
             guard let application else { return [] }
             return Self.runFilePanel(application, panel)
         }
+        _Desktop.beginFilePanel = { [weak application] panel, done in
+            guard let application, let request = Self.filePanelRequest(panel) else { return done([]) }
+            do {
+                try application.fileDialog(request) { answer in
+                    if case .chosen(let paths, _) = answer {
+                        done(paths.map { URL(fileURLWithPath: $0) })
+                    } else {
+                        done([])
+                    }
+                }
+            } catch {
+                _Desktop._report("no file dialog: \(error)")
+                done([])
+            }
+        }
         _Desktop.reveal = { [weak application] url in
             do {
                 try application?.reveal(path: url.path, select: true) { answer in
@@ -160,6 +174,11 @@ public import OoidgetKit
         // (the window's appearance is the view's, for the AppKit views beside it)
         appKitWindow.appearance = view.isDark ? ._dark : ._light
         let bytes = appKitWindow._display()
+        // (a picture the list names that the window has not had: its file goes first)
+        for name in appKitWindow._pictureNames where !givenPictures.contains(name) {
+            guard let file = _CGPictures.file(named: name), window.setListAsset(name, file) else { continue }
+            givenPictures.insert(name)
+        }
         if let words = hosting.drawn?.title, !words.isEmpty, words != title {
             title = words
             window.title = title

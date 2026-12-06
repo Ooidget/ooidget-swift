@@ -66,7 +66,7 @@ import Testing
     @Test func aBitmapDrawsALayerWholeAsItEnds() throws {
         final class Count: @unchecked Sendable { var lists: [[UInt8]] = [] }
         let count = Count()
-        _CGRasterizer.draw = { list, _, _, _, _, _, _ in
+        _CGRasterizer.draw = { list, _, _, _, _, _, _, _ in
             count.lists.append(list)
             return true
         }

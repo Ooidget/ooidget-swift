@@ -33,7 +33,7 @@ extension NSColor {
     public enum LineCapStyle: Sendable { case butt, round, square }
     public enum LineJoinStyle: Sendable { case miter, round, bevel }
 
-    private var path = Path()
+    private var path = ListPath()
     public var lineWidth: CGFloat = 1
     public var lineCapStyle = LineCapStyle.butt
     public var lineJoinStyle = LineJoinStyle.miter
@@ -61,13 +61,13 @@ extension NSColor {
             .cubic(Double(first.x), Double(first.y), Double(second.x), Double(second.y), Double(end.x), Double(end.y)))
     }
     public func close() { path.verbs.append(.close) }
-    public func removeAllPoints() { path = Path() }
-    public func appendRect(_ rect: CGRect) { path.verbs += Path.rounded(rect, 0).verbs }
+    public func removeAllPoints() { path = ListPath() }
+    public func appendRect(_ rect: CGRect) { path.verbs += ListPath.rounded(rect, 0).verbs }
     public func appendOval(in rect: CGRect) {
         appendRoundedRect(rect, xRadius: rect.width / 2, yRadius: rect.height / 2)
     }
     public func appendRoundedRect(_ rect: CGRect, xRadius: CGFloat, yRadius: CGFloat) {
-        path.verbs += Path.rounded(rect, x: Double(xRadius), y: Double(yRadius)).verbs
+        path.verbs += ListPath.rounded(rect, x: Double(xRadius), y: Double(yRadius)).verbs
     }
 
     public func fill() { NSGraphicsContext.current?.cgContext.fill(path) }
