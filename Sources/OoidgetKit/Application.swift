@@ -56,6 +56,13 @@ public final class Application: @unchecked Sendable {
         }
     }
 
+    /// The app's icon on its windows' title bars, task bar entries and switcher: a square PNG file (no other format), for the
+    /// windows open and those opened after. Linux gives it the compositor, over the icon the desktop entry names;
+    /// Windows and macOS show the program's own.
+    public func setIcon(file: String) throws {
+        guard oo_app_set_icon(handle, file) != 0 else { throw OoidgetError.last("icon \(file)") }
+    }
+
     /// Whether the image root serves this absolute path: the host's answer, before any caller opens the file.
     public func servesImage(_ path: String) -> Bool { oo_app_image_in_root(handle, path) != 0 }
 

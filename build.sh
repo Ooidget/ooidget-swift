@@ -5,6 +5,7 @@
 # --name        the app's name, as people read it
 # --id          its name in files: the Swift executable product, the bundle (UI/<id>.bundle.json), the icon
 #               (UI/assets/icon/<id>.svg), the desktop entry, and so the window's Wayland app id
+# --icon        the icon's SVG, installed under the id's name; default: UI/assets/icon/<id>.svg
 # --dir         the app's folder (Package.swift, UI); default: the current one
 # --host        a CMake project of the app's own that includes cmake/OoidgetHost.cmake, built in its build/ folder and
 #               its tests run by `test`; default: the host alone, built in .build/ooidget-host
@@ -27,7 +28,7 @@ set -euo pipefail
 kit="$(cd "$(dirname "$0")" && pwd)"
 usage() { echo "build.sh: $1 (see the head of $kit/build.sh)" >&2; exit 2; }
 
-name="" id="" dir="." host="" driver="" generic_name="" comment="" categories="Utility;" types=()
+name="" id="" dir="." host="" icon="" driver="" generic_name="" comment="" categories="Utility;" types=()
 while [[ "${1:-}" == --* ]]; do
     option="$1"
     shift
@@ -38,6 +39,7 @@ while [[ "${1:-}" == --* ]]; do
         --id) id="$1" ;;
         --dir) dir="$1" ;;
         --host) host="$1" ;;
+        --icon) icon="$1" ;;
         --generic-name) generic_name="$1" ;;
         --comment) comment="$1" ;;
         --categories) categories="$1" ;;
@@ -146,7 +148,7 @@ install_for_user() {
     local data="${XDG_DATA_HOME:-$HOME/.local/share}" bin
     bin="$(program)"
     [ -x "$bin" ] || { echo "install: no program $bin (the package's executable product is named by --id)" >&2; exit 1; }
-    install -Dm644 "UI/assets/icon/$id.svg" "$data/icons/hicolor/scalable/apps/$id.svg"
+    install -Dm644 "${icon:-UI/assets/icon/$id.svg}" "$data/icons/hicolor/scalable/apps/$id.svg"
     mkdir -p "$data/applications"
     local entry=("[Desktop Entry]" "Type=Application" "Name=$name")
     [ -z "$generic_name" ] || entry+=("GenericName=$generic_name")
