@@ -139,9 +139,9 @@ public final class CGImage: @unchecked Sendable {
 }
 
 /// What draws a draw list into pixels: the host's renderer, installed by whoever links it (`OoidgetKit`). Given the
-/// list's bytes (in pixels, from the top left), the bitmap's size, and its pixels (premultiplied, rows `bytesPerRow`
-/// apart, in `format`), it draws the list over them as they are; false when it could not. A bitmap context keeps the
-/// renderer there was when it was made.
+/// list's bytes (in pixels, from the top left), the bitmap's size, its pixels (premultiplied, rows `bytesPerRow` apart, in
+/// `format`) and the region the list can reach, it draws the list over them as they are, there and nowhere else; false
+/// when it could not. A bitmap context keeps the renderer there was when it was made.
 public enum _CGRasterizer {
     /// The pixel formats a renderer is given: 8 bits a component, premultiplied, in memory order.
     public enum Format: Sendable { case rgbaPremultiplied, bgraPremultiplied }
@@ -149,8 +149,16 @@ public enum _CGRasterizer {
     public typealias Draw =
         @Sendable (
             _ list: [UInt8], _ width: Int, _ height: Int, _ bytesPerRow: Int, _ pixels: UnsafeMutableRawPointer,
-            _ format: Format
+            _ format: Format, _ region: Region
         ) -> Bool
+
+    /// Whole pixels from the top left.
+    public struct Region: Equatable, Sendable {
+        public var x, y, width, height: Int
+        public init(x: Int, y: Int, width: Int, height: Int) {
+            (self.x, self.y, self.width, self.height) = (x, y, width, height)
+        }
+    }
 
     private static let installed = Mutex<Draw?>(nil)
 

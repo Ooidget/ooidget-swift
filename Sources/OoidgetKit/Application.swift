@@ -29,10 +29,16 @@ public final class Application: @unchecked Sendable {
     public init(name: String, uiFont: String? = nil) throws {
         guard let h = oo_app_new(name, uiFont) else { throw OoidgetError.last("the app could not start") }
         handle = h
+        #if canImport(OoidgetCoreGraphics)
+            BitmapRenderer.install(h)
+        #endif
     }
     // `oo_app_free` runs, in Swift here, the work no window ran. An app whose threads call in through a `UIThread` calls
     // its `shutDown` before this is released, so work abandoned then never touches a freed screen.
     deinit {
+        #if canImport(OoidgetCoreGraphics)
+            BitmapRenderer.uninstall(handle)
+        #endif
         oo_app_free(handle)
         // (the host stopped the timers: their handlers are let go)
         TimerRegistry.shared.dropAll(of: self)

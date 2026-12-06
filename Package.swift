@@ -39,6 +39,9 @@ let package = Package(
 #endif
 // The adapters (README.md, "Adapters"): each a neutrally named implementation and its re-export under Apple's name.
 if appleNamedModules {
+    // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
+    package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
+    package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies.append("OoidgetCoreGraphics")
     for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd"] {
         package.products.append(.library(name: name, targets: [name]))
     }

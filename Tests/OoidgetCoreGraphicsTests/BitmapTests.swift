@@ -9,6 +9,7 @@ import Testing
     private final class Seen: @unchecked Sendable {
         var lists: [[UInt8]] = []
         var formats: [_CGRasterizer.Format] = []
+        var regions: [_CGRasterizer.Region] = []
     }
 
     /// The stand-in installed for the test's length: `paint` is premultiplied RGBA.
@@ -16,12 +17,16 @@ import Testing
         paint: [UInt8], only: @escaping @Sendable (Int, Int) -> Bool = { _, _ in true }, _ body: (Seen) throws -> T
     ) rethrows -> T {
         let seen = Seen()
-        _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format in
+        _CGRasterizer.draw = { list, width, height, bytesPerRow, pixels, format, region in
             seen.lists.append(list)
             seen.formats.append(format)
+            seen.regions.append(region)
             let ordered = format == .rgbaPremultiplied ? paint : [paint[2], paint[1], paint[0], paint[3]]
             for y in 0..<height {
-                for x in 0..<width where only(x, y) {
+                for x in 0..<width
+                where only(x, y) && region.x <= x && x < region.x + region.width
+                    && region.y <= y && y < region.y + region.height
+                {
                     let pixel = pixels.advanced(by: y * bytesPerRow + x * 4).assumingMemoryBound(to: UInt8.self)
                     for i in 0..<4 { pixel[i] = ordered[i] }
                 }
@@ -179,6 +184,27 @@ import Testing
         #expect(_CGRasterizer.draw == nil)
         fillAll(bitmap)
         #expect(try #require(bitmap.makeImage()).pixels.prefix(4) == [1, 2, 3, 255])
+    }
+
+    @Test func onlyWhatTheDrawingReachesIsDrawn() throws {
+        try withRenderer(paint: [0, 0, 0, 0]) { seen in
+            let bitmap = try #require(context(CGImageAlphaInfo.premultipliedLast.rawValue, size: 100))
+            bitmap.setFillColor(gray: 0, alpha: 1)
+            // (y up: the lower left 10 x 10 is rows 90 to 100 from the top; a pixel more round it)
+            bitmap.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+            _ = bitmap.makeImage()
+            #expect(seen.regions.last == _CGRasterizer.Region(x: 0, y: 89, width: 11, height: 11))
+            // (a stroke reaches its mitred corners)
+            bitmap.setStrokeColor(gray: 0, alpha: 1)
+            bitmap.setLineWidth(2)
+            bitmap.stroke(CGRect(x: 50, y: 50, width: 10, height: 10))
+            _ = bitmap.makeImage()
+            #expect(seen.regions.last == _CGRasterizer.Region(x: 39, y: 29, width: 32, height: 32))
+            // (what lies outside the bitmap draws nothing)
+            bitmap.fill(CGRect(x: 200, y: 200, width: 10, height: 10))
+            _ = bitmap.makeImage()
+            #expect(seen.regions.count == 2)
+        }
     }
 
     @Test func aPathsQuadraticsAreDrawnAsCubics() throws {

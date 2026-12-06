@@ -1,0 +1,163 @@
+diff --git a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+--- a/ooidget-native/app/CMakeLists.txt
++++ b/ooidget-native/app/CMakeLists.txt
+@@ -15,7 +15,7 @@
+     message(FATAL_ERROR "OOIDGET_APP builds the libraries into ooidget_app: OOIDGET_SHARED=OFF")
+ endif()
+ 
+-set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp src/InputApi.cpp)
++set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp src/InputApi.cpp src/RasterApi.cpp)
+ find_package(Threads REQUIRED)   # (SettingsWatch's thread: Platform.cpp)
+ if(UNIX AND NOT APPLE)   # (the desktop's settings portal: where it puts a window's buttons)
+     find_package(PkgConfig REQUIRED)
+diff --git a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -452,6 +452,12 @@
+  * "blur"|"key"|"keyup"|"char", "x", "y" (the root's design units; the pointer's), "dx", "dy" (a wheel's notches), "key"
+  * (a virtual key), "text", "shift", "ctrl", "alt" }. 0: the input is not good. UI thread. */
+ OO_APP_API int oo_window_input(OoWindow* window, const char* event_json);
++/* A draw list (as oo_window_slot_draw_list's, in pixels from the top left) drawn over width x height pixels the caller
++ * holds: premultiplied, 8 bits a component, RGBA or (bgra) BGRA in memory, rows stride bytes apart. Only the region
++ * x, y, w, h (within the pixels) is drawn into and read; nothing outside it changes. At most 16384 a side and 2^26
++ * pixels. No window; the app's faces. Any thread, one call at a time. 1, or 0 with the reason in oo_app_last_error. */
++OO_APP_API int oo_app_draw_list_pixels(OoApp* app, const uint8_t* list, size_t length, int width, int height, int stride,
++                                       uint8_t* pixels, int bgra, int x, int y, int w, int h);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/ooidget-native/app/src/App.cpp b/ooidget-native/app/src/App.cpp
+--- a/ooidget-native/app/src/App.cpp
++++ b/ooidget-native/app/src/App.cpp
+@@ -1155,14 +1155,24 @@
+ 
+ void OoApp::prepare(ooidget_ui::Canvas& canvas) const
+ {
+-    for (const auto& file : fontFiles) canvas.addFontFile(file);
+-    for (const auto& [family, path] : fontAliases) loadFontAlias(canvas, family, path);
++    std::vector<std::wstring> files;
++    std::vector<std::pair<std::wstring, std::string>> aliases;
++    {
++        const std::lock_guard<std::mutex> held(fontsLock);
++        files = fontFiles;
++        aliases = fontAliases;
++    }
++    for (const auto& file : files) canvas.addFontFile(file);
++    for (const auto& [family, path] : aliases) loadFontAlias(canvas, family, path);
+ }
+ 
+ void OoApp::addFontFile(std::wstring path)
+ {
+-    if (std::find(fontFiles.begin(), fontFiles.end(), path) != fontFiles.end()) return;
+-    fontFiles.push_back(std::move(path));
++    {
++        const std::lock_guard<std::mutex> held(fontsLock);
++        if (std::find(fontFiles.begin(), fontFiles.end(), path) != fontFiles.end()) return;
++        fontFiles.push_back(std::move(path));
++    }
+     measuring.reset();   // (made again with the new face when next asked)
+ }
+ 
+@@ -1176,6 +1186,7 @@
+         loadFontAlias(window->canvas, name, path);
+         InvalidateRect(window->hwnd, nullptr, FALSE);
+     }
++    const std::lock_guard<std::mutex> held(fontsLock);
+     fontAliases.emplace_back(std::move(name), path);
+ }
+ 
+diff --git a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -244,6 +244,7 @@
+     static OoApp* current;   // (the process's one: the canvas's assets read its UI face)
+     std::string name, uiFont;   // (uiFont: the face's bytes)
+     std::vector<std::wstring> fontFiles;
++    mutable std::mutex fontsLock;   // (fontFiles' and fontAliases': prepare is called from any thread, a bitmap's drawing)
+     std::filesystem::path imageRoot;
+     ooidget_ui::DecodedImage icon;   // (oo_app_set_icon's, square; none: the desktop entry's)
+     // oo_app_use_layer's: its windows are layer surfaces (anchors, margins top / right / bottom / left, keyboard)
+diff --git a/ooidget-native/app/src/RasterApi.cpp b/ooidget-native/app/src/RasterApi.cpp
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/app/src/RasterApi.cpp
+@@ -0,0 +1,79 @@
++// A draw list drawn into pixels the caller holds, with no window: what a bitmap's drawing (Core Graphics' bitmap
++// contexts, in ooidget-swift's adapters) is made with, by the same canvas the windows are drawn with.
++#define OOIDGET_APP_BUILD
++#include "ooidget_app.h"
++#include "App.h"
++#include <cstring>
++#include <mutex>
++#include <stdexcept>
++
++namespace {
++// f's result; failed, the reason kept, when it throws anything (nothing crosses into C)
++template <class R, class F> R guard(R failed, F&& f) noexcept
++{
++    try {
++        return f();
++    } catch (const std::exception& e) {
++        ooidget_app::setError(e.what());
++    } catch (...) {
++        ooidget_app::setError("an unknown failure");
++    }
++    return failed;
++}
++// (one at a time: what the canvas shares between drawings. The caller keeps the app alive across a call: ooidget-swift
++//  holds its own lock for that)
++std::mutex drawing;
++}
++
++extern "C" {
++OO_APP_API int oo_app_draw_list_pixels(OoApp* app, const uint8_t* list, size_t length, int width, int height, int stride,
++                                       uint8_t* pixels, int bgra, int x, int y, int w, int h)
++{
++    return guard(0, [&] {
++        if (!app) throw std::invalid_argument("no app");
++        if (!list && length) throw std::invalid_argument("a draw list's bytes are not there");
++        if (!pixels || width <= 0 || height <= 0 || width > 16384 || height > 16384 || (int64_t)width * height > (1 << 26) ||
++            stride < width * 4)
++            throw std::invalid_argument("pixels from 1 to 16384 a side, at most 2^26, rows at least 4 bytes a pixel apart");
++        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > width - w || y > height - h)
++            throw std::invalid_argument("a region within the pixels, not empty");
++        ooidget_app::validateList(list, length);
++        const std::lock_guard<std::mutex> one(drawing);
++        // the region's pixels as they are, premultiplied BGRA: what the list is drawn over
++        std::vector<uint32_t> under((size_t)w * h);
++        for (int row = 0; row < h; ++row) {
++            const uint8_t* from = pixels + (size_t)(y + row) * stride + (size_t)x * 4;
++            for (int col = 0; col < w; ++col) {
++                const uint8_t* p = from + (size_t)col * 4;
++                const uint32_t r = p[bgra ? 2 : 0], g = p[1], b = p[bgra ? 0 : 2], a = p[3];
++                under[(size_t)row * w + col] = a << 24 | r << 16 | g << 8 | b;
++            }
++        }
++        ooidget_ui::Canvas canvas;
++        app->prepare(canvas);
++        if (!canvas.initialiseOffscreen((unsigned)w, (unsigned)h, 96, true)) throw std::runtime_error("no offscreen canvas");
++        canvas.captureNext = true;
++        if (!canvas.begin()) throw std::runtime_error("the canvas could not begin a frame");
++        canvas.clearTransparent();
++        canvas.devicePixels(0, 0, w, h, L"under", under.data());
++        canvas.pushAffine(1, 0, 0, 1, (float)-x, (float)-y);
++        ooidget_app::ListAssets none;
++        ooidget_app::drawList(canvas, list, length, none);
++        canvas.popTransform();
++        if (!canvas.end()) throw std::runtime_error("the frame could not be drawn");
++        if ((int)canvas.capturedW != w || (int)canvas.capturedH != h) throw std::runtime_error("the frame was not read back");
++        for (int row = 0; row < h; ++row) {
++            uint8_t* to = pixels + (size_t)(y + row) * stride + (size_t)x * 4;
++            for (int col = 0; col < w; ++col) {
++                const uint32_t v = canvas.captured[(size_t)row * w + col];
++                uint8_t* p = to + (size_t)col * 4;
++                p[bgra ? 2 : 0] = (uint8_t)(v >> 16);
++                p[1] = (uint8_t)(v >> 8);
++                p[bgra ? 0 : 2] = (uint8_t)v;
++                p[3] = (uint8_t)(v >> 24);
++            }
++        }
++        return 1;
++    });
++}
++}

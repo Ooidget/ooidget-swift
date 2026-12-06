@@ -34,6 +34,8 @@ public final class CGContext {
     /// How much of the list a bitmap's pixels show, and the clips that were open at that point.
     private var drawnTo = 0
     private var openClipsDrawn: [Range<Int>] = []
+    /// What the list drawn since then can reach, in the list's space; nil for nothing.
+    private var pending: CGRect?
 
     package init(painter: Painter = Painter()) {
         self.painter = painter
@@ -95,12 +97,25 @@ public final class CGContext {
     /// Draws what the pixels do not show yet over them as they are now; whether it could (and says so when not).
     @discardableResult private func drawPending(into bitmap: Bitmap) -> Bool {
         guard painter.bytes.count > drawnTo else { return true }
+        // (only what the new drawing reaches is drawn and read again: whole pixels, one more for antialiasing)
+        let whole = CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height)
+        let reach = (pending ?? .null).insetBy(dx: -1, dy: -1).intersection(whole)
+        pending = nil
+        guard !reach.isNull, !reach.isEmpty else {
+            drawnTo = painter.bytes.count
+            openClipsDrawn = openClips
+            return true
+        }
+        let region = _CGRasterizer.Region(
+            x: Int(reach.minX.rounded(.down)), y: Int(reach.minY.rounded(.down)),
+            width: Int(reach.maxX.rounded(.up)) - Int(reach.minX.rounded(.down)),
+            height: Int(reach.maxY.rounded(.up)) - Int(reach.minY.rounded(.down)))
         // (the clips open where the last drawing stopped are opened again; those open now are closed)
         var list: [UInt8] = []
         for clip in openClipsDrawn { list += painter.bytes[clip] }
         list += painter.bytes[drawnTo...]
         list += [UInt8](repeating: Painter.unclipCommand, count: openClips.count)
-        guard bitmap.draw(list) else {
+        guard bitmap.draw(list, region) else {
             _report("the bitmap's renderer could not draw what was drawn into it")
             return false
         }
@@ -245,7 +260,9 @@ public final class CGContext {
 
     package func fill(_ outline: Path) {
         guard !outline.verbs.isEmpty, state.fill.alpha > 0 else { return }
-        painter.fill(mapped(outline), state.fill)
+        let shape = mapped(outline)
+        painter.fill(shape, state.fill)
+        reaches(shape, pad: 0)
         drawn()
     }
 
@@ -253,8 +270,12 @@ public final class CGContext {
         guard !outline.verbs.isEmpty, state.stroke.alpha > 0, width > 0 else { return }
         // (a line is as wide as the transform scales areas; one stretched one way only is drawn evenly)
         let m = device
-        painter.stroke(
-            mapped(outline), state.stroke, width: width * abs(m.a * m.d - m.b * m.c).squareRoot(), cap: cap, join: join)
+        let shape = mapped(outline)
+        let drawnWidth = width * abs(m.a * m.d - m.b * m.c).squareRoot()
+        painter.stroke(shape, state.stroke, width: drawnWidth, cap: cap, join: join)
+        // (a mitred corner reaches as far as the renderer's limit, ten times the half width, lets it)
+        reaches(
+            shape, pad: join == .miter ? drawnWidth * 5 : drawnWidth / 2 + drawnWidth / 2 * (cap == .square ? 0.5 : 0))
         drawn()
     }
 
@@ -270,6 +291,8 @@ public final class CGContext {
         painter.pushTransform(device)
         painter.append(list)
         painter.popTransform()
+        // (another list's reach is not read: all of it)
+        if let bitmap { pending = CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height) }
         drawn()
     }
 
@@ -286,6 +309,31 @@ public final class CGContext {
             openClips.removeLast()
         }
         state.clips = count
+    }
+
+    /// A bitmap's pending drawing reaches the shape's box (its control points'), and `pad` round it.
+    private func reaches(_ shape: Path, pad: Double) {
+        guard bitmap != nil else { return }
+        var low = (x: Double.infinity, y: Double.infinity)
+        var high = (x: -Double.infinity, y: -Double.infinity)
+        func take(_ x: Double, _ y: Double) {
+            low = (min(low.x, x), min(low.y, y))
+            high = (max(high.x, x), max(high.y, y))
+        }
+        for verb in shape.verbs {
+            switch verb {
+            case .move(let x, let y), .line(let x, let y): take(x, y)
+            case .cubic(let a, let b, let c, let d, let e, let f):
+                take(a, b)
+                take(c, d)
+                take(e, f)
+            case .close: break
+            }
+        }
+        guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else { return }
+        let box = CGRect(
+            x: low.x - pad, y: low.y - pad, width: high.x - low.x + 2 * pad, height: high.y - low.y + 2 * pad)
+        pending = pending.map { $0.union(box) } ?? box
     }
 
     /// The user's transform, then the base: user space to the draw list's.
@@ -388,10 +436,10 @@ private final class Bitmap {
 
     /// The list drawn over the pixels as they are. In the renderer's own format they are drawn in place; else through a
     /// copy in RGBA. A skipped alpha byte is drawn as opaque, and left so.
-    func draw(_ list: [UInt8]) -> Bool {
+    func draw(_ list: [UInt8], _ region: _CGRasterizer.Region) -> Bool {
         if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
         if let format = layout.native {
-            let done = renderer(list, width, height, bytesPerRow, data, format)
+            let done = renderer(list, width, height, bytesPerRow, data, format, region)
             if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
             return done
         }
@@ -399,7 +447,7 @@ private final class Bitmap {
         let order = [layout.red, layout.green, layout.blue, layout.alpha]
         copy(order: order, toRGBA: true, &rgba)
         let done = rgba.withUnsafeMutableBytes {
-            renderer(list, width, height, width * 4, $0.baseAddress!, .rgbaPremultiplied)
+            renderer(list, width, height, width * 4, $0.baseAddress!, .rgbaPremultiplied, region)
         }
         if done { copy(order: order, toRGBA: false, &rgba) }
         if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
