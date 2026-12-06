@@ -106,6 +106,12 @@ public final class Application: @unchecked Sendable {
         else { throw OoidgetError.last("a layer surface") }
     }
 
+    /// Whether the user can resize the app's windows (they can by default). Asked before the first window is opened; a
+    /// window that may not be resized keeps the size it is opened with.
+    public func setResizable(_ resizable: Bool) throws {
+        guard oo_app_set_resizable(handle, resizable ? 1 : 0) != 0 else { throw OoidgetError.last("window resizing") }
+    }
+
     /// What every window's components read as `env` (platform, desktop, windowFrame, windowButtons; dark when the system
     /// tells it). One member is each window's own: `windowFrame` is "system" here (an own frame's, once asked for), and
     /// a window may differ once it is shown: "app" where its compositor draws it no frame (Wayland without
