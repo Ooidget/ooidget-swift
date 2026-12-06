@@ -11,7 +11,6 @@ let package = Package(
         .library(name: "OoidgetKit", targets: ["OoidgetKit"]),
         .library(name: "OoidgetTesting", targets: ["OoidgetTesting"]),
         .library(name: "OoidgetViews", targets: ["OoidgetViews"]),
-        .library(name: "OoidgetSwiftUI", targets: ["OoidgetSwiftUI"]),
     ],
     targets: [
         // The host's C API (ooidget_app.h): its header and library are where pkg-config says
@@ -26,10 +25,6 @@ let package = Package(
         .testTarget(
             name: "OoidgetKitTests", dependencies: ["OoidgetKit", "OoidgetTesting"],
             swiftSettings: [.swiftLanguageMode(.v5)]),
-        // SwiftUI's interface over the host (Adapters, in README.md): a view tree laid out here and drawn as a bundle
-        .target(name: "OoidgetSwiftUI", dependencies: ["OoidgetKit"]),
-        .testTarget(
-            name: "OoidgetSwiftUITests", dependencies: ["OoidgetSwiftUI", "OoidgetKit", "OoidgetTesting"]),
         .testTarget(
             name: "OoidgetViewsTests", dependencies: ["OoidgetViews", "OoidgetTesting"],
             swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -42,28 +37,29 @@ let package = Package(
 #else
     let appleNamedModules = true
 #endif
-// SwiftUI has two engines for now: the component tree's (the default), and the draw list's, which AppKit, Security and
-// UniformTypeIdentifiers go with (README.md, "Adapters"). OOIDGET_ADAPTERS=drawn picks the second.
-let drawn = Context.environment["OOIDGET_ADAPTERS"] == "drawn"
-
-if appleNamedModules && !drawn {
-    package.products.append(.library(name: "SwiftUI", targets: ["SwiftUI"]))
-    package.targets.append(.target(name: "SwiftUI", dependencies: ["OoidgetSwiftUI"]))
-}
-if appleNamedModules && drawn {
+// The adapters (README.md, "Adapters"): each a neutrally named implementation and its re-export under Apple's name.
+if appleNamedModules {
     for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers"] {
         package.products.append(.library(name: name, targets: [name]))
     }
     package.products.append(.library(name: "OoidgetDrawnUI", targets: ["OoidgetDrawnUI"]))
     package.targets += [
         .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit"]),
-        .target(name: "OoidgetSecurity"),
+        // (libsecret: the desktop's secret service. Apple's own Security is there on Apple's systems)
+        .systemLibrary(name: "CLibSecret", pkgConfig: "libsecret-1"),
+        .target(
+            name: "OoidgetSecurity",
+            dependencies: [.target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
+        .testTarget(
+            name: "OoidgetSecurityTests",
+            dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .target(name: "OoidgetUTType"),
         .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType"]),
-        .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI"], path: "Sources/SwiftUIDrawn"),
+        .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit"]),
         .target(name: "AppKit", dependencies: ["OoidgetAppKit"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
+        .testTarget(name: "OoidgetAppKitTests", dependencies: ["OoidgetAppKit", "OoidgetKit"]),
         .testTarget(name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting"]),
     ]
 }

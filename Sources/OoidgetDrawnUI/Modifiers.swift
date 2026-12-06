@@ -235,7 +235,12 @@ extension View {
     }
     public func tag<V: Hashable>(_ tag: V) -> some View {
         let value = AnyHashable(tag)
-        return wrapped { node, _ in TagNode(node, tag: value) }
+        return Modified(
+            content: self,
+            environment: {
+                // (a Mac's selected sidebar row sets its words semibold)
+                if $0.place == .sidebar, $0.isSelectedTag?(value) == true { $0.leastWeight = 600 }
+            }, wrap: { node, _ in TagNode(node, tag: value) })
     }
     public func id<ID: Hashable>(_ id: ID) -> some View { Identified(content: self, identity: String(reflecting: id)) }
     public func selectionDisabled(_ disabled: Bool = true) -> some View {
@@ -391,7 +396,7 @@ struct Identified<Content: View>: Primitive {
     let content: Content
     let identity: String
     func nodes(_ context: Context) -> [Node] {
-        context.child("id " + identity.replacingOccurrences(of: "/", with: "%2F")).resolve(content)
+        context.child("id " + Context.step(identity)).resolve(content)
     }
 }
 

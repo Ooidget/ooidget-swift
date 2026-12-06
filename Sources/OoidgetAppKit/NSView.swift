@@ -1,0 +1,270 @@
+public import Foundation
+
+/// A region the pointer is followed in, for the view that owns it.
+@MainActor public final class NSTrackingArea {
+    public struct Options: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let mouseEnteredAndExited = Options(rawValue: 0x01)
+        public static let mouseMoved = Options(rawValue: 0x02)
+        public static let activeInKeyWindow = Options(rawValue: 0x20)
+        public static let activeAlways = Options(rawValue: 0x80)
+        public static let inVisibleRect = Options(rawValue: 0x200)
+        public static let enabledDuringMouseDrag = Options(rawValue: 0x400)
+    }
+    public let rect: CGRect
+    public let options: Options
+    public private(set) weak var owner: NSResponder?
+
+    public init(rect: CGRect, options: Options, owner: NSResponder?, userInfo: [AnyHashable: Any]? = nil) {
+        self.rect = rect
+        self.options = options
+        self.owner = owner
+    }
+}
+
+/// A rectangle of a window that draws itself and takes input, in a tree of them. Its coordinates start at its bottom
+/// left, or at its top left where `isFlipped`; bounds are neither scrolled nor scaled.
+@MainActor open class NSView: NSResponder {
+    public struct AutoresizingMask: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let width = AutoresizingMask(rawValue: 2)
+        public static let height = AutoresizingMask(rawValue: 16)
+    }
+    public static let noIntrinsicMetric: CGFloat = -1
+
+    open var frame: CGRect {
+        didSet {
+            guard frame != oldValue else { return }
+            if frame.size != oldValue.size {
+                needsLayout = true
+                resizeSubviews(withOldSize: oldValue.size)
+            }
+            needsDisplay = true
+        }
+    }
+    public var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
+    public private(set) var subviews: [NSView] = []
+    public private(set) weak var superview: NSView?
+    public private(set) weak var window: NSWindow?
+    public var autoresizingMask: AutoresizingMask = []
+    open var isHidden = false { didSet { if isHidden != oldValue { superview?.needsDisplay = true } } }
+    public private(set) var trackingAreas: [NSTrackingArea] = []
+
+    open var needsDisplay = false { didSet { if needsDisplay { window?._marked(self) } } }
+    open var needsLayout = false { didSet { if needsLayout { window?._marked(self) } } }
+    /// The window's frame this view was last drawn into.
+    private(set) var drawnFrame = 0
+
+    public init(frame frameRect: CGRect) {
+        frame = frameRect
+        super.init()
+    }
+
+    public override convenience init() { self.init(frame: .zero) }
+
+    public required init?(coder: NSCoder) { nil }
+
+    open var isFlipped: Bool { false }
+    open var intrinsicContentSize: CGSize { CGSize(width: Self.noIntrinsicMetric, height: Self.noIntrinsicMetric) }
+    public func invalidateIntrinsicContentSize() {
+        // (a holder that draws its views itself places them as it draws: it has nothing of its own to lay out again)
+        if superview?.rendersSubviews == true { superview?.needsLayout = true }
+        window?._invalidated(self)
+    }
+    open var mouseDownCanMoveWindow: Bool { true }
+
+    // MARK: Tree
+
+    public func addSubview(_ view: NSView) {
+        // (a view cannot hold itself or what holds it)
+        var holder: NSView? = self
+        while let current = holder {
+            precondition(current !== view, "addSubview: the view holds the one it would be added to")
+            holder = current.superview
+        }
+        let old = view.superview
+        // (a view moved within its window keeps the keys and a press: it is not told it left)
+        view.change(window: window) {
+            old?.subviews.removeAll { $0 === view }
+            old?.needsDisplay = true
+            subviews.append(view)
+            view.superview = self
+            view.viewDidMoveToSuperview()
+        }
+        needsDisplay = true
+    }
+
+    public func removeFromSuperview() {
+        guard let parent = superview else { return }
+        change(window: nil) {
+            parent.subviews.removeAll { $0 === self }
+            superview = nil
+            viewDidMoveToSuperview()
+        }
+        parent.needsDisplay = true
+    }
+
+    /// `edit` made to the tree with this view and all in it going to `window`: each told it will move before any is
+    /// moved, and that it has once all are. Nothing is told, and the old window forgets nothing, when the window is the
+    /// same.
+    func change(window target: NSWindow?, _ edit: () -> Void) {
+        guard window !== target else { return edit() }
+        announce { $0.viewWillMove(toWindow: target) }
+        window?._leaving(self)
+        edit()
+        assign(target)
+        announce { $0.viewDidMoveToWindow() }
+    }
+
+    private func announce(_ tell: (NSView) -> Void) {
+        tell(self)
+        for subview in subviews { subview.announce(tell) }
+    }
+
+    private func assign(_ target: NSWindow?) {
+        window = target
+        for subview in subviews { subview.assign(target) }
+        needsLayout = true
+    }
+
+    open func viewWillMove(toWindow newWindow: NSWindow?) {}
+    open func viewDidMoveToWindow() {}
+    open func viewDidMoveToSuperview() {}
+
+    public func isDescendant(of view: NSView) -> Bool {
+        self === view || superview?.isDescendant(of: view) == true
+    }
+
+    open override var nextResponder: NSResponder? { superview ?? window }
+
+    // MARK: Geometry
+
+    /// The view's box in the window, measured down from the window's top.
+    package var boxFromTop: CGRect {
+        guard let parent = superview else {
+            let height = window?._contentSize.height ?? 0
+            return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+        }
+        let outer = parent.boxFromTop
+        let top = parent.isFlipped ? outer.minY + frame.minY : outer.maxY - frame.maxY
+        return CGRect(x: outer.minX + frame.minX, y: top, width: frame.width, height: frame.height)
+    }
+
+    private func toWindow(_ point: CGPoint) -> CGPoint {
+        let box = boxFromTop
+        let down = isFlipped ? box.minY + point.y : box.maxY - point.y
+        return CGPoint(x: box.minX + point.x, y: (window?._contentSize.height ?? 0) - down)
+    }
+
+    private func fromWindow(_ point: CGPoint) -> CGPoint {
+        let box = boxFromTop
+        let down = (window?._contentSize.height ?? 0) - point.y
+        return CGPoint(x: point.x - box.minX, y: isFlipped ? down - box.minY : box.maxY - down)
+    }
+
+    /// A point of `view`'s coordinates (the window's, with nil) in this view's.
+    public func convert(_ point: CGPoint, from view: NSView?) -> CGPoint { fromWindow(view?.toWindow(point) ?? point) }
+    public func convert(_ point: CGPoint, to view: NSView?) -> CGPoint {
+        let there = toWindow(point)
+        return view?.fromWindow(there) ?? there
+    }
+    public func convert(_ rect: CGRect, from view: NSView?) -> CGRect {
+        spanned(convert(rect.origin, from: view), convert(CGPoint(x: rect.maxX, y: rect.maxY), from: view))
+    }
+    public func convert(_ rect: CGRect, to view: NSView?) -> CGRect {
+        spanned(convert(rect.origin, to: view), convert(CGPoint(x: rect.maxX, y: rect.maxY), to: view))
+    }
+    private func spanned(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    /// The part of the view that its ancestors do not cut off.
+    public var visibleRect: CGRect {
+        guard let parent = superview else { return bounds }
+        let seen = convert(parent.visibleRect, from: parent).intersection(bounds)
+        return seen.isNull ? .zero : seen
+    }
+
+    /// The frontmost view under a point given in the superview's coordinates (the window's, for a view without one).
+    open func hitTest(_ point: CGPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard !isHidden, bounds.contains(local) else { return nil }
+        for subview in subviews.reversed() {
+            if let hit = subview.hitTest(local) { return hit }
+        }
+        return self
+    }
+
+    // MARK: Layout and drawing
+
+    open func layout() { needsLayout = false }
+
+    public func layoutSubtreeIfNeeded() {
+        if needsLayout {
+            needsLayout = false
+            layout()
+            updateTrackingAreas()
+        }
+        for subview in subviews { subview.layoutSubtreeIfNeeded() }
+    }
+
+    open func resizeSubviews(withOldSize oldSize: CGSize) {
+        for subview in subviews where !subview.autoresizingMask.isEmpty {
+            var resized = subview.frame
+            if subview.autoresizingMask.contains(.width) { resized.size.width += frame.width - oldSize.width }
+            if subview.autoresizingMask.contains(.height) { resized.size.height += frame.height - oldSize.height }
+            subview.frame = resized
+        }
+    }
+
+    open func draw(_ dirtyRect: CGRect) {}
+
+    /// Off for a view that draws what it holds itself (SwiftUI's host).
+    package var rendersSubviews = true
+
+    /// Draws the view, then what it holds over it, into `context`.
+    package func render(into context: CGContext) {
+        guard !isHidden else { return }
+        drawnFrame = window?.frames ?? 0
+        needsDisplay = false
+        let box = boxFromTop
+        context.saveGState()
+        context.concatenate(
+            isFlipped ? (1, 0, 0, 1, box.minX, box.minY) : (1, 0, 0, -1, box.minX, box.maxY))
+        let outer = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: isFlipped)
+        let depth = context.depth
+        draw(bounds)
+        context.restore(toDepth: depth)
+        NSGraphicsContext.current = outer
+        context.restoreGState()
+        guard rendersSubviews else { return }
+        for subview in subviews { subview.render(into: context) }
+    }
+
+    // MARK: Tracking
+
+    public func addTrackingArea(_ area: NSTrackingArea) { trackingAreas.append(area) }
+    public func removeTrackingArea(_ area: NSTrackingArea) { trackingAreas.removeAll { $0 === area } }
+    open func updateTrackingAreas() {}
+
+    /// Whether a point of the window's is this view's to follow among those it holds: SwiftUI's host says no for one
+    /// that a sheet, or another of its parts, lies over there.
+    open func _shows(_ subview: NSView, at point: CGPoint) -> Bool { true }
+
+    /// The tracking areas of this view, and of what it holds, that have a point of the window's in them. As on a Mac,
+    /// one view lying over another does not take the pointer from the other's areas.
+    func tracked(at point: CGPoint, into found: inout [NSWindow.Tracked]) {
+        guard !isHidden else { return }
+        if !trackingAreas.isEmpty {
+            let local = convert(point, from: nil)
+            for area in trackingAreas
+            where (area.options.contains(.inVisibleRect) ? visibleRect : area.rect).contains(local) {
+                found.append(.init(area: area, view: self))
+            }
+        }
+        for subview in subviews where _shows(subview, at: point) { subview.tracked(at: point, into: &found) }
+    }
+}

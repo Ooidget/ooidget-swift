@@ -1,0 +1,152 @@
+public import Foundation
+public import OoidgetAppKit
+import OoidgetKit
+
+/// SwiftUI in AppKit's tree: a view that draws a SwiftUI view into itself and gives it the input that falls on it. The
+/// AppKit views the SwiftUI view holds (`NSViewRepresentable`) are its subviews, drawn where SwiftUI puts them.
+@MainActor open class NSHostingView<Content: View>: NSView {
+    let host: ViewHost<Content>
+    /// The frame last drawn.
+    private(set) var drawn: RenderedFrame?
+    /// The AppKit view that had the keys when a sheet, an alert or a menu came over it.
+    private weak var covered: NSView?
+
+    public var rootView: Content {
+        get { host.root }
+        set {
+            host.root = newValue
+            needsDisplay = true
+        }
+    }
+
+    /// Over the application made last by `AdapterFonts.application`, which measures its text.
+    public convenience init(rootView: Content) {
+        guard let application = AdapterFonts.latest else {
+            preconditionFailure("NSHostingView: make the application first (AdapterFonts.application)")
+        }
+        self.init(host: ViewHost(application, view: rootView, size: .zero))
+    }
+
+    init(host: ViewHost<Content>) {
+        self.host = host
+        super.init(frame: CGRect(origin: .zero, size: host.size))
+        host.surface = self
+        // (the AppKit views among its parts are drawn by SwiftUI, in its own order)
+        rendersSubviews = false
+        host.changed = { [weak self] in self?.needsDisplay = true }
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
+        )
+    }
+
+    public required init?(coder: NSCoder) { nil }
+
+    open override var isFlipped: Bool { true }
+    open override var acceptsFirstResponder: Bool { true }
+
+    /// A view that leaves its window ends what the SwiftUI view started (its tasks, its `onDisappear`s); one that
+    /// comes back starts them afresh.
+    open override func viewDidMoveToWindow() {
+        if window == nil { host.close() }
+    }
+
+    open override func resignFirstResponder() -> Bool {
+        host.blur()
+        return true
+    }
+
+    open override func draw(_ dirtyRect: CGRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let frame = host.render(size: bounds.size, isDark: window?.appearance?._isDark ?? host.isDark)
+        drawn = frame
+        context.draw(list: frame.bytes)
+        passKeys()
+    }
+
+    /// A sheet, an alert or a menu takes the keys from an AppKit view under it, which has them back once it is gone (on
+    /// a Mac they are a window of their own, and this one keeps who had its keys).
+    private func passKeys() {
+        guard let window else { return }
+        if let held = window.firstResponder as? NSView, held !== self, held.isDescendant(of: self), host.covers(held) {
+            if window.makeFirstResponder(self) { covered = held }
+        } else if let back = covered, !host.covers(back) {
+            covered = nil
+            if window.firstResponder === self, back.window === window { window.makeFirstResponder(back) }
+        }
+    }
+
+    open override func _shows(_ subview: NSView, at point: CGPoint) -> Bool {
+        host.nativeView(at: convert(point, from: nil)) === subview
+    }
+
+    /// An AppKit view where SwiftUI shows it frontmost; else this view, whose SwiftUI parts are not views.
+    open override func hitTest(_ point: CGPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard !isHidden, bounds.contains(local) else { return nil }
+        guard let native = host.nativeView(at: local) else { return self }
+        return native.hitTest(convert(local, to: native.superview)) ?? self
+    }
+
+    // MARK: Input, as the SwiftUI view takes it
+
+    private func held(_ event: NSEvent) -> SlotEvent.Modifiers {
+        let flags = event.modifierFlags
+        return .init(shift: flags.contains(.shift), ctrl: flags.contains(.command), alt: flags.contains(.option))
+    }
+
+    /// Whether the SwiftUI view took a pointer's event; what it does not goes on up the views.
+    private func pointer(
+        _ event: NSEvent, _ make: (Double, Double, Double, Double, SlotEvent.Modifiers) -> SlotEvent
+    ) -> Bool {
+        let at = convert(event.locationInWindow, from: nil)
+        return host.handle(make(at.x, at.y, bounds.width, bounds.height, held(event)))
+    }
+
+    open override func mouseDown(with event: NSEvent) {
+        if !pointer(event, { .down(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }) { super.mouseDown(with: event) }
+    }
+    open override func mouseUp(with event: NSEvent) {
+        if !pointer(event, { .up(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }) { super.mouseUp(with: event) }
+    }
+    open override func mouseDragged(with event: NSEvent) {
+        if !pointer(event, { .move(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }) { super.mouseDragged(with: event) }
+    }
+    // (moves and the pointer's coming and going are told to the areas' owners, this view: they go no further)
+    open override func mouseMoved(with event: NSEvent) {
+        _ = pointer(event) { .move(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }
+    }
+    open override func mouseEntered(with event: NSEvent) {}
+    open override func mouseExited(with event: NSEvent) { host.handle(.leave(modifiers: held(event))) }
+    open override func rightMouseDown(with event: NSEvent) {
+        // (the part is told as the button comes up, as the host tells it)
+        if !host.hasContext(at: convert(event.locationInWindow, from: nil)) { super.rightMouseDown(with: event) }
+    }
+    open override func rightMouseUp(with event: NSEvent) {
+        if !pointer(event, { .context(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }) { super.rightMouseUp(with: event) }
+    }
+    open override func scrollWheel(with event: NSEvent) {
+        let used = pointer(event) {
+            .wheel(x: $0, y: $1, w: $2, h: $3, dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, modifiers: $4)
+        }
+        if !used { super.scrollWheel(with: event) }
+    }
+
+    open override func keyDown(with event: NSEvent) {
+        let modifiers = held(event)
+        var used = false
+        if let key = _MacKeys.hostKey(event.keyCode) { used = host.handle(.key(key: key, modifiers: modifiers)) }
+        if let text = typed(event, modifiers) { used = host.handle(.char(text: text, modifiers: modifiers)) || used }
+        if !used { super.keyDown(with: event) }
+    }
+
+    /// The text a key typed: the keys that type nothing carry control characters, and Return, Tab and the arrows'
+    /// private ones.
+    private func typed(_ event: NSEvent, _ modifiers: SlotEvent.Modifiers) -> String? {
+        guard !modifiers.ctrl, let text = event.characters,
+            let first = text.unicodeScalars.first, first.value >= 32, first.value != 127,
+            !(0xf700...0xf8ff).contains(first.value)
+        else { return nil }
+        return text
+    }
+}

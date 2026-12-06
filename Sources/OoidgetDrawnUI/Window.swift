@@ -2,15 +2,23 @@ import Foundation
 import OoidgetAppKit
 public import OoidgetKit
 
-/// A view in a window: the window is one slot over all of it, filled with the view's draw list; the slot's input is the
-/// view's, and a change asks for another frame.
+/// A SwiftUI view in a window: an `NSWindow` whose content is an `NSHostingView` of it, shown by a host window that is
+/// one slot over all of it. The slot is filled with the window's draw list, its input goes to the window as AppKit's
+/// events, and a change asks for another frame.
 @MainActor public final class SceneWindow<Root: View> {
     public let window: Window
     public let view: ViewHost<Root>
+    /// The window as AppKit has it.
+    public let appKitWindow: NSWindow
+    private let hosting: NSHostingView<Root>
+    private var input = _InputTranslator()
     private let application: Application
     private var shown: [UInt8] = []
     private var title = ""
     private var refreshAsked = false
+    /// The wait before a frame that asked for another of itself is shown again.
+    private var pacing: Application.Timer?
+    private static var frameMs: Int { 16 }
     private var tooltip: Application.Timer?
     private var timers: Application.Timer?
     /// The seconds the pointer rests on a part before its tooltip shows.
@@ -59,7 +67,11 @@ public import OoidgetKit
         let system = application.environment["dark"]?.bool ?? false
         view = ViewHost(application, view: root, size: size, dark: dark ?? system)
         window = try open(Self.bundle(size))
-        view.changed = { [weak self] in self?.askRefresh() }
+        appKitWindow = NSWindow(contentRect: CGRect(origin: .zero, size: size))
+        hosting = NSHostingView(host: view)
+        appKitWindow.contentView = hosting
+        appKitWindow._displayWanted = { [weak self] in self?.askRefresh() }
+        appKitWindow._displayAgain = { [weak self] in self?.askRefresh(after: Self.frameMs) }
         view.hoveredTooltip = { [weak self] id in self?.restOn(id) }
         _Desktop.copy = { [weak window] in window?.copy($0) ?? false }
         _Desktop.reveal = { [weak application] url in
@@ -79,7 +91,7 @@ public import OoidgetKit
         window.onSlots { [weak self] slots in
             MainActor.assumeIsolated {
                 guard let self, let box = slots[Self.slot] else { return }
-                self.view.size = CGSize(width: box.width, height: box.height)
+                self.appKitWindow.setContentSize(CGSize(width: box.width, height: box.height))
             }
         }
         window.onSlotInput { [weak self] _, event in
@@ -89,10 +101,15 @@ public import OoidgetKit
         window.onClose { [weak self] in
             MainActor.assumeIsolated {
                 self?.timers?.cancel()
+                self?.appKitWindow.close()
                 self?.view.close()
             }
         }
-        try refresh()
+        do { try refresh() } catch {
+            // (the host window is made and shows nothing: no one holds it to close it)
+            window.close()
+            throw error
+        }
         window.takeKeys(Self.slot)
     }
 
@@ -101,17 +118,20 @@ public import OoidgetKit
         refreshAsked = false
         guard window.isOpen else { return }
         guard !view.isDismissed else { return window.close() }
-        let frame = view.render()
-        if !frame.title.isEmpty, frame.title != title {
-            title = frame.title
+        // (the window's appearance is the view's, for the AppKit views beside it)
+        appKitWindow.appearance = view.isDark ? ._dark : ._light
+        let bytes = appKitWindow._display()
+        if let words = hosting.drawn?.title, !words.isEmpty, words != title {
+            title = words
             window.title = title
+            appKitWindow.title = title
         }
         serveTimers()
-        guard frame.bytes != shown else { return }
-        guard window.setSlotDrawList(Self.slot, frame.bytes) else {
+        guard bytes != shown else { return }
+        guard window.setSlotDrawList(Self.slot, bytes) else {
             throw OoidgetError(description: "the host refused the window's draw list")
         }
-        shown = frame.bytes
+        shown = bytes
     }
 
     /// Foundation's timers, such as an app's watcher: the host's loop runs the main run loop only when the main queue
@@ -132,8 +152,15 @@ public import OoidgetKit
         }
     }
 
-    private func heard(_ event: SlotEvent) {
-        view.handle(event)
+    /// A slot's input, to the window as AppKit's events.
+    func heard(_ event: SlotEvent) {
+        if case .cancel = event {
+            appKitWindow._cancelPress()
+            view.handle(event)
+        }
+        for event in input.events(for: event, in: appKitWindow) {
+            NSApp.sendEvent(event)
+        }
         if refreshAsked { refreshNow() }
     }
 
@@ -151,15 +178,30 @@ public import OoidgetKit
     }
 
     /// A refresh once the loop is free; one for any number of changes made before it.
-    private func askRefresh() {
+    private func askRefresh(after ms: Int = 0) {
         guard !refreshAsked else { return }
         refreshAsked = true
         // (a window never shown takes no posted work: its tests refresh it)
-        application.post { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.refreshAsked else { return }
-                self.refreshNow()
+        guard ms > 0 else {
+            application.post { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.refreshAsked else { return }
+                    self.refreshNow()
+                }
             }
+            return
+        }
+        // (a frame that asks for another of itself is shown again after a display's interval, not as fast as it can)
+        do {
+            pacing = try application.startTimer(ms: ms) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.refreshAsked else { return }
+                    self.refreshNow()
+                }
+            }
+        } catch {
+            refreshAsked = false
+            _Desktop._report("a frame asked for again is not shown: \(error)")
         }
     }
 

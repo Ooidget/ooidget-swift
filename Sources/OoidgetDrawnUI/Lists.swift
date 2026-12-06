@@ -20,12 +20,13 @@ public struct List<SelectionValue: Hashable, Content: View>: Primitive {
         var inner = context.child("list")
         if inner.environment.place != .sidebar { inner.environment.place = .list }
         inner.environment.stackAxis = .vertical
-        let sections = SectionNode.split(inner.resolve(content))
         let bound = selection.map { binding in
             ListSelection(
                 isSelected: { ($0.base as? SelectionValue).map { $0 == binding.wrappedValue } ?? false },
                 select: { if let value = $0.base as? SelectionValue { binding.wrappedValue = value } })
         }
+        inner.environment.isSelectedTag = bound?.isSelected
+        let sections = SectionNode.split(inner.resolve(content))
         let rows = RowsNode(id: context.path, sections: sections, selection: bound, environment: inner.environment)
         return [ScrollNode(id: context.path + "/scroll", axis: .vertical, rows)]
     }

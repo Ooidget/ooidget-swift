@@ -1,0 +1,4 @@
+module CLibSecret [system] {
+    header "shim.h"
+    export *
+}

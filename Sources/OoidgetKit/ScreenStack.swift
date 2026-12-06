@@ -2,6 +2,7 @@
 /// keeps the state its window had then, so going back - one screen at a time - shows it as it was left (its scroll,
 /// search and selection).
 public struct ScreenStack {
+    /// A screen in the stack, with the state its window had when it was left.
     public struct Entry {
         public let screen: Screen
         /// Its window's state when another screen took its place (nil: never left; it starts from its own).

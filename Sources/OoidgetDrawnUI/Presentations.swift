@@ -21,8 +21,8 @@ struct AlertPanel<Message: View>: View {
             Text(title).font(.headline).multilineTextAlignment(.center)
             message.font(Font.system(size: 11)).multilineTextAlignment(.center)
             VStack(spacing: 8) {
-                ForEach(Array(ordered.enumerated()), id: \.offset) { _, item in
-                    button(item)
+                ForEach(Array(ordered.enumerated()), id: \.offset) { index, item in
+                    button(item, isDefault: index == defaultIndex)
                 }
             }
             .padding(.top, 6)
@@ -34,7 +34,10 @@ struct AlertPanel<Message: View>: View {
     // (a Mac puts the cancelling button last)
     private var ordered: [MenuItem] { items.filter { $0.role != .cancel } + items.filter { $0.role == .cancel } }
 
-    @ViewBuilder private func button(_ item: MenuItem) -> some View {
+    /// Return presses one button: the first that is neither a cancel nor a destructive choice.
+    private var defaultIndex: Int? { ordered.firstIndex { $0.role == nil } }
+
+    @ViewBuilder private func button(_ item: MenuItem, isDefault: Bool) -> some View {
         let plain = Button(
             role: item.role,
             action: {
@@ -45,9 +48,11 @@ struct AlertPanel<Message: View>: View {
             Text(item.title).frame(maxWidth: .infinity)
         }
         .controlSize(.large)
+        // (a choice that is not available stays so in the panel)
+        .disabled(!item.enabled)
         if item.role == .cancel {
             plain.keyboardShortcut(items.count == 1 ? .defaultAction : .cancelAction)
-        } else if item.role == nil {
+        } else if isDefault {
             plain.keyboardShortcut(.defaultAction)
         } else {
             plain

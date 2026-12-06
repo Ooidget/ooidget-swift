@@ -50,7 +50,8 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let place = context.environment.place
         var head = context.child("header")
-        head.environment.font = place == .form ? .headline : Font(size: 11, weight: 600)
+        // (a form's header is lighter than `.headline` on a Mac)
+        head.environment.font = Font(size: place == .form ? 13 : 11, weight: 600)
         if place != .form { head.environment.foreground = AnyShapeStyle(Color.secondary) }
         head.environment.place = .plain
         head.environment.stackAxis = nil

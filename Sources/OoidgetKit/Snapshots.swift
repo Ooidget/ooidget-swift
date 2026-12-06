@@ -1,6 +1,7 @@
 import Foundation
 
-/// A screen drawn offscreen into a picture: what its window would show, without opening one.
+/// A screen drawn offscreen into a picture: what its window would show, without opening one. Made and used on the UI
+/// thread (it holds a screen); drawing it throws an `OoidgetError` where the host cannot.
 public struct ScreenSnapshot {
     public let name: String
     public let screen: Screen

@@ -3,3 +3,4 @@ host/build/
 *.swp
 .DS_Store
 *.bundle.json
+kit.log

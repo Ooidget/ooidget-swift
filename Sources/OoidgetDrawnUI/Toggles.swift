@@ -85,13 +85,16 @@ final class ToggleNode: Node {
 
     private var shownLabel: Bool { !environment.labelsHidden }
 
+    /// What the control takes beside its label, along the line.
+    private var extra: Double {
+        switch kind {
+        case .button: 14.0
+        case .switch: Double(Self.switchBox.width) + 8
+        default: Self.box + 6
+        }
+    }
+
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        let extra =
-            switch kind {
-            case .button: 14.0
-            case .switch: Double(Self.switchBox.width) + 8
-            default: Self.box + 6
-            }
         let inner = label.size(
             Proposal(width: proposal.width.map { max(0, $0 - extra) }, height: proposal.height), measure)
         let words = shownLabel ? Double(inner.width) : 0
@@ -131,7 +134,9 @@ final class ToggleNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout Canvas) {
         if !environment.isEnabled { canvas.painter.pushOpacity(0.4) }
-        let size = label.size(Proposal(width: Double(rect.width), height: Double(rect.height)), canvas.measure)
+        // (the label has the width it was measured at: the box's, less what the control takes)
+        let size = label.size(
+            Proposal(width: max(0, Double(rect.width) - extra), height: Double(rect.height)), canvas.measure)
         let middle = Double(rect.minY) + Double(rect.height - size.height) / 2
         switch kind {
         case .button:

@@ -45,8 +45,10 @@ private let shared = SharedApplication<Void> { (try AdapterFonts.application(nam
 @MainActor struct Driven<Root: View> {
     let host: ViewHost<Root>
 
+    static func application() throws -> Application { try shared.with { app, _ in app } }
+
     init(_ view: Root, size: CGSize = CGSize(width: 360, height: 320)) throws {
-        host = ViewHost(try shared.with { app, _ in app }, view: view, size: size)
+        host = ViewHost(try Self.application(), view: view, size: size)
     }
 
     var frame: RenderedFrame { host.render() }

@@ -14,6 +14,8 @@ public struct RenderedFrame {
     public let boxes: [Element]
     /// The words shown, top-level first.
     public let texts: [String]
+    /// Each line of words drawn, with its face: what a reference's widths are explained by.
+    public let lines: [TextLine]
     public let missingSymbols: [String]
     public let title: String
 
@@ -26,7 +28,12 @@ public struct RenderedFrame {
 
 /// A view tree kept alive at a size: draws it as a draw list, takes the input that falls on that, and keeps its state.
 @MainActor public final class ViewHost<Root: View> {
-    private let root: Root
+    var root: Root { didSet { changed?() } }
+    /// The view that holds the AppKit views among the parts: the `NSHostingView` that shows this, if one does.
+    weak var surface: NSView? {
+        didSet { if surface == nil { surface = ownSurface } }
+    }
+    private lazy var ownSurface = SurfaceView(frame: CGRect(origin: .zero, size: size))
     private let graph = Graph()
     private let interaction = Interaction()
     private let measure: TextMeasuring
@@ -35,13 +42,18 @@ public struct RenderedFrame {
     private var escapes: [@MainActor () -> Void] = []
     private var captured: Region?
     private var saidUnsettled = false
+    private var rendering = false
+    /// Something changed while the last pass was being made: its frame does not show all.
+    private var stale = false
+    /// Frames in a row that were.
+    private var staleFrames = 0
     /// Read by every frame's tracking and bumped before the next, so the tracker of a frame gone by fires and goes
     /// rather than waits for the objects to change.
     private let frames = FrameCount()
     /// Called when the window may show something else now: state, an observed object or the pointer changed.
     var changed: (@MainActor () -> Void)?
-    public var size: CGSize { didSet { if size != oldValue { changed?() } } }
-    public var isDark: Bool { didSet { if isDark != oldValue { changed?() } } }
+    public var size: CGSize { didSet { if size != oldValue { wasChanged() } } }
+    public var isDark: Bool { didSet { if isDark != oldValue { wasChanged() } } }
     /// Whether the view asked to be dismissed.
     public private(set) var isDismissed = false
     /// How long the pointer rests before a tooltip shows is the window's to say (`showTooltip`).
@@ -54,8 +66,8 @@ public struct RenderedFrame {
         self.size = size
         isDark = dark
         measure = HostTextMeasure(application)
-        graph.changed = { [weak self] in self?.changed?() }
-        interaction.changed = { [weak self] in self?.changed?() }
+        graph.changed = { [weak self] in self?.wasChanged() }
+        interaction.changed = { [weak self] in self?.wasChanged() }
         interaction.chooseFiles = { types, multiple, done in
             Self.choose(application, types, multiple, done)
         }
@@ -90,8 +102,45 @@ public struct RenderedFrame {
         changed?()
     }
 
+    /// A change is told at once, or, while a frame is being made, once it has been.
+    private func wasChanged() {
+        if rendering { stale = true } else { changed?() }
+    }
+
+    /// The frame at the size and appearance of the view that is drawing it.
+    func render(size: CGSize, isDark: Bool) -> RenderedFrame {
+        rendering = true
+        self.size = size
+        self.isDark = isDark
+        return render()
+    }
+
     /// The view as it is now, drawn at the host's size.
     @discardableResult public func render() -> RenderedFrame {
+        rendering = true
+        let frame = settled()
+        rendering = false
+        askForWhatWasMissed()
+        return frame
+    }
+
+    /// A frame that does not show all that changed asks for another, unless every frame is such.
+    private func askForWhatWasMissed() {
+        guard stale else {
+            staleFrames = 0
+            return
+        }
+        staleFrames += 1
+        if staleFrames <= Self.settleLimit { changed?() } else { sayUnsettled() }
+    }
+
+    private func sayUnsettled() {
+        guard !saidUnsettled else { return }
+        saidUnsettled = true
+        _Desktop._report("the view changes itself every frame (an onChange, onAppear or updateNSView loop)")
+    }
+
+    private func settled() -> RenderedFrame {
         var frame = pass()
         for _ in 0..<Self.settleLimit where !graph.afterRender.isEmpty {
             let pending = graph.afterRender
@@ -100,15 +149,13 @@ public struct RenderedFrame {
             for action in pending { action() }
             if graph.changes != before { frame = pass() }
         }
-        if !graph.afterRender.isEmpty, !saidUnsettled {
-            saidUnsettled = true
-            _Desktop._report("the view changes itself every frame (an onChange or onAppear loop)")
-        }
+        if !graph.afterRender.isEmpty { sayUnsettled() }
         return frame
     }
 
     private func pass() -> RenderedFrame {
-        let pass = Pass(graph: graph, interaction: interaction)
+        stale = false
+        let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
         environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
@@ -134,6 +181,7 @@ public struct RenderedFrame {
         escapes = pass.presentations.map(\.cancel)
         return RenderedFrame(
             bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,
+            lines: canvas.lines,
             missingSymbols: canvas.missingSymbols, title: pass.title ?? "")
     }
 
@@ -225,7 +273,7 @@ public struct RenderedFrame {
         changed?()
     }
 
-    private func down(_ point: CGPoint) {
+    private func down(_ point: CGPoint) -> Bool {
         hover(point)
         interaction.tooltip = nil
         let hit = under(point).first { $0.down != nil || $0.press != nil || $0.blocks }
@@ -239,9 +287,10 @@ public struct RenderedFrame {
         }
         hit?.down?(point)
         changed?()
+        return hit != nil
     }
 
-    private func up(_ point: CGPoint) {
+    private func up(_ point: CGPoint) -> Bool {
         hover(point)
         let pressed = captured
         captured = nil
@@ -252,11 +301,43 @@ public struct RenderedFrame {
             now.press?()
         }
         changed?()
+        return pressed != nil
     }
 
-    private func wheel(_ point: CGPoint, _ dx: Double, _ dy: Double) {
+    private func wheel(_ point: CGPoint, _ dx: Double, _ dy: Double) -> Bool {
         interaction.tooltip = nil
-        for region in under(point) where region.scroll?(dx, dy) == true { return }
+        return under(point).contains { $0.scroll?(dx, dy) == true || $0.blocks }
+    }
+
+    private func context(_ point: CGPoint) -> Bool {
+        hover(point)
+        let found = hasContext(at: point)
+        under(point).first { $0.context != nil }?.context?(point)
+        changed?()
+        return found
+    }
+
+    /// The AppKit view shown frontmost at a point, if the pointer there is one's.
+    func nativeView(at point: CGPoint) -> NSView? {
+        under(point).first { $0.native != nil || $0.press != nil || $0.down != nil || $0.keys != nil || $0.blocks }?
+            .native
+    }
+
+    /// Whether a sheet, an alert or a menu lies over the view, with the AppKit view `view` no part of it: it takes
+    /// no keys then.
+    func covers(_ view: NSView) -> Bool {
+        (layers > 0 || interaction.menu != nil)
+            && !topLayer.contains { region in region.native.map { view.isDescendant(of: $0) } ?? false }
+    }
+
+    /// Whether the secondary button does anything at a point.
+    func hasContext(at point: CGPoint) -> Bool { under(point).contains { $0.context != nil || $0.blocks } }
+
+    /// The keys gone elsewhere: nothing of the view's has them.
+    func blur() {
+        guard interaction.focus != nil else { return }
+        interaction.focus = nil
+        changed?()
     }
 
     private var topLayer: [Region] {
@@ -264,74 +345,86 @@ public struct RenderedFrame {
         return regions.filter { $0.layer == top }
     }
 
-    private func moveFocus(_ step: Int) {
+    private func moveFocus(_ step: Int) -> Bool {
         // (as a Mac without full keyboard access: Tab goes between fields and lists)
         var ids: [String] = []
         for region in topLayer where region.keys != nil && !ids.contains(region.id) { ids.append(region.id) }
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty else { return false }
         let now = interaction.focus.flatMap { ids.firstIndex(of: $0) }
         interaction.focus = ids[now.map { ($0 + step + ids.count) % ids.count } ?? (step > 0 ? 0 : ids.count - 1)]
         if let focus = interaction.focus { interaction.edits[focus] = nil }
         changed?()
+        return true
     }
 
-    private func key(_ key: Int, shift: Bool, ctrl: Bool) {
+    /// Whether the key was the view's. A menu, a sheet or an alert over it keeps every key.
+    private func key(_ key: Int, shift: Bool, ctrl: Bool) -> Bool {
         if interaction.menu != nil {
             if key == VirtualKey.escape {
                 interaction.menu = nil
                 changed?()
             }
-            return
+            return true
         }
-        if key == VirtualKey.tab { return moveFocus(shift ? -1 : 1) }
+        // (under a sheet or an alert Tab stays: it does not go on to what lies under)
+        if key == VirtualKey.tab { return moveFocus(shift ? -1 : 1) || layers > 0 }
         let top = topLayer
         if let focus = interaction.focus, let taker = top.last(where: { $0.id == focus && $0.keys != nil })?.keys,
             taker.key(key, shift, ctrl)
         {
-            return
+            return true
         }
         if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key }) {
             shortcut.press?()
             changed?()
-        } else if key == VirtualKey.escape, interaction.menu == nil, layers > 0 {
+            return true
+        }
+        guard layers > 0 else { return false }
+        if key == VirtualKey.escape {
             escapes[layers - 1]()
             changed?()
         }
+        return true
     }
 
-    private func type(_ text: String) {
-        guard interaction.menu == nil, let focus = interaction.focus else { return }
-        topLayer.last { $0.id == focus && $0.keys != nil }?.keys?.type?(text)
+    private func type(_ text: String) -> Bool {
+        guard interaction.menu == nil, let focus = interaction.focus,
+            let type = topLayer.last(where: { $0.id == focus && $0.keys != nil })?.keys?.type
+        else { return interaction.menu != nil || layers > 0 }
+        type(text)
+        return true
     }
 
     /// The primary button pressed and released at a point of the frame last rendered.
     public func click(_ point: CGPoint) {
-        down(point)
+        _ = down(point)
         render()
-        up(point)
+        _ = up(point)
     }
 
-    /// Input on the frame last rendered, as the host gives a slot's.
-    public func handle(_ event: SlotEvent) {
+    /// Input on the frame last rendered, as the host gives a slot's. False: nothing of the view's took it, and it is
+    /// whatever holds the view's.
+    @discardableResult public func handle(_ event: SlotEvent) -> Bool {
         switch event {
         case .move(let x, let y, _, _, _):
             hover(CGPoint(x: x, y: y))
             captured?.drag?(CGPoint(x: x, y: y))
-        case .down(let x, let y, _, _, _): down(CGPoint(x: x, y: y))
-        case .up(let x, let y, _, _, _): up(CGPoint(x: x, y: y))
-        case .context(let x, let y, _, _, _):
-            hover(CGPoint(x: x, y: y))
-            under(CGPoint(x: x, y: y)).first { $0.context != nil }?.context?(CGPoint(x: x, y: y))
-            changed?()
-        case .wheel(let x, let y, _, _, let dx, let dy, _): wheel(CGPoint(x: x, y: y), dx, dy)
-        case .key(let code, let modifiers): key(code, shift: modifiers.shift, ctrl: modifiers.ctrl)
-        case .char(let text, let modifiers): if !modifiers.ctrl { type(text) }
-        case .leave: hover(CGPoint(x: -1, y: -1))
+            return captured != nil
+        case .down(let x, let y, _, _, _): return down(CGPoint(x: x, y: y))
+        case .up(let x, let y, _, _, _): return up(CGPoint(x: x, y: y))
+        case .context(let x, let y, _, _, _): return context(CGPoint(x: x, y: y))
+        case .wheel(let x, let y, _, _, let dx, let dy, _): return wheel(CGPoint(x: x, y: y), dx, dy)
+        case .key(let code, let modifiers): return key(code, shift: modifiers.shift, ctrl: modifiers.ctrl)
+        case .char(let text, let modifiers): return !modifiers.ctrl && type(text)
+        case .leave:
+            hover(CGPoint(x: -1, y: -1))
+            return true
         case .cancel:
             captured = nil
             interaction.pressed = nil
             changed?()
-        case .keyup, .unknown: break
+            return true
+        case .keyup, .unknown: return false
         }
     }
 }

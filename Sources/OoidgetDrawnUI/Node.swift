@@ -50,6 +50,14 @@ extension CGSize {
     }
 }
 
+extension Node {
+    /// Every node of a kind within this one (and itself), not looking inside one found.
+    final func findAll<T: Node>(_ type: T.Type) -> [T] {
+        if let found = self as? T { return [found] }
+        return children.flatMap { $0.findAll(type) }
+    }
+}
+
 /// A node around one other, which it sizes and places as itself unless a subclass says otherwise.
 class Wrapper: Node {
     let content: Node

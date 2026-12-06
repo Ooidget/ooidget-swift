@@ -18,6 +18,7 @@ import OoidgetAppKit
     /// Places to be checked against a reference, apart from the elements (`RenderedFrame.boxes`).
     private(set) var boxes: [Element] = []
     var texts: [String] = []
+    private(set) var lines: [TextLine] = []
     var missingSymbols: [String] = []
 
     init(measure: TextMeasuring, appearance: NSAppearance, interaction: Interaction, size: CGSize) {
@@ -62,6 +63,8 @@ import OoidgetAppKit
         // (nothing is written for lines scrolled out of sight)
         guard top < Double(visible.maxY), top + font.line.height > Double(visible.minY) else { return }
         painter.text(string, x: x, baseline: top + font.line.baseline, font: font, italic: italic, color)
+        let box = CGRect(x: x, y: top, width: width(string, font), height: font.line.height)
+        lines.append(TextLine(words: string, size: font.size, weight: font.weight, monospaced: font.mono, frame: box))
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
 

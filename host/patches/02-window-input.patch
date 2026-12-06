@@ -1,0 +1,144 @@
+diff --git a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+index 18218ce..387c002 100644
+--- a/ooidget-native/app/CMakeLists.txt
++++ b/ooidget-native/app/CMakeLists.txt
+@@ -15,7 +15,7 @@ if(OOIDGET_SHARED)
+     message(FATAL_ERROR "OOIDGET_APP builds the libraries into ooidget_app: OOIDGET_SHARED=OFF")
+ endif()
+ 
+-set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp)
++set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp src/InputApi.cpp)
+ find_package(Threads REQUIRED)   # (SettingsWatch's thread: Platform.cpp)
+ if(UNIX AND NOT APPLE)   # (the desktop's settings portal: where it puts a window's buttons)
+     find_package(PkgConfig REQUIRED)
+diff --git a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+index 9191d67..639ffc9 100644
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -439,6 +439,11 @@ OO_APP_API int oo_window_slot_keys(OoWindow* window, const char* slot);
+  * its baseline below the line's top, and the line's height. */
+ OO_APP_API float oo_app_line_width(OoApp* app, const char* family, float size, int weight, int italic, const char* text);
+ OO_APP_API int oo_app_line_metrics(OoApp* app, const char* family, float size, int weight, int italic, float* baseline, float* height);
++/* Input given to the window as its window system gives it, for what drives a window with no one at it (an app's checks,
++ * a window never shown, which is laid out first). event_json: { "type": "move"|"down"|"up"|"context"|"wheel"|"leave"|
++ * "blur"|"key"|"keyup"|"char", "x", "y" (the root's design units; the pointer's), "dx", "dy" (a wheel's notches), "key"
++ * (a virtual key), "text", "shift", "ctrl", "alt" }. 0: the input is not good. UI thread. */
++OO_APP_API int oo_window_input(OoWindow* window, const char* event_json);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/ooidget-native/app/src/InputApi.cpp b/ooidget-native/app/src/InputApi.cpp
+new file mode 100644
+index 0000000..f350694
+--- /dev/null
++++ b/ooidget-native/app/src/InputApi.cpp
+@@ -0,0 +1,109 @@
++// ooidget_app.h's oo_window_input: input given to a window as its window system gives it, for what drives a window with
++// no one at it (an app's own checks, a window never shown).
++#define OOIDGET_APP_BUILD
++#include "ooidget_app.h"
++#include "App.h"
++#include <algorithm>
++#include <cmath>
++#include <functional>
++#include <stdexcept>
++
++namespace {
++using nlohmann::json;
++
++// A message carries no modifiers: the window asks the system which keys are down. While an event is given, the window is
++// told the event's, so every message goes the way a person's does (the tooltip, the keys held changing) and nothing is
++// left held after it.
++class Holding {
++public:
++    Holding(OoWindow& w, const json& event) : window_(w), before_(w.keyDown)
++    {
++        const bool shift = event.value("shift", false), ctrl = event.value("ctrl", false), alt = event.value("alt", false);
++        w.keyDown = [shift, ctrl, alt, before = before_](int vk) {
++            if (vk == VK_SHIFT) return shift;
++            if (vk == VK_CONTROL) return ctrl;
++            if (vk == VK_MENU) return alt;
++            return before(vk);
++        };
++    }
++    ~Holding() { window_.keyDown = before_; }
++    Holding(const Holding&) = delete;
++    Holding& operator=(const Holding&) = delete;
++
++private:
++    OoWindow& window_;
++    std::function<bool(int)> before_;
++};
++
++// (a message's coordinates are 16-bit: a point further is clamped, as it is outside the window all the same)
++LONG halfWord(float v) { return (LONG)std::clamp<long>(std::lround(v), -32768, 32767); }
++
++// message m, the pointer at the event's x, y (design units), with its keys. A wheel's point is the screen's, as the window
++// system gives it, on every platform: the window takes it back to its client area.
++void pointerMessage(OoWindow& w, UINT m, const json& event, WORD delta = 0)
++{
++    const float s = GetDpiForWindow(w.hwnd) / 96.f;
++    POINT at{ halfWord(event.at("x").get<float>() * s), halfWord(event.at("y").get<float>() * s) };
++    if (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL) {
++        ClientToScreen(w.hwnd, &at);
++        at = { halfWord((float)at.x), halfWord((float)at.y) };
++    }
++    const WORD held = (event.value("shift", false) ? MK_SHIFT : 0) | (event.value("ctrl", false) ? MK_CONTROL : 0);
++    SendMessageW(w.hwnd, m, MAKEWPARAM(held, delta), MAKELPARAM(at.x, at.y));
++}
++
++void wheelMessages(OoWindow& w, const json& event)
++{
++    // (a message's notches are a 16-bit count of WHEEL_DELTA parts)
++    const auto notches = [&event](const char* along) { return (WORD)(short)std::clamp(std::lround(event.value(along, 0.0) * WHEEL_DELTA), -32767L, 32767L); };
++    if (const WORD down = notches("dy")) pointerMessage(w, WM_MOUSEWHEEL, event, down);
++    if (const WORD across = notches("dx")) pointerMessage(w, WM_MOUSEHWHEEL, event, across);
++}
++
++// a key pressed or released
++void keyMessage(OoWindow& w, const json& event, bool down) { SendMessageW(w.hwnd, down ? WM_KEYDOWN : WM_KEYUP, (WPARAM)event.at("key").get<int>(), 0); }
++
++void give(OoWindow& w, const json& event)
++{
++    const std::string type = event.at("type").get<std::string>();
++    const Holding holding(w, event);
++    if (type == "move") pointerMessage(w, WM_MOUSEMOVE, event);
++    else if (type == "down") pointerMessage(w, WM_LBUTTONDOWN, event);
++    else if (type == "up") pointerMessage(w, WM_LBUTTONUP, event);
++    else if (type == "context") pointerMessage(w, WM_RBUTTONUP, event);
++    else if (type == "wheel") wheelMessages(w, event);
++    else if (type == "leave") SendMessageW(w.hwnd, WM_MOUSELEAVE, 0, 0);
++    else if (type == "blur") SendMessageW(w.hwnd, WM_KILLFOCUS, 0, 0);
++    else if (type == "key" || type == "keyup") keyMessage(w, event, type == "key");
++    else if (type == "char") {
++        for (const wchar_t unit : ooidget::render::wide(event.at("text").get<std::string>())) SendMessageW(w.hwnd, WM_CHAR, (WPARAM)unit, 0);
++    } else throw std::invalid_argument("no such input: " + type);
++}
++
++// a frame of a window never shown, drawn offscreen: what the pointer finds under it is where it was last drawn
++void layOut(OoWindow& w)
++{
++    const auto area = w.area();
++    ooidget_ui::Canvas canvas;
++    w.app->prepare(canvas);
++    if (!canvas.initialiseOffscreen((unsigned)area.w, (unsigned)area.h, 96)) throw std::runtime_error("no offscreen canvas");
++    canvas.begin();
++    w.drawFrame(canvas);
++    if (!canvas.end()) throw std::runtime_error("the frame could not be drawn");
++}
++}
++
++extern "C" OO_APP_API int oo_window_input(OoWindow* window, const char* event_json)
++{
++    try {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        if (!event_json) throw std::invalid_argument("no input");
++        const json event = json::parse(event_json);
++        if (!window->ready) layOut(*window);
++        give(*window, event);
++        return 1;
++    } catch (const std::exception& e) {
++        ooidget_app::setError(e.what());
++    }
++    return 0;
++}

@@ -1,8 +1,10 @@
 import COoidgetApp
 import Foundation
 
-/// A failure the host library reported.
+/// A failure the host library reported: what was being done, and the reason the host gave (`oo_last_error`). Thrown by
+/// the calls that can fail, on whatever thread they were made.
 public struct OoidgetError: Error, CustomStringConvertible {
+    /// What was being done and why it was not.
     public let description: String
     public init(description: String) { self.description = description }
 
@@ -92,6 +94,7 @@ public final class Application: @unchecked Sendable {
         public static let left = Edges(rawValue: 4)
         public static let right = Edges(rawValue: 8)
     }
+    /// Whether a layer surface takes the keyboard: never, always, or when the person clicks it.
     public enum Keyboard: Int32, Sendable {
         case none = 0
         case exclusive = 1

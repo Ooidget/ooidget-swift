@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetAppKit
 import OoidgetUTType
 
 /// A field's editing as the person left it: the caret and where the selection began, in characters.
@@ -60,6 +61,8 @@ struct Region {
     var keys: KeyTaker?
     var tooltip: String?
     var shortcut: KeyboardShortcut?
+    /// An AppKit view shown here: the pointer is its.
+    var native: NSView?
     /// The presentation it is in: 0 the window itself.
     var layer = 0
 }
@@ -69,6 +72,16 @@ struct KeyTaker {
     /// A virtual key: true when it was used.
     var key: @MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool
     var type: (@MainActor (String) -> Void)?
+}
+
+/// Words as they were drawn on one line: their face, as the view asked for it, and the box they take in the substitute
+/// face that stands for it.
+public struct TextLine: Equatable, Sendable {
+    public var words: String
+    public var size: Double
+    public var weight: Int
+    public var monospaced: Bool
+    public var frame: CGRect
 }
 
 /// A part of the frame as a screen reader or a test names it.

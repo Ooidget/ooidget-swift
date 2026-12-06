@@ -3,6 +3,7 @@ import Foundation
 
 /// A file dialog to ask for: open, choose a folder, or save.
 public struct FileDialogRequest: Equatable, Sendable {
+    /// What the dialog chooses: a file to open, a folder, or the place of a file to save.
     public enum Kind: String, Sendable { case open, folder, save }
 
     /// A group of files the dialog may be narrowed to, as "Images" with `["*.png", "*.jpg"]`.

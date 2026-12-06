@@ -7,12 +7,23 @@ public import Observation
 
 /// State that outlives the view values: one per `@State` property per view identity.
 @MainActor final class Storage<Value> {
-    var value: Value { didSet { changed() } }
+    var value: Value { didSet { if !Self.same(oldValue, value) { changed() } } }
     private let changed: () -> Void
     init(_ value: Value, changed: @escaping () -> Void) {
         self.value = value
         self.changed = changed
     }
+
+    /// A value written over its equal changes nothing: a view that writes the same state each time it is brought up to
+    /// date comes to rest. (A reference written again may have changed within.)
+    private static func same(_ old: Value, _ new: Value) -> Bool {
+        guard !(Value.self is AnyClass), let old = old as? any Equatable else { return false }
+        return old.isEqual(new)
+    }
+}
+
+extension Equatable {
+    fileprivate func isEqual(_ other: Any) -> Bool { other as? Self == self }
 }
 
 @propertyWrapper @MainActor public struct State<Value>: DynamicProperty {

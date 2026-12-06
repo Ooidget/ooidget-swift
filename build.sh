@@ -82,13 +82,13 @@ build_host() {
             [ -z "${OOIDGET_NATIVE_DIR:-}" ] || configure+=("-DOOIDGET_NATIVE_DIR=$OOIDGET_NATIVE_DIR")
         fi
         # (a failed first configuration leaves no cache behind: the next run configures again)
-        cmake -S "$source" -B "$host_build" "${configure[@]}" || { rm -f "$host_build/CMakeCache.txt"; exit 1; }
+        with_build_timeout cmake -S "$source" -B "$host_build" "${configure[@]}" </dev/null || { rm -f "$host_build/CMakeCache.txt"; exit 1; }
     fi
     # (said at every build, not only the first: an app may start asking for the driver)
-    [ -z "$driver" ] || cmake -S "$source" -B "$host_build" -DOOIDGET_APP_TESTS=ON >/dev/null
-    cmake --build "$host_build" --parallel
+    [ -z "$driver" ] || with_build_timeout cmake -S "$source" -B "$host_build" -DOOIDGET_APP_TESTS=ON >/dev/null </dev/null
+    with_build_timeout cmake --build "$host_build" --parallel </dev/null
     local prefix="$host_build/prefix"
-    cmake --install "$host_build/ooidget-native/app" --component ooidget_app --prefix "$prefix" >/dev/null
+    with_build_timeout cmake --install "$host_build/ooidget-native/app" --component ooidget_app --prefix "$prefix" >/dev/null </dev/null
     local pc
     pc="$(find "$prefix" -name ooidget-app.pc -print -quit)"
     [ -n "$pc" ] || { echo "build.sh: the host installed no ooidget-app.pc in $prefix" >&2; exit 1; }

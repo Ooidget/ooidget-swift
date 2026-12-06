@@ -8,11 +8,17 @@ public struct SymbolDrawing: Sendable {
     public var stroked: String
     public var filled: String
     public var lineWidth: Double
-    public init(side: Double, stroked: String = "", filled: String = "", lineWidth: Double) {
+    /// The room the symbol takes in a layout at each point size it was measured at (where it was: the real symbol,
+    /// on a Mac); at another size, the nearest of them scaled; with none, a square.
+    public var sizes: [Double: CGSize]
+    public init(
+        side: Double, stroked: String = "", filled: String = "", lineWidth: Double, sizes: [Double: CGSize] = [:]
+    ) {
         self.side = side
         self.stroked = stroked
         self.filled = filled
         self.lineWidth = lineWidth
+        self.sizes = sizes
     }
 }
 

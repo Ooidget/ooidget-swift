@@ -54,6 +54,9 @@ public struct EnvironmentValues {
     var iconOnlyLabels = false
     var labelsHidden = false
     var alternatingRows = false
+    /// Whether a list around this has the value selected, and the least weight words take where one has.
+    var isSelectedTag: (@MainActor (AnyHashable) -> Bool)?
+    var leastWeight: Int?
     var stackAxis: Axis?
     var place = Place.plain
     var collectsItems = false

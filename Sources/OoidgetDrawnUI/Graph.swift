@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetAppKit
 
 /// What lasts between renders, each for as long as a render finds its view: state, the tasks started, the values
 /// `onChange` last saw, what is to run when a view goes.
@@ -74,6 +75,8 @@ import Foundation
     /// Everything goes: tasks cancelled, `onDisappear`s run.
     func close() {
         for task in running.values { task.cancel() }
+        // (a view that comes back after this starts its tasks afresh)
+        running = [:]
         let leaving = present.values
         present = [:]
         for disappeared in leaving { disappeared() }
@@ -85,15 +88,18 @@ import Foundation
 @MainActor final class Pass {
     let graph: Graph
     let interaction: Interaction
+    /// Where the AppKit views among the view's parts are held.
+    let surface: NSView
     var presentations: [Presentation] = []
     var title: String?
     var toolbar: [Node] = []
     /// A sidebar's search field: its place is above all of the sidebar, whatever is laid over what asked for it.
     var sidebarSearch: Node?
 
-    init(graph: Graph, interaction: Interaction) {
+    init(graph: Graph, interaction: Interaction, surface: NSView) {
         self.graph = graph
         self.interaction = interaction
+        self.surface = surface
     }
 }
 
@@ -105,6 +111,12 @@ import Foundation
 
     var graph: Graph { pass.graph }
     var interaction: Interaction { pass.interaction }
+
+    /// A name as one step of a path: no "/" of its own, and "%" escaped first so that no two names come to one step
+    /// (`"/"` and `"%2F"` stay apart).
+    static func step(_ name: String) -> String {
+        name.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
+    }
 
     func child(_ name: String) -> Context {
         var copy = self
@@ -121,6 +133,7 @@ import Foundation
     /// The nodes a view comes to: its own, for the adapter's views; else those of its body.
     func resolve(_ view: any View) -> [Node] {
         if let primitive = view as? any Primitive { return primitive.nodes(self) }
+        if let native = view as? any NSViewRepresentable { return native.mounted(child("\(type(of: native))")) }
         return resolveBody(view)
     }
 
@@ -144,6 +157,6 @@ import Foundation
 
     /// The buttons among a menu's, an alert's or a dialog's contents.
     func items(_ view: any View) -> [MenuItem] {
-        with { $0.collectsItems = true }.resolve(view).compactMap { $0.find(ItemNode.self)?.item }
+        with { $0.collectsItems = true }.resolve(view).flatMap { $0.findAll(ItemNode.self).map(\.item) }
     }
 }

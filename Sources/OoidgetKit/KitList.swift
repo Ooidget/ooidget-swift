@@ -2,6 +2,7 @@
 /// scrolled. The screen puts `members` in its state and hands it the commands it hears (`handle`) and what the window
 /// wrote (`wrote`: a scroll by the wheel).
 public struct KitList {
+    /// One row of the list: its id, its title and the detail at its end.
     public struct Row: Equatable, Sendable {
         /// What it is selected by: no two rows of a list have one (a list that does traps as it is sent).
         public var id: String

@@ -7,7 +7,13 @@ import Observation
 ///
 /// Lifetime: the app keeps each open window; when the window goes (`close()`, or its own close button), the host tells
 /// it once, the app lets go of it, and its handle is never used again - every call on a closed window does nothing.
+///
+/// Threads: a window is used on the UI thread, the one that made the app, unless a method says otherwise (a slot's
+/// pixels may be filled from any thread). Calls that can fail throw an `OoidgetError` with the host's reason; the
+/// others say false.
 public final class Window: @unchecked Sendable {
+    /// The thread the window was made on: the host's UI thread, the only one its calls may come from.
+    let uiThread = Thread.current
     /// The host's window while it is open.
     private(set) var handle: OpaquePointer?
     private var commands: [String: (JSON) -> Void] = [:]

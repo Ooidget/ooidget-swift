@@ -5,16 +5,10 @@ import Foundation
 /// package's patch (host/patches) until it lands upstream, so it is looked up as the app runs: an app over the stock
 /// host builds and links unchanged.
 extension Window {
-    #if os(Windows)
-        public static var canReplaceBundle: Bool { false }
-        private static let setBundle: ((OpaquePointer?, UnsafePointer<CChar>?) -> Int32)? = nil
-    #else
-        private typealias SetBundle = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?) -> Int32
-        private static let setBundle: SetBundle? = dlsym(dlopen(nil, RTLD_NOW), "oo_window_set_bundle")
-            .map { unsafeBitCast($0, to: SetBundle.self) }
-        /// Whether the host this runs on can `replaceBundle`.
-        public static var canReplaceBundle: Bool { setBundle != nil }
-    #endif
+    private typealias SetBundle = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?) -> Int32
+    private static let setBundle = hostSymbol("oo_window_set_bundle", as: SetBundle.self)
+    /// Whether the host this runs on can `replaceBundle`.
+    public static var canReplaceBundle: Bool { setBundle != nil }
 
     /// The window's bundle replaced, the same root shown from it with its state kept: what is focused, edited and
     /// selected goes on where the new tree has a part at the same place among its siblings. From a command's handler,

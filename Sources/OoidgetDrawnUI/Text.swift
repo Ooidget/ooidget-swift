@@ -11,6 +11,9 @@ public import OoidgetKit
 /// be shipped; letter shapes and widths differ from a Mac's.
 public enum AdapterFonts {
     static let mono = "ooidget-adapter-mono"
+    /// The application made last, which an `NSHostingView` made as on a Mac measures its text with. (The host makes
+    /// an application on the main thread only.)
+    private(set) nonisolated(unsafe) static weak var latest: Application?
     private static let folders = [
         "/usr/share/fonts", "/usr/local/share/fonts", NSHomeDirectory() + "/.local/share/fonts",
     ]
@@ -32,6 +35,7 @@ public enum AdapterFonts {
     public static func application(name: String) throws -> Application {
         let body = find("InterVariable.ttf")
         let application = try Application(name: name, uiFont: body)
+        latest = application
         if let file = find("JetBrainsMono-Regular.ttf") { try application.addFont(file: file, family: mono) }
         if body == nil { FileHandle.standardError.write(Data("ooidget adapters: Inter is not installed\n".utf8)) }
         return application
@@ -116,7 +120,12 @@ final class TextNode: Node {
     }
     let spans: [Span]
     private let environment: EnvironmentValues
-    private var laid: [(width: Double?, lines: [[Piece]])] = []
+    /// Words broken into lines, and the numbers of the lines that end at a space the next one was broken at.
+    private struct Broken {
+        var lines: [[Piece]]
+        var spaced: Set<Int>
+    }
+    private var laid: [(width: Double?, broken: Broken)] = []
 
     init(spans: [Span], environment: EnvironmentValues) {
         self.spans = spans
@@ -129,6 +138,7 @@ final class TextNode: Node {
     private func face(_ span: Span) -> Font {
         var face = span.font ?? font
         if span.bold { face.weight = max(face.weight, 700) }
+        face.weight = max(face.weight, environment.leastWeight ?? 0)
         if span.code { face.mono = true }
         return face
     }
@@ -140,8 +150,10 @@ final class TextNode: Node {
     private func append(_ text: String, _ span: Span, to line: inout [Piece], _ measure: TextMeasuring) {
         let face = face(span)
         if var last = line.last, last.span == span {
+            // (the word's own width added: measuring the whole line again for each word is quadratic, and every
+            //  line measured is one more kept by the cache)
             last.text += text
-            last.width = measure.width(last.text, font: face)
+            last.width += measure.width(text, font: face)
             line[line.count - 1] = last
         } else {
             line.append(
@@ -157,11 +169,12 @@ final class TextNode: Node {
             var tokens: [(String, Span)] = []
             var word = ""
             for character in span.text {
-                if character == "\n" || (character == " " && !word.allSatisfy({ $0 == " " })) {
+                // ("\r\n" is one Character: a line break of any kind is one)
+                if character.isNewline || (character == " " && !word.allSatisfy({ $0 == " " })) {
                     tokens.append((word, span))
                     word = ""
                 }
-                if character == "\n" { tokens.append(("\n", span)) } else { word.append(character) }
+                if character.isNewline { tokens.append(("\n", span)) } else { word.append(character) }
             }
             if !word.isEmpty { tokens.append((word, span)) }
             return tokens
@@ -170,8 +183,9 @@ final class TextNode: Node {
 
     /// The lines, and the numbers of those that go on from the one before with no space between: a word broken, or
     /// two runs that touch.
-    private func wrap(_ available: Double, _ measure: TextMeasuring) -> (lines: [[Piece]], midWord: Set<Int>) {
+    private func wrap(_ available: Double, _ measure: TextMeasuring) -> (broken: Broken, midWord: Set<Int>) {
         var lines: [[Piece]] = [[]]
+        var spaced: Set<Int> = []
         var midWord: Set<Int> = []
         for (token, span) in tokens {
             if token == "\n" {
@@ -185,7 +199,7 @@ final class TextNode: Node {
                 lines.append([])
                 line = []
                 trial = []
-                if !token.hasPrefix(" ") { midWord.insert(lines.count - 1) }
+                if token.hasPrefix(" ") { spaced.insert(lines.count - 2) } else { midWord.insert(lines.count - 1) }
                 append(String(token.drop { $0 == " " }), span, to: &trial, measure)
             }
             // (a word wider than a line is broken where it must be)
@@ -204,7 +218,7 @@ final class TextNode: Node {
             }
             lines[lines.count - 1] = trial
         }
-        return (lines, midWord)
+        return (Broken(lines: lines, spaced: spaced), midWord)
     }
 
     /// The largest count up to `most` that fits, by halving.
@@ -238,18 +252,23 @@ final class TextNode: Node {
 
     /// The lines at a width: broken at spaces, no more than the limit, the last one cut with an ellipsis.
     func lines(_ available: Double?, _ measure: TextMeasuring) -> [[Piece]] {
-        // (measured and then placed at one width: broken once)
-        if let known = laid.first(where: { $0.width == available }) { return known.lines }
-        let lines = broken(available, measure)
-        laid.append((available, lines))
-        return lines
+        broken(available, measure).lines
     }
 
-    private func broken(_ available: Double?, _ measure: TextMeasuring) -> [[Piece]] {
+    private func broken(_ available: Double?, _ measure: TextMeasuring) -> Broken {
+        // (measured and then placed at one width: broken once)
+        if let known = laid.first(where: { $0.width == available }) { return known.broken }
+        let broken = limited(available, measure)
+        laid.append((available, broken))
+        return broken
+    }
+
+    private func limited(_ available: Double?, _ measure: TextMeasuring) -> Broken {
         let width = available.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
-        var (lines, midWord) = wrap(width, measure)
+        let (whole, midWord) = wrap(width, measure)
+        let lines = whole.lines
         // (a limit under one line shows one, as SwiftUI does)
-        guard let limit = environment.lineLimit.map({ max($0, 1) }), lines.count > limit else { return lines }
+        guard let limit = environment.lineLimit.map({ max($0, 1) }), lines.count > limit else { return whole }
         var last = lines[limit - 1]
         for number in limit..<lines.count {
             for (index, piece) in lines[number].enumerated() {
@@ -257,17 +276,26 @@ final class TextNode: Node {
                 append(gap + piece.text, piece.span, to: &last, measure)
             }
         }
-        lines = Array(lines.prefix(limit - 1)) + [cut(last, width, measure, always: true)]
-        return lines
+        return Broken(
+            lines: Array(lines.prefix(limit - 1)) + [cut(last, width, measure, always: true)],
+            spaced: whole.spaced.filter { $0 < limit - 1 })
     }
 
     private var lineHeight: Double { font.line.height + Double(environment.lineSpacing) }
 
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        let lines = lines(proposal.width, measure)
-        // (rounded up: a box narrower than its text by a fraction would wrap it again)
-        let widest = lines.reduce(0) { max($0, width($1, measure)) }.rounded(.up)
-        return CGSize(width: widest, height: lineHeight * Double(lines.count) - Double(environment.lineSpacing))
+        let broken = broken(proposal.width, measure)
+        // (as a Mac measures: a line broken at a space keeps the space's width, up to what was offered)
+        let offered = proposal.width ?? .infinity
+        let widest = broken.lines.enumerated().reduce(0) { widest, line in
+            let words = width(line.element, measure)
+            guard broken.spaced.contains(line.offset) else { return max(widest, words) }
+            return max(widest, words, min(words + measure.width(" ", font: font), offered))
+        }
+        // (up to a Mac's half points; never down: a box narrower than its text by a fraction would wrap it again)
+        let rounded = (widest * 2).rounded(.up) / 2
+        return CGSize(
+            width: rounded, height: lineHeight * Double(broken.lines.count) - Double(environment.lineSpacing))
     }
 
     override func place(_ rect: CGRect, _ canvas: inout Canvas) {

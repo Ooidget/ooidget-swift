@@ -4,23 +4,67 @@ Swift apps over [Ooidget](https://ooidget.org) components, with no C or C++ of t
 and its logic, and depends on this package. The windows are ooidget-native's application host
 ([`ooidget_app.h`](https://ooidget.org/spec/app-host)).
 
+## Where it fits
+
+Ooidget is a specification of components and a set of implementations. This repository is the Swift binding of the
+desktop one: [ooidget-core](https://github.com/Ooidget/ooidget-core) is the engine that lays out and draws a bundle,
+[ooidget-native](https://github.com/Ooidget/ooidget-native) is the desktop host over it (windows, input, files; a C
+API), and ooidget-swift calls that host from Swift and adds, on top, adapters that let source written for Apple's
+frameworks run over it. [ARCHITECTURE.md](https://github.com/Ooidget/ooidget-spec/blob/main/ARCHITECTURE.md) in
+ooidget-spec says how the repositories fit together and where each is built from.
+
 | | |
 |---|---|
 | `OoidgetKit` | `Application`, `Window`, `JSON`: the host in Swift. `Screen`, `ScreenStack`, `ScreenWindow`: the app loop. `KitList`: the kit's list. `UIThread`: calls from other threads. `UIResources`, `BundleTokens`: the interface's files. `ScreenSnapshot`: screens drawn into PNGs. |
 | `OoidgetViews` | Components said in Swift. |
-| `OoidgetSwiftUI`, `SwiftUI` | An early adapter for SwiftUI source, over Ooidget ([Adapters](#adapters)). |
+| `SwiftUI`, `AppKit` and others | Early adapters: source written for Apple's frameworks, over Ooidget ([Adapters](#adapters)). |
 | `OoidgetTesting` | For an app's tests: `SharedApplication`, `HostDrive` (input to a headless window), `StoredPNG`, `TemporaryFolder`. |
 | `build.sh` | Builds, tests, runs and installs an app (Linux, macOS). |
 | `tools/pack.mjs` | An app's `UI/src` packed into `UI/<id>.bundle.json`, with the kit's components it uses, its references checked. |
 | [`kit`](kit) | Components apps use by name: `ooidget_list`, `ooidget_list_row`. |
 | `tools/swift-types.mjs` | Swift types from components' interfaces. |
 | `cmake/OoidgetHost.cmake` | The host, built by an app that has CMake targets of its own. |
+| `host/patches`, `host/patched.sh` | Calls the host does not have yet, as patches to ooidget-native ([below](#host-patches)). |
 | [`Examples/Hello`](Examples/Hello) | A whole app: two screens, under 100 lines of Swift. |
 
-Needs Swift 6, CMake, node, pkg-config and the libraries ooidget-native lists, and the checkouts of
-[ooidget-native](https://github.com/Ooidget/ooidget-native) and
-[ooidget-core](https://github.com/Ooidget/ooidget-core): beside this one, or where `OOIDGET_NATIVE_DIR` and
-`OOIDGET_CORE_DIR` say. Windows has no script here yet.
+## Requirements
+
+Linux (Wayland) or macOS; there is no script for Windows yet. The host is built from source, so the build needs:
+
+- a Swift 6 toolchain (`swift-tools-version: 6.0`; developed on 6.4), with `swift format`;
+- CMake 3.22 or newer, a C++ compiler, Node.js (the pack tool, and its tests), `pkg-config`; Ninja is used when found;
+- the checkouts of [ooidget-core](https://github.com/Ooidget/ooidget-core) and
+  [ooidget-native](https://github.com/Ooidget/ooidget-native) beside this one, or where `OOIDGET_CORE_DIR` and
+  `OOIDGET_NATIVE_DIR` say. The host is built from their committed `HEAD`, with the patches in `host/patches`;
+- on Linux, what ooidget-native's host links: Cairo (with FreeType), FreeType, fontconfig, libpng, HarfBuzz,
+  wayland-client 1.23 or newer, wayland-cursor, xkbcommon, wayland-protocols 1.36 or newer, D-Bus (`dbus-1`) and zlib; EGL,
+  OpenGL ES 3 and wayland-egl are used when found. A distribution with an older Wayland (Ubuntu 24.04 has 1.22) needs a
+  newer one built first: ooidget-native's README says how;
+- for the adapters on Linux, libsecret (`libsecret-1`), which `Security` keeps passwords in. The Apple-named adapters
+  are built on Linux only; on macOS they are left to Apple's own unless `OOIDGET_APPLE_ADAPTERS=1`;
+- to run the keychain's own test, `dbus-run-session` and Python 3 with `gi` (`test.sh` says when it skips it);
+- for text as the adapters are fitted to, the Inter and JetBrains Mono fonts, from `OOIDGET_ADAPTER_FONTS` or the
+  system's; without them the host's own face is used and said once on standard error.
+
+## Build and test
+
+```sh
+./test.sh      # everything below, headless
+```
+
+`test.sh` runs the pack tool's tests (node), `swift format lint --strict`, the package's tests, the keychain's on a
+message bus of its own, and builds the Hello example and draws its screens. Nothing opens a window or reaches your
+session's keyring. To be certain nothing opens on a desktop, and that no frame uses the GPU:
+
+```sh
+env -u WAYLAND_DISPLAY -u DISPLAY OOIDGET_UI_GPU=0 ./test.sh
+```
+
+The first run builds the host (minutes); later runs rebuild it only when ooidget-core's or ooidget-native's `HEAD`, or a
+patch, changed. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest, and `.github/workflows/ci.yml` runs this on Linux.
+
+No file in the tree is a symlink, so a checkout on a filesystem without them (Windows) is whole; only the scripts
+above are not made for it.
 
 ## An app
 
@@ -200,17 +244,66 @@ committed first, so the screen judges all there is. A quit closes every window o
 or the engine's message with a line and a UTF-16 column (neither where it names no place). Nothing of the module runs and
 its imports are not looked for: what it throws at its top level, and an unknown import, show only as `app.call` loads it.
 
+## Host patches
+
+Three patches to ooidget-native, for calls its host does not have yet. They apply, with no fuzz and in the order of
+their names, to **ooidget-native `44a3513`** on top of **ooidget-core `b929ead`**; a later commit of either may need
+them regenerated (`host/patched.sh` stops with the patch that no longer fits). `host/patched.sh <folder>` exports the
+two checkouts' `HEAD` there and applies them, and the host is configured with
+`-DOOIDGET_CORE_DIR=<folder>/ooidget-core -DOOIDGET_NATIVE_DIR=<folder>/ooidget-native` (`test.sh` does). Over the
+stock host everything else builds and runs as before; each call is looked up as the app runs, and a flag says whether
+the host has it.
+
+- **`01-slot-draw-list`** (`DrawListHost.isAvailable`): `oo_window_slot_draw_list` fills a slot with a draw list (the
+  bytes of `DrawList.h`: paths, fills, strokes, shadows, text, clips, opacity and transforms), refusing a list that
+  cannot be drawn, with its reason; `oo_window_snapshot_png` writes a window's frame as a PNG with no screen;
+  `oo_window_slot_keys` names the slot that has the keys; `oo_app_line_width` measures a line as the list draws it. It
+  also carries the image and backdrop commands, `oo_window_list_asset` and `oo_app_line_metrics`, which nothing in this
+  package calls yet: an app drawing its own windows does. A list is drawn on the canvas's own target, not on a Skia frame
+  (`OOIDGET_SKIA_FRAME`): there it is refused.
+- **`02-window-input`** (`DrawListHost.canSendInput`): `oo_window_input` gives a window's slot the input a person would
+  (move, buttons, wheel, keys with modifiers, text, leaving), through the host's own input path. `Window.sendInput`
+  uses it, so a test or a check can drive a window from the host's input to the SwiftUI view. UI thread only (the
+  window's own: it traps from another). Each event is given with its own modifiers as the keys the window finds down,
+  and nothing is left held; a wheel's point is the screen's, as on Windows, on every platform; a point beyond a 16-bit
+  message's reach lies outside the window. A window never shown is laid out first, by drawing a frame offscreen.
+- **`03-live-bundle`** (`Window.canReplaceBundle`): `oo_window_set_bundle` replaces a window's bundle, keeping its
+  focus and an edit under way: what has the same place among its siblings goes on (while the button is down the
+  replacement waits; an open menu keeps its old choices, and picks by value). It is for apps that make their interface
+  as they run, and the adapters do not use it.
+
+The aim is for each to land in ooidget-native, and the patch here to go.
+
 ## Adapters
 
 Source written for Apple's frameworks, compiled against modules of the same names that draw through Ooidget. Early: as
 much of each as real screens needed. The plan is in [tasks/adapters.md](tasks/adapters.md).
 
-`SwiftUI` has two engines for now. The default one emits an Ooidget component tree (below). The newer one lays out and
-draws everything itself, into one draw-list slot: `OOIDGET_ADAPTERS=drawn` picks it, and with it come `AppKit`,
-`Security` and `UniformTypeIdentifiers`. Nothing else depends on either, and under Apple's names they are products only
-where Apple has none, or with `OOIDGET_APPLE_ADAPTERS=1`.
+`AppKit` is a window and view base over one draw-list slot; `SwiftUI` lays out and draws its own views in an
+`NSHostingView` on that base. With them come `Security` and `UniformTypeIdentifiers`. Nothing else depends on them, and under Apple's names they are products only where Apple has
+none, or with `OOIDGET_APPLE_ADAPTERS=1`.
 
-### The draw list's engine
+### AppKit
+
+`NSApplication`, `NSWindow`, the `NSView` tree (frames, flipping, hit testing, autoresizing, tracking areas), the
+responder chain and first responder, `NSEvent` from the slot's input with local monitors, and `NSBezierPath`,
+`NSGraphicsContext` and `CGContext` into the draw list; with the colours, appearance, pasteboard and workspace.
+SwiftUI's `NSHostingView` and `NSViewRepresentable` put each in the other. A `SceneWindow` is a host window with an
+`NSWindow` (`appKitWindow`) whose content view hosts the SwiftUI view.
+
+Tracking areas tell their owner as AppKit does: entered where the pointer is inside the area's rect (not the view's),
+exited once, only from an area it entered, moves to those that ask, and during a drag only those marked
+`enabledDuringMouseDrag`. A display request made while a window draws is kept for the next frame, and a state change
+inside one (or a size changed, or an intrinsic size invalidated after the view was drawn) is drawn again, at a display's
+interval and up to eight times in a row, before a loop is reported.
+
+- **Not there:** `CGColor` and `CGPath` in drawing (colours are set through `NSColor`), layers, images and text drawn
+  by a view, view controllers, controls, menus, cursors, drags, gesture recognisers, `NSTextView` and field editors
+  (SwiftUI's fields edit themselves), anything declared `@objc`.
+- **Differs:** a view's `bounds` cannot be scrolled or scaled; Ctrl is Command and Alt is Option (the Super key
+  changes no flags: the host does not report it); there is no run loop of AppKit's own (the host's), and a view is drawn whole with its window.
+
+### SwiftUI
 
 ```swift
 let application = try AdapterFonts.application(name: "mine")    // the host, set in the substitute fonts
@@ -225,8 +318,7 @@ host.handle(.key(key: 13, modifiers: .init()))                     // input as a
 
 `render()` gives the draw list with what it shows: elements (role, label, value, frame), the places of words and form
 boxes (`boxes`), words, title and the symbol names that have no drawing. `SceneWindow(headless:)` and `window.writeSnapshot(to:scale:)` write pictures with no
-screen. It needs a host built with [host/patches](host/patches) (the draw list), as `test.sh` builds it; the patch also
-carries image, backdrop, asset and line-metrics calls that nothing in Swift makes yet.
+screen. It needs a host built with [the patches](#host-patches), as `test.sh` builds it.
 
 - **There:** state, bindings, `@Observable` updates, environment; stacks, `Spacer`, `Divider`, `GeometryReader`,
   shapes, gradients; text with wrapping, truncation, attributed runs and inline Markdown; buttons and styles, toggles,
@@ -241,55 +333,29 @@ carries image, backdrop, asset and line-metrics calls that nothing in Swift make
   `onSubmit` on what holds no field.
 - **Limits:** one window at a time (the clipboard, "show in file manager" and appearance hooks are the latest
   window's); one view value placed twice shares its `@State`; a Foundation `Timer` set while nothing else happens waits
-  for the next input or change; SVG drawings from the symbol provider read `M L H V C A Z` only and stop at anything
-  else; `fileImporter`'s content types only choose between folders and files. Not tried on Apple platforms, where some
+  for the next input or change; SVG drawings from the symbol provider read `M L H V C A Z` only and stop, saying so on
+  standard error, at anything else; `scaleEffect` scales what is painted, not what is hit, clipped or an AppKit view
+  placed; `fileImporter`'s content types only choose between folders and files. Not tried on Apple platforms, where some
   of its stand-ins for Foundation's types are likely to clash.
 - **Stands in:** the spinner is still; `glassEffect` and materials are flat veils; corners are circular; no scroll bars;
   a security-scoped URL grants nothing (`false`); `openWindow` only says on stderr that it cannot;
-  the clipboard is written to the system's but read only for what this process wrote; the Keychain is memory only and
-  says so on stderr at the first key (an app that notes elsewhere that a key is saved still says so after a restart, when
-  the key is gone); fonts are Inter and JetBrains Mono (from `OOIDGET_ADAPTER_FONTS` or the system's);
-  a symbol with no drawing is a crossed box.
+  the clipboard is written to the system's but read only for what this process wrote; fonts are Inter and JetBrains
+  Mono (from `OOIDGET_ADAPTER_FONTS` or the system's); a symbol with no drawing is a crossed box.
+- **Keychain:** generic passwords (`SecItemAdd`, `Update`, `CopyMatching`, `Delete`) in the desktop's secret service,
+  through libsecret (needed to build on Linux), each found by its service and account. A call says success only once the
+  service shows what was asked: with no service it is `errSecNotAvailable`, a locked keyring that stays locked
+  `errSecInteractionNotAllowed`, a dismissed prompt a failure too. A locked keyring shows the desktop's own prompt, and
+  the call waits for it. `SecItemUpdate` changes the value, label, accessibility and synchronising attributes, keeps
+  the label when none is given, and refuses (`errSecParam`) any other attribute rather than ignore it.
 - **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
-  heights, the widths of the substitute faces, and the measures of grouped forms, sidebar lists, search fields, labels,
-  bordered buttons, switches and empty views. Everything else (toolbar, sidebar material, selection, menus, alerts,
-  focus rings, checkboxes, pop-ups, symbol sizes) is written from memory and fitted to nothing.
+  heights, the widths of the substitute faces, text frames (half points, a wrapped line's trailing space), and the
+  measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
+  bordered buttons, switches and empty views. A symbol takes the room its `SymbolDrawing.sizes` give at the nearest
+  point size (the app measures them where the real symbol is; numbers only), else a square of the font's size; a label's
+  symbol stands in a column of a form or sidebar as a Mac sets it. Everything else (toolbar, sidebar material, selection,
+  menus, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing.
 - **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
-  some tens of controls; about 3 ms with 500 flat buttons in a scroll view. Every change resolves the whole view.
-
-### The component tree's engine
-
-`OoidgetSwiftUI` is the implementation, and builds everywhere.
-
-```swift
-let window = try LiveWindow(application, title: "Mine", view: MyView(), size: CGSize(width: 540, height: 560))
-application.run()                         // its controls act on the view, and the window follows its state
-
-let host = ViewHost(MyView(), size: size, measure: HostTextMeasure(application))   // or without a window
-await host.settle()                       // the view's .task
-let bundle = host.bundle()                // an Ooidget bundle showing the view; its root is SceneBundle.root
-host.send("sui.press", ["id": "..."])     // a command from its controls: the view's action runs
-```
-
-A live window needs a call the host does not have yet, `oo_window_set_bundle` (`Window.replaceBundle`): the bundle
-replaced with the focus and an edit under way kept (while the button is down, the replacement waits; an open menu keeps
-its old choices, and picks by value). It is a patch to ooidget-native in [host/patches](host/patches):
-`host/patched.sh <folder>` exports the two checkouts' HEAD there and applies it, and the host is configured with
-`-DOOIDGET_CORE_DIR=<folder>/ooidget-core -DOOIDGET_NATIVE_DIR=<folder>/ooidget-native` (`test.sh` does). Over the stock
-host `Window.canReplaceBundle` is false and everything else builds and runs as before. Replacing is for trees of
-tens of parts: 500 controls take some 85 ms a change.
-
-- **There:** `View`, `@ViewBuilder`, `@State`, `@Binding`, `@Environment(\.dismiss)`; `VStack`, `HStack`, `Spacer`,
-  `Divider`, `Text`, `Image(systemName:)`, `Label`, `Button`, `Toggle`, `TextField`, `Picker`, `List`, `ForEach`,
-  `ProgressView`, `ContentUnavailableView`; their common modifiers, `.task` and `.onChange(of:)`.
-- **Order:** a part that comes later is put after the others in the bundle, whatever its place on screen, so that those
-  keep theirs: Tab order and stacking can differ from the layout, and places of parts gone stay as gaps.
-- **Not there:** scrolling, `@Observable` updates, `ZStack`, gestures, animation, sheets, dark appearance. `keyboardShortcut`, `listStyle`,
-  `contentShape` and `monospacedDigit` do nothing; the spinner is still; the few `systemName` pictures are own
-  stand-ins, a crossed box for the others.
-
-## Tests
-
-`./test.sh`: the tools' tests, the packages' (headless) and the Hello example's pictures.
+  some tens of controls; about 3 ms with 500 flat buttons in a scroll view; about 1 ms with 500 AppKit views drawing a
+  box each. Every change resolves the whole SwiftUI view and draws every AppKit view.
 
 Licence: MIT ([LICENSE](LICENSE)), copyright (c) 2026 Ooidget Contributors.

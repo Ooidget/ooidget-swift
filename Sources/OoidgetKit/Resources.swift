@@ -10,6 +10,7 @@ public struct UIResources {
     public let bundle: String
     public let document: JSON
 
+    /// A font the bundle declares: the family it is asked for by, and the file it is read from.
     public struct Font {
         public let family: String
         public let file: URL

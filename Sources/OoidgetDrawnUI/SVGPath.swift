@@ -1,10 +1,12 @@
 import Foundation
+import OoidgetAppKit
 
 /// SVG path data as an outline: M, L, H, V, C, A and Z, absolute and relative.
 enum SVGPath {
     private struct Reader {
         var rest: Substring
-        mutating func skip() { rest = rest.drop { $0 == " " || $0 == "," || $0 == "\n" } }
+        // (SVG's separators: any white space, tabs and carriage returns of a file among them, and commas)
+        mutating func skip() { rest = rest.drop { $0.isWhitespace || $0 == "," } }
         mutating func command() -> Character? {
             skip()
             guard let first = rest.first, first.isLetter else { return nil }
@@ -101,23 +103,36 @@ enum SVGPath {
         }
     }
 
-    static func parse(_ data: String, scale: Double, origin: CGPoint) -> Path {
+    /// The outline of the data; what could not be read is said, as a symbol that is half drawn must not pass for whole.
+    @MainActor static func parse(_ data: String, scale: Double, origin: CGPoint) -> Path {
+        let (path, rest) = parsed(data, scale: scale, origin: origin)
+        if !rest.isEmpty { _Desktop._report("SVG path data is not read from: \(rest.prefix(24))") }
+        return path
+    }
+
+    /// The outline, and the data from where it stopped (empty when all was read).
+    static func parsed(_ data: String, scale: Double, origin: CGPoint) -> (path: Path, rest: Substring) {
         var reader = Reader(rest: data[...])
         var pen = Pen(scale: scale, origin: origin)
         var last: Character?
         while true {
             reader.skip()
             if reader.rest.isEmpty { break }
+            let start = reader.rest
             guard let letter = reader.command() ?? last, let count = counts[Character(letter.uppercased())],
                 let numbers = reader.numbers(count)
-            else { break }
+            else {
+                reader.rest = start
+                break
+            }
             let command = Character(letter.uppercased())
             let relative = letter.isLowercase
             pen.draw(command, numbers, relative: relative)
             // (more pairs after a move are lines; nothing repeats a close)
             last = command == "M" ? (relative ? "l" : "L") : command == "Z" ? nil : letter
         }
-        return pen.path
+        reader.skip()
+        return (pen.path, reader.rest)
     }
 
     /// A circular arc as cubics (symbols have no ellipses).

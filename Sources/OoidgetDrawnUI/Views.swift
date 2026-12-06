@@ -107,12 +107,25 @@ final class SymbolNode: Node {
         self.color = color
         self.tint = tint
     }
-    private var side: Double { (font * 1.2).rounded() }
-    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        CGSize(width: side, height: side)
+    /// The side of the square a stand-in is drawn on at a point size: a line of text's height.
+    static func side(_ font: Double) -> Double { (font * 1.2).rounded() }
+    private var room: CGSize {
+        let sizes = Symbols.drawing(name)?.sizes ?? [:]
+        let side = Self.side(font)
+        guard let near = sizes.min(by: { (abs($0.key - font), $0.key) < (abs($1.key - font), $1.key) }) else {
+            return CGSize(width: side, height: side)
+        }
+        let scale = font / near.key
+        return CGSize(width: Double(near.value.width) * scale, height: Double(near.value.height) * scale)
     }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { room }
     override func place(_ rect: CGRect, _ canvas: inout Canvas) {
-        canvas.symbol(name, rect, canvas.ink(color, tint: tint))
+        // (the drawing keeps its own square, which may reach past a narrow room, and shrinks only with the room)
+        let room = room
+        let drawn = Self.side(font) * min(1, Double(rect.width / room.width), Double(rect.height / room.height))
+        let square = CGRect(
+            x: Double(rect.midX) - drawn / 2, y: Double(rect.midY) - drawn / 2, width: drawn, height: drawn)
+        canvas.symbol(name, square, canvas.ink(color, tint: tint))
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) * 0.8 }
 }
@@ -131,17 +144,72 @@ public struct Label<Title: View, Icon: View>: Primitive {
         let words = context.child("title").single(title)
         // (a title that is not drawn is still the label's name)
         if context.environment.iconOnlyLabels { return [NamedNode(symbol, name: words.words)] }
-        // (symbols stand in a column in a form and, wider and taller, in a sidebar)
-        let sidebar = context.environment.place == .sidebar
-        let column = context.environment.place == .form || sidebar
-        let held = FrameNode(
-            symbol, width: .init(fixed: sidebar ? 22 : column ? 20 : nil), height: .init(least: sidebar ? 20 : nil),
-            alignment: .center)
+        let column = SymbolColumn(context.environment)
         let rows = StackNode(
-            axis: .horizontal, spacing: sidebar ? 8 : column ? 6 : 4,
-            alignment: Alignment(horizontal: .center, vertical: column ? .top : .center), children: [held, words])
+            axis: .horizontal, spacing: column?.spacing ?? 4,
+            alignment: Alignment(horizontal: .center, vertical: column == nil ? .center : .top),
+            children: [column.map { SymbolColumnNode(symbol, $0) } ?? symbol, words])
         return [LabelNode(rows, title: words)]
     }
+}
+
+/// Where the symbols of labels stand one under another, as a Mac's form and sidebar set them.
+struct SymbolColumn {
+    /// From the row's leading edge to the symbol's middle.
+    let middle: Double
+    /// The column's width; without one it ends where its symbol does.
+    let width: Double?
+    let spacing: Double
+    /// The height the symbol is centred in.
+    let line: Double
+    /// Whether that height makes the row at least as tall.
+    let holdsLine: Bool
+
+    @MainActor init?(_ environment: EnvironmentValues) {
+        switch environment.place {
+        case .sidebar: (middle, width, spacing, line, holdsLine) = (13.5, 22, 8, 20, true)
+        // (a form: centred on the title's first line, which alone sets the row's height)
+        case .form:
+            let line = SymbolNode.side((environment.font ?? .body).size)
+            (middle, width, spacing, holdsLine) = (9, nil, 9, false)
+            self.line = line
+        default: return nil
+        }
+    }
+}
+
+/// A label's symbol in its column.
+final class SymbolColumnNode: Wrapper {
+    private let column: SymbolColumn
+    /// Whether the icon is a symbol, which may reach past its line without making the row taller.
+    private let isSymbol: Bool
+    init(_ icon: Node, _ column: SymbolColumn) {
+        self.column = column
+        isSymbol = icon.find(SymbolNode.self) != nil
+        super.init(icon)
+    }
+    /// The height the icon is centred in: its line, or its own where it is not a symbol and is taller.
+    private func band(_ size: CGSize) -> Double { isSymbol ? column.line : max(column.line, Double(size.height)) }
+    private func symbol(_ measure: TextMeasuring) -> CGSize {
+        content.size(Proposal(width: nil, height: nil), measure)
+    }
+    /// From the column's leading edge to the symbol's.
+    func lead(_ measure: TextMeasuring) -> Double { column.middle - Double(symbol(measure).width) / 2 }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        let size = symbol(measure)
+        let taller = band(size) > column.line
+        let height = column.holdsLine ? max(column.line, Double(size.height)) : taller ? band(size) : 0
+        return CGSize(width: column.width ?? column.middle + Double(size.width) / 2, height: height)
+    }
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        let size = symbol(canvas.measure)
+        let centre = Double(rect.minY) + band(size) / 2
+        content.place(
+            CGRect(
+                x: Double(rect.minX) + lead(canvas.measure), y: centre - Double(size.height) / 2,
+                width: Double(size.width), height: Double(size.height)), &canvas)
+    }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }
 }
 
 /// A label's symbol and title: its first baseline is the title's.
@@ -152,7 +220,12 @@ final class LabelNode: Wrapper {
         super.init(content)
     }
     override func place(_ rect: CGRect, _ canvas: inout Canvas) {
-        canvas.box("label", title.words, rect)
+        // (in a column the label starts where its symbol does, not where the row does)
+        let column = (content as? StackNode)?.children.first as? SymbolColumnNode
+        let lead = column?.lead(canvas.measure) ?? 0
+        canvas.box(
+            "label", title.words,
+            CGRect(x: rect.minX + lead, y: rect.minY, width: rect.width - lead, height: rect.height))
         content.place(rect, &canvas)
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
@@ -235,6 +308,8 @@ public struct ContentUnavailableView<Label: View, Description: View, Actions: Vi
             VStack { actions }.padding(.top, 12)
         }
         .padding(20)
+        // (a Mac centres it two points under the middle)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -270,6 +345,6 @@ extension View {
         else { return node }
         let large = SymbolNode(name: symbol.name, size: 36, color: symbol.color, tint: symbol.tint)
         return label.arranged(
-            StackNode(axis: .vertical, spacing: 17, alignment: .center, children: [large, row.children[1]]))
+            StackNode(axis: .vertical, spacing: 20, alignment: .center, children: [large, row.children[1]]))
     }
 }
