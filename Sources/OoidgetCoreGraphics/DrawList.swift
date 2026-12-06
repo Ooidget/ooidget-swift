@@ -1,4 +1,4 @@
-package import Foundation
+public import Foundation
 
 /// An outline in the draw list's verbs.
 package struct Path {
@@ -151,6 +151,8 @@ package struct Painter {
         path(shape)
     }
     package mutating func unclip() { command(.unclip) }
+    /// The byte that closes a clip.
+    package static var unclipCommand: UInt8 { Command.unclip.rawValue }
     package mutating func pushOpacity(_ alpha: Double) {
         command(.pushOpacity)
         number(alpha)
@@ -164,4 +166,18 @@ package struct Painter {
     package mutating func popTransform() { command(.popTransform) }
     /// Another list's commands, whole: its own pushes and pops are balanced.
     package mutating func append(_ list: [UInt8]) { bytes.append(contentsOf: list) }
+}
+
+/// Components in sRGB, 0...1.
+public struct _RGBA: Hashable, Sendable {
+    public var red, green, blue, alpha: Double
+    public init(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        self.alpha = alpha
+    }
+    public init(hex: UInt32, alpha: Double = 1) {
+        self.init(Double(hex >> 16 & 255) / 255, Double(hex >> 8 & 255) / 255, Double(hex & 255) / 255, alpha)
+    }
 }

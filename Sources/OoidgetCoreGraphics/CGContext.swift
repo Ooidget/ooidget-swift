@@ -1,0 +1,431 @@
+public import Foundation
+
+public enum CGLineCap: Int32, Sendable { case butt, round, square }
+public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
+
+/// Core Graphics' context as far as outlines go: a state of colours, line and transform over a draw list. Not tied to an
+/// actor: Core Graphics' contexts are drawn into on any thread, one at a time.
+public final class CGContext {
+    /// x' = a x + c y + tx, y' = b x + d y + ty.
+    package typealias Matrix = (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double)
+
+    private struct State {
+        var matrix: Matrix = (1, 0, 0, 1, 0, 0)
+        var fill = _RGBA(0, 0, 0)
+        var stroke = _RGBA(0, 0, 0)
+        var lineWidth = 1.0
+        var cap = Painter.Cap.butt
+        var join = Painter.Join.miter
+        var clips = 0
+    }
+
+    private var state = State()
+    private var saved: [State] = []
+    private var path = Path()
+    package var painter: Painter
+
+    /// A bitmap's pixels, when it is one.
+    private let bitmap: Bitmap?
+    /// What maps the context's own space to the draw list's: a bitmap's flip (y up from its bottom left, where a draw
+    /// list is y down from its top left). Not part of `ctm`, which starts as the identity, as Apple's.
+    private var base: Matrix = (1, 0, 0, 1, 0, 0)
+    /// The byte ranges of the clips open now, in the order they were opened.
+    private var openClips: [Range<Int>] = []
+    /// How much of the list a bitmap's pixels show, and the clips that were open at that point.
+    private var drawnTo = 0
+    private var openClipsDrawn: [Range<Int>] = []
+
+    package init(painter: Painter = Painter()) {
+        self.painter = painter
+        bitmap = nil
+    }
+
+    /// A bitmap context: 8 bits a component in RGB, with alpha premultiplied or skipped, in either byte order. Drawn by
+    /// the renderer installed in `_CGRasterizer` when the context is made: nil where there is none, and for a layout,
+    /// colour space or size it does not take, as Apple's returns nil for those. Components are drawn as given: colours
+    /// are not converted to a linear or Display P3 space.
+    ///
+    /// Each drawing call is drawn into the pixels right away when they are the caller's, or once `data` has been asked
+    /// for; else when they are read (`makeImage()`, `data`). Pixels written by the caller are drawn over, never undone.
+    public init?(
+        data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int,
+        space: CGColorSpace, bitmapInfo: UInt32
+    ) {
+        guard let renderer = _CGRasterizer.draw, width > 0, height > 0, bitsPerComponent == 8,
+            space.numberOfComponents == 3, let layout = Bitmap.Layout(CGBitmapInfo(rawValue: bitmapInfo))
+        else { return nil }
+        let (least, overflow) = width.multipliedReportingOverflow(by: 4)
+        let rowBytes = bytesPerRow == 0 ? least : bytesPerRow
+        guard !overflow, rowBytes >= least, !rowBytes.multipliedReportingOverflow(by: height).overflow else {
+            return nil
+        }
+        bitmap = Bitmap(
+            data: data, width: width, height: height, bytesPerRow: rowBytes, layout: layout,
+            info: CGBitmapInfo(rawValue: bitmapInfo), space: space, renderer: renderer)
+        painter = Painter()
+        base = (1, 0, 0, -1, 0, Double(height))
+    }
+
+    public var width: Int { bitmap?.width ?? 0 }
+    public var height: Int { bitmap?.height ?? 0 }
+    public var bytesPerRow: Int { bitmap?.bytesPerRow ?? 0 }
+    public var bitsPerComponent: Int { bitmap == nil ? 0 : 8 }
+    public var bitsPerPixel: Int { bitmap == nil ? 0 : 32 }
+    public var bitmapInfo: CGBitmapInfo { bitmap?.info ?? [] }
+    public var alphaInfo: CGImageAlphaInfo { bitmap?.info.alphaInfo ?? .none }
+    public var colorSpace: CGColorSpace? { bitmap?.space }
+
+    /// A bitmap's pixels, with everything drawn so far; from now on each drawing call is drawn into them at once.
+    public var data: UnsafeMutableRawPointer? {
+        guard let bitmap else { return nil }
+        bitmap.drawsAtOnce = true
+        drawPending(into: bitmap)
+        return bitmap.data
+    }
+
+    /// A bitmap's pixels as a picture; nil for a context that is no bitmap, or when they could not be drawn.
+    public func makeImage() -> CGImage? {
+        guard let bitmap, drawPending(into: bitmap) else { return nil }
+        let bytes = [UInt8](UnsafeRawBufferPointer(start: bitmap.data, count: bitmap.bytesPerRow * bitmap.height))
+        return CGImage(
+            width: bitmap.width, height: bitmap.height, bytesPerRow: bitmap.bytesPerRow, bitmapInfo: bitmap.info,
+            colorSpace: bitmap.space, pixels: bytes)
+    }
+
+    /// Draws what the pixels do not show yet over them as they are now; whether it could (and says so when not).
+    @discardableResult private func drawPending(into bitmap: Bitmap) -> Bool {
+        guard painter.bytes.count > drawnTo else { return true }
+        // (the clips open where the last drawing stopped are opened again; those open now are closed)
+        var list: [UInt8] = []
+        for clip in openClipsDrawn { list += painter.bytes[clip] }
+        list += painter.bytes[drawnTo...]
+        list += [UInt8](repeating: Painter.unclipCommand, count: openClips.count)
+        guard bitmap.draw(list) else {
+            _report("the bitmap's renderer could not draw what was drawn into it")
+            return false
+        }
+        drawnTo = painter.bytes.count
+        openClipsDrawn = openClips
+        return true
+    }
+
+    /// After a drawing call: pixels that show each call get it.
+    private func drawn() {
+        guard let bitmap, bitmap.drawsAtOnce else { return }
+        drawPending(into: bitmap)
+    }
+
+    public func saveGState() { saved.append(state) }
+
+    /// How many states are saved: a view's drawing is held to the depth it began at.
+    package var depth: Int { saved.count }
+
+    /// Restores states until `depth` are saved: what a view saved and never restored must not shift those after it.
+    /// Says so when it had to.
+    package func restore(toDepth depth: Int) {
+        guard saved.count > depth else { return }
+        _reportUnbalanced("\(saved.count - depth) saveGState without a restoreGState in a view's drawing")
+        while saved.count > depth { restoreGState() }
+    }
+
+    public func restoreGState() {
+        guard let before = saved.popLast() else { return _reportUnbalanced("restoreGState with nothing saved") }
+        unclip(to: before.clips)
+        state = before
+    }
+
+    public func translateBy(x: CGFloat, y: CGFloat) { concatenate((1, 0, 0, 1, Double(x), Double(y))) }
+    public func scaleBy(x: CGFloat, y: CGFloat) { concatenate((Double(x), 0, 0, Double(y), 0, 0)) }
+    public func rotate(by angle: CGFloat) {
+        let (sine, cosine) = (sin(Double(angle)), cos(Double(angle)))
+        concatenate((cosine, sine, -sine, cosine, 0, 0))
+    }
+
+    /// What is drawn from now on is mapped by `m`, then as before.
+    package func concatenate(_ m: Matrix) {
+        let now = state.matrix
+        state.matrix = (
+            now.a * m.a + now.c * m.b, now.b * m.a + now.d * m.b, now.a * m.c + now.c * m.d, now.b * m.c + now.d * m.d,
+            now.a * m.tx + now.c * m.ty + now.tx, now.b * m.tx + now.d * m.ty + now.ty
+        )
+    }
+
+    public func setLineWidth(_ width: CGFloat) { state.lineWidth = Double(width) }
+    public func setLineCap(_ cap: CGLineCap) { state.cap = Painter.Cap(rawValue: UInt8(cap.rawValue)) ?? .butt }
+    public func setLineJoin(_ join: CGLineJoin) { state.join = Painter.Join(rawValue: UInt8(join.rawValue)) ?? .miter }
+    package func setFill(_ color: _RGBA) { state.fill = color }
+    package func setStroke(_ color: _RGBA) { state.stroke = color }
+    public func setFillColor(_ color: CGColor) { state.fill = color._rgba }
+    public func setStrokeColor(_ color: CGColor) { state.stroke = color._rgba }
+    public func setFillColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        state.fill = _RGBA(Double(red), Double(green), Double(blue), Double(alpha))
+    }
+    public func setStrokeColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        state.stroke = _RGBA(Double(red), Double(green), Double(blue), Double(alpha))
+    }
+    public func setFillColor(gray: CGFloat, alpha: CGFloat) {
+        state.fill = _RGBA(Double(gray), Double(gray), Double(gray), Double(alpha))
+    }
+    public func setStrokeColor(gray: CGFloat, alpha: CGFloat) {
+        state.stroke = _RGBA(Double(gray), Double(gray), Double(gray), Double(alpha))
+    }
+
+    /// The transform from user space to the context's own, as `concatenate` and the others have made it.
+    public var ctm: CGAffineTransform {
+        let m = state.matrix
+        return CGAffineTransform(a: m.a, b: m.b, c: m.c, d: m.d, tx: m.tx, ty: m.ty)
+    }
+    public func concatenate(_ transform: CGAffineTransform) {
+        concatenate(
+            (
+                Double(transform.a), Double(transform.b), Double(transform.c), Double(transform.d),
+                Double(transform.tx),
+                Double(transform.ty)
+            ))
+    }
+
+    /// The path's outline added to the one being built.
+    public func addPath(_ added: CGPath) {
+        var from = CGPoint.zero
+        for element in added.elements {
+            switch element {
+            case .move(let p):
+                path.verbs.append(.move(Double(p.x), Double(p.y)))
+                from = p
+            case .line(let p):
+                path.verbs.append(.line(Double(p.x), Double(p.y)))
+                from = p
+            case .quad(let c, let p):
+                // (the same curve as a cubic: its controls two thirds of the way to the quadratic's)
+                let c1 = CGPoint(x: from.x + (c.x - from.x) * 2 / 3, y: from.y + (c.y - from.y) * 2 / 3)
+                let c2 = CGPoint(x: p.x + (c.x - p.x) * 2 / 3, y: p.y + (c.y - p.y) * 2 / 3)
+                addCurve(to: p, control1: c1, control2: c2)
+                from = p
+            case .curve(let c1, let c2, let p):
+                addCurve(to: p, control1: c1, control2: c2)
+                from = p
+            case .close:
+                path.verbs.append(.close)
+            }
+        }
+    }
+
+    public func beginPath() { path = Path() }
+    public func move(to point: CGPoint) { path.verbs.append(.move(Double(point.x), Double(point.y))) }
+    public func addLine(to point: CGPoint) { path.verbs.append(.line(Double(point.x), Double(point.y))) }
+    public func addCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) {
+        path.verbs.append(
+            .cubic(
+                Double(control1.x), Double(control1.y), Double(control2.x), Double(control2.y), Double(end.x),
+                Double(end.y)))
+    }
+    public func closePath() { path.verbs.append(.close) }
+    public func addRect(_ rect: CGRect) { path.verbs += Path.rounded(rect, 0).verbs }
+    public func addEllipse(in rect: CGRect) {
+        path.verbs += Path.rounded(rect, x: Double(rect.width) / 2, y: Double(rect.height) / 2).verbs
+    }
+
+    public func fillPath() {
+        fill(path)
+        beginPath()
+    }
+    public func strokePath() {
+        stroke(path, width: state.lineWidth, cap: state.cap, join: state.join)
+        beginPath()
+    }
+    public func clip() {
+        clip(to: path)
+        beginPath()
+    }
+    public func fill(_ rect: CGRect) { fill(Path.rounded(rect, 0)) }
+    public func stroke(_ rect: CGRect) {
+        stroke(Path.rounded(rect, 0), width: state.lineWidth, cap: state.cap, join: state.join)
+    }
+    public func clip(to rect: CGRect) { clip(to: Path.rounded(rect, 0)) }
+
+    package func fill(_ outline: Path) {
+        guard !outline.verbs.isEmpty, state.fill.alpha > 0 else { return }
+        painter.fill(mapped(outline), state.fill)
+        drawn()
+    }
+
+    package func stroke(_ outline: Path, width: Double, cap: Painter.Cap, join: Painter.Join) {
+        guard !outline.verbs.isEmpty, state.stroke.alpha > 0, width > 0 else { return }
+        // (a line is as wide as the transform scales areas; one stretched one way only is drawn evenly)
+        let m = device
+        painter.stroke(
+            mapped(outline), state.stroke, width: width * abs(m.a * m.d - m.b * m.c).squareRoot(), cap: cap, join: join)
+        drawn()
+    }
+
+    package func clip(to outline: Path) {
+        let start = painter.bytes.count
+        painter.clip(mapped(outline))
+        openClips.append(start..<painter.bytes.count)
+        state.clips += 1
+    }
+
+    /// A draw list written in this context's coordinates.
+    package func draw(list: [UInt8]) {
+        painter.pushTransform(device)
+        painter.append(list)
+        painter.popTransform()
+        drawn()
+    }
+
+    /// The clips of states never restored are taken off, so that the list stays balanced.
+    package func finish() {
+        unclip(to: 0)
+        saved = []
+        state = State()
+    }
+
+    private func unclip(to count: Int) {
+        for _ in count..<max(state.clips, count) {
+            painter.unclip()
+            openClips.removeLast()
+        }
+        state.clips = count
+    }
+
+    /// The user's transform, then the base: user space to the draw list's.
+    private var device: Matrix {
+        let (m, b) = (state.matrix, base)
+        return (
+            b.a * m.a + b.c * m.b, b.b * m.a + b.d * m.b, b.a * m.c + b.c * m.d, b.b * m.c + b.d * m.d,
+            b.a * m.tx + b.c * m.ty + b.tx, b.b * m.tx + b.d * m.ty + b.ty
+        )
+    }
+
+    private func mapped(_ outline: Path) -> Path {
+        let m = device
+        func x(_ px: Double, _ py: Double) -> Double { m.a * px + m.c * py + m.tx }
+        func y(_ px: Double, _ py: Double) -> Double { m.b * px + m.d * py + m.ty }
+        return Path(
+            outline.verbs.map { verb in
+                switch verb {
+                case .move(let px, let py): .move(x(px, py), y(px, py))
+                case .line(let px, let py): .line(x(px, py), y(px, py))
+                case .cubic(let a, let b, let c, let d, let e, let f):
+                    .cubic(x(a, b), y(a, b), x(c, d), y(c, d), x(e, f), y(e, f))
+                case .close: .close
+                }
+            })
+    }
+
+    private func _reportUnbalanced(_ what: String) { _report(what) }
+
+    private func _report(_ what: String) {
+        FileHandle.standardError.write(Data("ooidget adapters: CGContext: \(what)\n".utf8))
+    }
+}
+
+/// A bitmap context's pixels and their layout.
+private final class Bitmap {
+    /// Where each component of a pixel is in memory; the byte with no colour holds alpha, or is skipped (opaque).
+    struct Layout {
+        let red, green, blue, alpha: Int
+        let skipsAlpha: Bool
+
+        init?(_ info: CGBitmapInfo) {
+            let order = info.intersection(.byteOrderMask)
+            let little = order == .byteOrder32Little
+            guard order.isEmpty || order == .byteOrder32Big || little, let alpha = info.alphaInfo else { return nil }
+            // (the order in memory: big-endian words read as written, little-endian ones backwards)
+            let memory: [Character]
+            switch alpha {
+            case .premultipliedLast, .noneSkipLast: memory = little ? ["a", "b", "g", "r"] : ["r", "g", "b", "a"]
+            case .premultipliedFirst, .noneSkipFirst: memory = little ? ["b", "g", "r", "a"] : ["a", "r", "g", "b"]
+            default: return nil
+            }
+            red = memory.firstIndex(of: "r")!
+            green = memory.firstIndex(of: "g")!
+            blue = memory.firstIndex(of: "b")!
+            self.alpha = memory.firstIndex(of: "a")!
+            skipsAlpha = alpha == .noneSkipLast || alpha == .noneSkipFirst
+        }
+
+        /// The renderer's own format, when the pixels are in it.
+        var native: _CGRasterizer.Format? {
+            switch (red, green, blue, alpha) {
+            case (0, 1, 2, 3): .rgbaPremultiplied
+            case (2, 1, 0, 3): .bgraPremultiplied
+            default: nil
+            }
+        }
+    }
+
+    let width, height, bytesPerRow: Int
+    let layout: Layout
+    let info: CGBitmapInfo
+    let space: CGColorSpace
+    let data: UnsafeMutableRawPointer
+    /// Whether the pixels are the caller's (else this context's, freed with it).
+    private let callers: Bool
+    /// Whether each drawing call is drawn into the pixels at once: the caller's pixels, or once `data` was handed out.
+    var drawsAtOnce: Bool
+    /// The renderer there was when the context was made.
+    private let renderer: _CGRasterizer.Draw
+
+    init(
+        data: UnsafeMutableRawPointer?, width: Int, height: Int, bytesPerRow: Int, layout: Layout, info: CGBitmapInfo,
+        space: CGColorSpace, renderer: @escaping _CGRasterizer.Draw
+    ) {
+        (self.width, self.height, self.bytesPerRow, self.layout, self.info, self.space, self.renderer) =
+            (width, height, bytesPerRow, layout, info, space, renderer)
+        if let data {
+            self.data = data
+            callers = true
+        } else {
+            self.data = UnsafeMutableRawPointer.allocate(byteCount: bytesPerRow * height, alignment: 16)
+            self.data.initializeMemory(as: UInt8.self, repeating: 0, count: bytesPerRow * height)
+            callers = false
+        }
+        drawsAtOnce = callers
+    }
+
+    deinit { if !callers { data.deallocate() } }
+
+    /// The list drawn over the pixels as they are. In the renderer's own format they are drawn in place; else through a
+    /// copy in RGBA. A skipped alpha byte is drawn as opaque, and left so.
+    func draw(_ list: [UInt8]) -> Bool {
+        if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
+        if let format = layout.native {
+            let done = renderer(list, width, height, bytesPerRow, data, format)
+            if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
+            return done
+        }
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let order = [layout.red, layout.green, layout.blue, layout.alpha]
+        copy(order: order, toRGBA: true, &rgba)
+        let done = rgba.withUnsafeMutableBytes {
+            renderer(list, width, height, width * 4, $0.baseAddress!, .rgbaPremultiplied)
+        }
+        if done { copy(order: order, toRGBA: false, &rgba) }
+        if layout.skipsAlpha { setOpaque(data, bytesPerRow, index: layout.alpha) }
+        return done
+    }
+
+    private func setOpaque(_ pixels: UnsafeMutableRawPointer, _ rowBytes: Int, index: Int) {
+        for y in 0..<height {
+            let row = pixels.advanced(by: y * rowBytes).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<width { row[x * 4 + index] = 255 }
+        }
+    }
+
+    /// The pixels to RGBA (`toRGBA`) or back, `order` saying where R, G, B and A are in theirs.
+    private func copy(order: [Int], toRGBA: Bool, _ rgba: inout [UInt8]) {
+        for y in 0..<height {
+            let row = data.advanced(by: y * bytesPerRow).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<width {
+                for (component, at) in order.enumerated() {
+                    if toRGBA {
+                        rgba[(y * width + x) * 4 + component] = row[x * 4 + at]
+                    } else {
+                        row[x * 4 + at] = rgba[(y * width + x) * 4 + component]
+                    }
+                }
+            }
+        }
+    }
+}

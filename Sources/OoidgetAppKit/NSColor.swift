@@ -22,20 +22,6 @@ public final class NSAppearance: Sendable {
     public static var currentDrawing: NSAppearance { _drawing ?? _light }
 }
 
-/// Components in sRGB, 0...1.
-public struct _RGBA: Hashable, Sendable {
-    public var red, green, blue, alpha: Double
-    public init(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
-    }
-    public init(hex: UInt32, alpha: Double = 1) {
-        self.init(Double(hex >> 16 & 255) / 255, Double(hex >> 8 & 255) / 255, Double(hex & 255) / 255, alpha)
-    }
-}
-
 public final class NSColorSpace: Sendable {
     public static let sRGB = NSColorSpace()
 }

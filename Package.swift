@@ -39,12 +39,18 @@ let package = Package(
 #endif
 // The adapters (README.md, "Adapters"): each a neutrally named implementation and its re-export under Apple's name.
 if appleNamedModules {
-    for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers"] {
+    for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd"] {
         package.products.append(.library(name: name, targets: [name]))
     }
     package.products.append(.library(name: "OoidgetDrawnUI", targets: ["OoidgetDrawnUI"]))
     package.targets += [
-        .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit"]),
+        // (Core Graphics and simd link nothing of the host: a package's engine may take them alone)
+        .target(name: "OoidgetCoreGraphics"),
+        .target(name: "CoreGraphics", dependencies: ["OoidgetCoreGraphics"]),
+        .testTarget(name: "OoidgetCoreGraphicsTests", dependencies: ["OoidgetCoreGraphics", "OoidgetSIMD"]),
+        .target(name: "OoidgetSIMD"),
+        .target(name: "simd", dependencies: ["OoidgetSIMD"]),
+        .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit", "OoidgetCoreGraphics"]),
         // (libsecret: the desktop's secret service. Apple's own Security is there on Apple's systems)
         .systemLibrary(name: "CLibSecret", pkgConfig: "libsecret-1"),
         .target(
