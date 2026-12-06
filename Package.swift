@@ -42,7 +42,7 @@ if appleNamedModules {
     // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
     package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies.append("OoidgetCoreGraphics")
-    for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd"] {
+    for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore"] {
         package.products.append(.library(name: name, targets: [name]))
     }
     package.products.append(.library(name: "OoidgetDrawnUI", targets: ["OoidgetDrawnUI"]))
@@ -53,7 +53,10 @@ if appleNamedModules {
         .testTarget(name: "OoidgetCoreGraphicsTests", dependencies: ["OoidgetCoreGraphics", "OoidgetSIMD"]),
         .target(name: "OoidgetSIMD"),
         .target(name: "simd", dependencies: ["OoidgetSIMD"]),
-        .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit", "OoidgetCoreGraphics"]),
+        .target(name: "OoidgetQuartzCore", dependencies: ["OoidgetCoreGraphics"]),
+        .target(name: "QuartzCore", dependencies: ["OoidgetQuartzCore"]),
+        .testTarget(name: "OoidgetQuartzCoreTests", dependencies: ["OoidgetQuartzCore", "OoidgetCoreGraphics"]),
+        .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore"]),
         // (libsecret: the desktop's secret service. Apple's own Security is there on Apple's systems)
         .systemLibrary(name: "CLibSecret", pkgConfig: "libsecret-1"),
         .target(
@@ -68,7 +71,9 @@ if appleNamedModules {
         .target(name: "AppKit", dependencies: ["OoidgetAppKit"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
-        .testTarget(name: "OoidgetAppKitTests", dependencies: ["OoidgetAppKit", "OoidgetKit"]),
+        .testTarget(
+            name: "OoidgetAppKitTests",
+            dependencies: ["OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore"]),
         .testTarget(name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting"]),
     ]
 }

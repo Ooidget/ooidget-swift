@@ -9,33 +9,43 @@ public final class CGContext {
     /// x' = a x + c y + tx, y' = b x + d y + ty.
     package typealias Matrix = (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double)
 
-    private struct State {
+    struct State {
         var matrix: Matrix = (1, 0, 0, 1, 0, 0)
+        /// What fills, lines and shadows are multiplied by (`setAlpha`).
+        var alpha = 1.0
+        var dash: (phase: CGFloat, lengths: [CGFloat])?
+        /// A shadow's offset in the base space (y up), its blur and colour (`setShadow`).
+        var shadow: (offset: CGSize, blur: CGFloat, color: _RGBA)?
+        var fillRule = CGPathFillRule.winding
         var fill = _RGBA(0, 0, 0)
         var stroke = _RGBA(0, 0, 0)
         var lineWidth = 1.0
         var cap = Painter.Cap.butt
         var join = Painter.Join.miter
-        var clips = 0
+        /// How many groups (clips, transparency layers) were open when this state was current.
+        var groups = 0
     }
 
-    private var state = State()
+    var state = State()
     private var saved: [State] = []
-    private var path = Path()
+    var path = Path()
     package var painter: Painter
+    /// How finely images are resampled: kept (the draw list samples them its own way).
+    public var interpolationQuality = CGInterpolationQuality.default
 
     /// A bitmap's pixels, when it is one.
-    private let bitmap: Bitmap?
+    let bitmap: Bitmap?
     /// What maps the context's own space to the draw list's: a bitmap's flip (y up from its bottom left, where a draw
     /// list is y down from its top left). Not part of `ctm`, which starts as the identity, as Apple's.
     private var base: Matrix = (1, 0, 0, 1, 0, 0)
-    /// The byte ranges of the clips open now, in the order they were opened.
-    private var openClips: [Range<Int>] = []
+    /// The groups open now (clips and transparency layers), in the order they were opened: the bytes that open each, and
+    /// the one that closes it.
+    var openGroups: [(opening: Range<Int>, closer: UInt8)] = []
     /// How much of the list a bitmap's pixels show, and the clips that were open at that point.
     private var drawnTo = 0
-    private var openClipsDrawn: [Range<Int>] = []
+    private var openGroupsDrawn: [(opening: Range<Int>, closer: UInt8)] = []
     /// What the list drawn since then can reach, in the list's space; nil for nothing.
-    private var pending: CGRect?
+    var pending: CGRect?
 
     package init(painter: Painter = Painter()) {
         self.painter = painter
@@ -103,30 +113,32 @@ public final class CGContext {
         pending = nil
         guard !reach.isNull, !reach.isEmpty else {
             drawnTo = painter.bytes.count
-            openClipsDrawn = openClips
+            openGroupsDrawn = openGroups
             return true
         }
         let region = _CGRasterizer.Region(
             x: Int(reach.minX.rounded(.down)), y: Int(reach.minY.rounded(.down)),
             width: Int(reach.maxX.rounded(.up)) - Int(reach.minX.rounded(.down)),
             height: Int(reach.maxY.rounded(.up)) - Int(reach.minY.rounded(.down)))
-        // (the clips open where the last drawing stopped are opened again; those open now are closed)
+        // (the groups open where the last drawing stopped are opened again; those open now are closed, last first)
         var list: [UInt8] = []
-        for clip in openClipsDrawn { list += painter.bytes[clip] }
+        for group in openGroupsDrawn { list += painter.bytes[group.opening] }
         list += painter.bytes[drawnTo...]
-        list += [UInt8](repeating: Painter.unclipCommand, count: openClips.count)
+        list += openGroups.reversed().map(\.closer)
         guard bitmap.draw(list, region) else {
             _report("the bitmap's renderer could not draw what was drawn into it")
             return false
         }
         drawnTo = painter.bytes.count
-        openClipsDrawn = openClips
+        openGroupsDrawn = openGroups
         return true
     }
 
     /// After a drawing call: pixels that show each call get it.
-    private func drawn() {
-        guard let bitmap, bitmap.drawsAtOnce else { return }
+    package func drawn() {
+        // (a transparency layer is drawn whole as it ends: drawn in pieces, each would blend on its own)
+        guard let bitmap, bitmap.drawsAtOnce, !openGroups.contains(where: { $0.closer == Painter.popOpacityCommand })
+        else { return }
         drawPending(into: bitmap)
     }
 
@@ -139,13 +151,15 @@ public final class CGContext {
     /// Says so when it had to.
     package func restore(toDepth depth: Int) {
         guard saved.count > depth else { return }
-        _reportUnbalanced("\(saved.count - depth) saveGState without a restoreGState in a view's drawing")
+        _reportUnbalanced("\(saved.count - depth) saveGState without a restoreGState")
         while saved.count > depth { restoreGState() }
     }
 
     public func restoreGState() {
         guard let before = saved.popLast() else { return _reportUnbalanced("restoreGState with nothing saved") }
-        unclip(to: before.clips)
+        closeGroups(to: before.groups)
+        // (a transparency layer whose state this was is closed with it)
+        layers.removeAll { $0 >= saved.count }
         state = before
     }
 
@@ -259,20 +273,58 @@ public final class CGContext {
     public func clip(to rect: CGRect) { clip(to: Path.rounded(rect, 0)) }
 
     package func fill(_ outline: Path) {
-        guard !outline.verbs.isEmpty, state.fill.alpha > 0 else { return }
-        let shape = mapped(outline)
-        painter.fill(shape, state.fill)
+        guard !outline.verbs.isEmpty, state.fill.alpha * state.alpha > 0 else { return }
+        var shape = mapped(outline)
+        shape.evenOdd = outline.evenOdd
+        castShadow(shape, alpha: state.fill.alpha)
+        painter.fill(shape, state.fill.times(state.alpha))
         reaches(shape, pad: 0)
         drawn()
     }
 
+    /// The state's shadow, cast by a shape in the list's space, under what is drawn next.
+    /// `alpha`: what is drawn's own, which its shadow is as dark as.
+    package func castShadow(_ shape: Path, alpha: Double = 1) {
+        guard let shadow = state.shadow, shadow.color.alpha * state.alpha * alpha > 0 else { return }
+        // (Core Graphics' blur is about two of a Gaussian's sigmas; the host blurs no more than 1000)
+        let sigma = min(Double(shadow.blur) / 2, 1000)
+        painter.shadow(
+            shape, shadow.color.times(state.alpha * alpha), sigma: sigma, dx: Double(shadow.offset.width),
+            dy: -Double(shadow.offset.height))
+        var moved = shape
+        moved.verbs = shape.verbs.map { verb in
+            let (dx, dy) = (Double(shadow.offset.width), -Double(shadow.offset.height))
+            switch verb {
+            case .move(let x, let y): return .move(x + dx, y + dy)
+            case .line(let x, let y): return .line(x + dx, y + dy)
+            case .cubic(let a, let b, let c, let d, let e, let f):
+                return .cubic(a + dx, b + dy, c + dx, d + dy, e + dx, f + dy)
+            case .close: return .close
+            }
+        }
+        reaches(moved, pad: sigma * 3)
+    }
+
     package func stroke(_ outline: Path, width: Double, cap: Painter.Cap, join: Painter.Join) {
-        guard !outline.verbs.isEmpty, state.stroke.alpha > 0, width > 0 else { return }
+        guard !outline.verbs.isEmpty, state.stroke.alpha * state.alpha > 0, width > 0 else { return }
         // (a line is as wide as the transform scales areas; one stretched one way only is drawn evenly)
         let m = device
+        var outline = outline
+        if let dash = state.dash {
+            outline = Path(cgPath: outline.cgPath.copy(dashingWithPhase: dash.phase, lengths: dash.lengths))
+            guard !outline.verbs.isEmpty else { return }
+        }
         let shape = mapped(outline)
         let drawnWidth = width * abs(m.a * m.d - m.b * m.c).squareRoot()
-        painter.stroke(shape, state.stroke, width: drawnWidth, cap: cap, join: join)
+        if state.shadow != nil {
+            let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt
+            let lineJoin: CGLineJoin = join == .round ? .round : join == .bevel ? .bevel : .miter
+            let outline = Path(
+                cgPath: outline.cgPath.copy(
+                    strokingWithWidth: width, lineCap: lineCap, lineJoin: lineJoin, miterLimit: 10))
+            castShadow(mapped(outline), alpha: state.stroke.alpha)
+        }
+        painter.stroke(shape, state.stroke.times(state.alpha), width: drawnWidth, cap: cap, join: join)
         // (a mitred corner reaches as far as the renderer's limit, ten times the half width, lets it)
         reaches(
             shape, pad: join == .miter ? drawnWidth * 5 : drawnWidth / 2 + drawnWidth / 2 * (cap == .square ? 0.5 : 0))
@@ -281,9 +333,11 @@ public final class CGContext {
 
     package func clip(to outline: Path) {
         let start = painter.bytes.count
-        painter.clip(mapped(outline))
-        openClips.append(start..<painter.bytes.count)
-        state.clips += 1
+        var shape = mapped(outline)
+        shape.evenOdd = outline.evenOdd
+        painter.clip(shape)
+        openGroups.append((start..<painter.bytes.count, Painter.unclipCommand))
+        state.groups = openGroups.count
     }
 
     /// A draw list written in this context's coordinates.
@@ -296,23 +350,27 @@ public final class CGContext {
         drawn()
     }
 
-    /// The clips of states never restored are taken off, so that the list stays balanced.
+    /// The groups of states never restored are closed, so that the list stays balanced.
     package func finish() {
-        unclip(to: 0)
+        closeGroups(to: 0)
         saved = []
+        layers = []
         state = State()
     }
 
-    private func unclip(to count: Int) {
-        for _ in count..<max(state.clips, count) {
-            painter.unclip()
-            openClips.removeLast()
+    /// The saved depths transparency layers began at, innermost last.
+    var layers: [Int] = []
+
+    /// Closes the groups opened since `count` were open, last first, each with its own closing command.
+    func closeGroups(to count: Int) {
+        while openGroups.count > count, let group = openGroups.popLast() {
+            painter.append([group.closer])
         }
-        state.clips = count
+        state.groups = min(state.groups, openGroups.count)
     }
 
     /// A bitmap's pending drawing reaches the shape's box (its control points'), and `pad` round it.
-    private func reaches(_ shape: Path, pad: Double) {
+    func reaches(_ shape: Path, pad: Double) {
         guard bitmap != nil else { return }
         var low = (x: Double.infinity, y: Double.infinity)
         var high = (x: -Double.infinity, y: -Double.infinity)
@@ -337,7 +395,7 @@ public final class CGContext {
     }
 
     /// The user's transform, then the base: user space to the draw list's.
-    private var device: Matrix {
+    var device: Matrix {
         let (m, b) = (state.matrix, base)
         return (
             b.a * m.a + b.c * m.b, b.b * m.a + b.d * m.b, b.a * m.c + b.c * m.d, b.b * m.c + b.d * m.d,
@@ -345,7 +403,7 @@ public final class CGContext {
         )
     }
 
-    private func mapped(_ outline: Path) -> Path {
+    package func mapped(_ outline: Path) -> Path {
         let m = device
         func x(_ px: Double, _ py: Double) -> Double { m.a * px + m.c * py + m.tx }
         func y(_ px: Double, _ py: Double) -> Double { m.b * px + m.d * py + m.ty }
@@ -369,7 +427,7 @@ public final class CGContext {
 }
 
 /// A bitmap context's pixels and their layout.
-private final class Bitmap {
+final class Bitmap {
     /// Where each component of a pixel is in memory; the byte with no colour holds alpha, or is skipped (opaque).
     struct Layout {
         let red, green, blue, alpha: Int

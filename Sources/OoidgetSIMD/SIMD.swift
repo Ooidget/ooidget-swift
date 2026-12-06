@@ -1,4 +1,5 @@
 // swift-format-ignore-file: AlwaysUseLowerCamelCase, TypeNamesShouldBeCapitalized
+
 // (Apple's own names)
 // The part of Apple's `simd` module the engine and its tests use, over the standard
 // library's `SIMD3` and `SIMD4`. Matrices are by column, as there.

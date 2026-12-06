@@ -4,22 +4,22 @@ import Synchronization
 /// A colour space, by name. Only sRGB, linear sRGB, Display P3, generic gray and device RGB are known; colours are drawn
 /// as sRGB whatever their space says.
 public final class CGColorSpace: @unchecked Sendable, Hashable {
-    public let name: CFStringName?
+    public let name: CFString?
 
-    public static let sRGB: CFStringName = "kCGColorSpaceSRGB"
-    public static let linearSRGB: CFStringName = "kCGColorSpaceLinearSRGB"
-    public static let extendedSRGB: CFStringName = "kCGColorSpaceExtendedSRGB"
-    public static let displayP3: CFStringName = "kCGColorSpaceDisplayP3"
+    public static let sRGB: CFString = "kCGColorSpaceSRGB"
+    public static let linearSRGB: CFString = "kCGColorSpaceLinearSRGB"
+    public static let extendedSRGB: CFString = "kCGColorSpaceExtendedSRGB"
+    public static let displayP3: CFString = "kCGColorSpaceDisplayP3"
     // swift-format-ignore: AlwaysUseLowerCamelCase
-    public static let genericGrayGamma2_2: CFStringName = "kCGColorSpaceGenericGrayGamma2_2"
-    public static let deviceRGB: CFStringName = "kCGColorSpaceDeviceRGB"
+    public static let genericGrayGamma2_2: CFString = "kCGColorSpaceGenericGrayGamma2_2"
+    public static let deviceRGB: CFString = "kCGColorSpaceDeviceRGB"
 
-    private static let known: Set<CFStringName> = [
+    private static let known: Set<CFString> = [
         sRGB, linearSRGB, extendedSRGB, displayP3, genericGrayGamma2_2, deviceRGB,
     ]
 
     /// Nil for a name not known here, as Apple's for one it does not know.
-    public init?(name: CFStringName) {
+    public init?(name: CFString) {
         guard Self.known.contains(name) else { return nil }
         self.name = name
     }
@@ -31,8 +31,12 @@ public final class CGColorSpace: @unchecked Sendable, Hashable {
     public func hash(into hasher: inout Hasher) { hasher.combine(name) }
 }
 
-/// What Core Foundation's string names are here: Swift strings.
-public typealias CFStringName = String
+// Core Foundation's types, as far as Core Graphics' callers name them (Apple's Core Graphics brings Core Foundation):
+// Swift's own types stand for them.
+public typealias CFString = String
+public typealias CFArray = [Any]
+public typealias CFTimeInterval = Double
+public typealias CFTypeRef = AnyObject
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace(name: CGColorSpace.deviceRGB)! }

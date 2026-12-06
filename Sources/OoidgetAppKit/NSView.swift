@@ -1,4 +1,5 @@
 public import Foundation
+import Synchronization
 
 /// A region the pointer is followed in, for the view that owns it.
 @MainActor public final class NSTrackingArea {
@@ -224,24 +225,91 @@ public import Foundation
     /// Off for a view that draws what it holds itself (SwiftUI's host).
     package var rendersSubviews = true
 
-    /// Draws the view, then what it holds over it, into `context`.
+    // MARK: Layers
+
+    /// The layer the view is drawn in: made by `makeBackingLayer()` when `wantsLayer` is set; one given is used as it
+    /// is (a layer-hosting view).
+    open var wantsLayer = false {
+        didSet {
+            guard wantsLayer, layer == nil else { return }
+            layer = makeBackingLayer()
+        }
+    }
+
+    open var layer: CALayer? {
+        didSet {
+            oldValue?._onChange = nil
+            if layer != nil { wantsLayer = true }
+            layer?._onChange = { [weak self] in
+                // (a layer's change is drawn in the next frame of its view's window; one the view makes as it draws is
+                //  drawn in that frame. Core Animation lets a layer change on any thread)
+                guard let rendering = self?.renderingLayer, !rendering.on.load(ordering: .relaxed) else { return }
+                let mark = { @MainActor [weak self] in self?.needsDisplay = true }
+                if Thread.isMainThread { MainActor.assumeIsolated(mark) } else { Task { @MainActor in mark() } }
+            }
+            needsDisplay = true
+        }
+    }
+
+    open func makeBackingLayer() -> CALayer { CALayer() }
+    open var wantsUpdateLayer: Bool { false }
+    open func updateLayer() {}
+
+    /// The view's backing layer, kept to the view: its bounds, and its geometry turned over as the view's is (unseen on
+    /// the Mac: tasks/mac.md asks).
+    private func syncLayer(_ layer: CALayer) {
+        if layer.bounds != bounds { layer.bounds = bounds }
+        if layer.anchorPoint != .zero { layer.anchorPoint = .zero }
+        if layer.position != frame.origin { layer.position = frame.origin }
+        if layer.isGeometryFlipped != isFlipped { layer.isGeometryFlipped = isFlipped }
+    }
+
+    /// On while the view updates and draws its layer: what changes then is drawn in this frame.
+    private let renderingLayer = Flag()
+
+    /// A flag read on any thread.
+    private final class Flag: Sendable { let on = Atomic(false) }
+
+    /// Draws the view, then what it holds over it, into `context`. A layer-backed view is drawn as its layer: the
+    /// layer's background, the view's own drawing, the layer's sublayers, its border; then the subviews over all of it
+    /// (on the Mac, subviews' layers are among the sublayers, in the order they were added).
     package func render(into context: CGContext) {
         guard !isHidden else { return }
         drawnFrame = window?.frames ?? 0
         needsDisplay = false
         let box = boxFromTop
-        context.saveGState()
-        context.concatenate(
-            isFlipped ? (1, 0, 0, 1, box.minX, box.minY) : (1, 0, 0, -1, box.minX, box.maxY))
+        if let layer {
+            renderingLayer.on.store(true, ordering: .relaxed)
+            defer { renderingLayer.on.store(false, ordering: .relaxed) }
+            syncLayer(layer)
+            if wantsUpdateLayer { updateLayer() }
+            context.saveGState()
+            // (the layer's unturned space is y up from the view's bottom left; it turns itself as the view is flipped)
+            context.concatenate((1, 0, 0, -1, box.minX, box.maxY))
+            layer._render(in: context) { context in
+                guard !self.wantsUpdateLayer else { return }
+                self.drawOwn(into: context)
+            }
+            context.restoreGState()
+        } else {
+            context.saveGState()
+            context.concatenate(
+                isFlipped ? (1, 0, 0, 1, box.minX, box.minY) : (1, 0, 0, -1, box.minX, box.maxY))
+            drawOwn(into: context)
+            context.restoreGState()
+        }
+        guard rendersSubviews else { return }
+        for subview in subviews { subview.render(into: context) }
+    }
+
+    /// `draw(_:)` into the context, in the view's space.
+    private func drawOwn(into context: CGContext) {
         let outer = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: isFlipped)
         let depth = context.depth
         draw(bounds)
         context.restore(toDepth: depth)
         NSGraphicsContext.current = outer
-        context.restoreGState()
-        guard rendersSubviews else { return }
-        for subview in subviews { subview.render(into: context) }
     }
 
     // MARK: Tracking

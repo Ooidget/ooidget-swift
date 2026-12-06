@@ -9,6 +9,8 @@ package struct Path {
         case close
     }
     package var verbs: [Verb] = []
+    /// Filled by the even-odd rule (else by winding).
+    package var evenOdd = false
 
     package init(_ verbs: [Verb] = []) { self.verbs = verbs }
 
@@ -66,7 +68,7 @@ package struct Painter {
         integer(part(c.red) << 24 | part(c.green) << 16 | part(c.blue) << 8 | part(c.alpha))
     }
     private mutating func path(_ path: Path) {
-        integer(UInt8(0))
+        integer(UInt8(path.evenOdd ? 1 : 0))
         integer(UInt32(path.verbs.count))
         for verb in path.verbs {
             switch verb {
@@ -104,6 +106,20 @@ package struct Painter {
         path(shape)
         integer(UInt8(1))
         for value in [from.x, from.y, to.x, to.y] { number(Double(value)) }
+        integer(UInt8(stops.count))
+        for (at, c) in stops {
+            number(at)
+            colour(c)
+        }
+    }
+    /// A fill fading from a centre out to a radius, through the stops.
+    package mutating func fill(_ shape: Path, centre: CGPoint, radius: Double, stops: [(Double, _RGBA)]) {
+        let stops = stops.prefix(Int(UInt8.max))
+        guard !stops.isEmpty else { return }
+        command(.fill)
+        path(shape)
+        integer(UInt8(2))
+        for value in [Double(centre.x), Double(centre.y), radius] { number(value) }
         integer(UInt8(stops.count))
         for (at, c) in stops {
             number(at)
@@ -153,6 +169,8 @@ package struct Painter {
     package mutating func unclip() { command(.unclip) }
     /// The byte that closes a clip.
     package static var unclipCommand: UInt8 { Command.unclip.rawValue }
+    /// The byte that closes an opacity group.
+    package static var popOpacityCommand: UInt8 { Command.popOpacity.rawValue }
     package mutating func pushOpacity(_ alpha: Double) {
         command(.pushOpacity)
         number(alpha)
