@@ -28,34 +28,135 @@ public import OoidgetKit
         }
     }
 
+    /// Shows a menu where it is asked for and says which item was chosen; nil when none is (or nothing shows menus).
+    public static var popUp: ((NSMenu, CGPoint, NSView?) -> NSMenuItem?)?
+    /// Asks an alert's question and says how it was answered. Without it, the last button answers.
+    public static var runAlert: ((NSAlert) -> NSApplication.ModalResponse)?
+    /// Shows a file panel and says what it chose; empty for none. Without it, a panel is cancelled.
+    public static var runFilePanel: ((NSSavePanel) -> [URL])?
+    /// The pointer's shape over the window.
+    public static var setCursor: ((NSCursor) -> Void)?
+    /// A sound from a file; whether it played.
+    public static var playSound: ((String) -> Bool)?
+    /// The desktop's beep.
+    public static var beep: (() -> Void)?
+    /// Makes an untitled document, as the app does for New.
+    public static var newDocument: (() -> Void)?
+    /// Opens a file as a document; told how it went.
+    public static var openDocument: ((URL, Bool, @escaping (AnyObject?, Bool, Error?) -> Void) -> Void)?
+    /// Opens a copy of a file as an unsaved document.
+    public static var duplicateDocument: ((URL, Bool, String?) throws -> AnyObject)?
+
     public static func _report(_ what: String) {
         FileHandle.standardError.write(Data("ooidget adapters: \(what)\n".utf8))
     }
 }
 
-/// The clipboard. Writing goes to the system's; reading gives only what this process wrote, as the host has no call
-/// that reads another program's.
+/// The clipboard. Writing text goes to the system's; reading gives only what this process wrote, as the host has no call
+/// that reads another program's. Other kinds (pictures, an app's own) are kept here and go no further.
 @MainActor public final class NSPasteboard {
-    public struct PasteboardType: Hashable, Sendable {
+    public struct PasteboardType: Hashable, Sendable, ExpressibleByStringLiteral {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public init(stringLiteral value: String) { rawValue = value }
         public static let string = PasteboardType(rawValue: "public.utf8-plain-text")
+        public static let fileURL = PasteboardType(rawValue: "public.file-url")
+        // swift-format-ignore: AlwaysUseLowerCamelCase
+        public static let URL = PasteboardType(rawValue: "public.url")
+        public static let png = PasteboardType(rawValue: "public.png")
+        public static let tiff = PasteboardType(rawValue: "public.tiff")
+        public static let pdf = PasteboardType(rawValue: "com.adobe.pdf")
+        public static let html = PasteboardType(rawValue: "public.html")
+        public static let rtf = PasteboardType(rawValue: "public.rtf")
     }
+
+    public struct ReadingOptionKey: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let urlReadingFileURLsOnly = ReadingOptionKey(rawValue: "NSPasteboardURLReadingFileURLsOnlyKey")
+    }
+
     public static let general = NSPasteboard()
-    private var written: [PasteboardType: String] = [:]
+    public init() {}
+
+    /// A pasteboard of an app's own, by name (a drag's, or a private one): kept apart from the general one.
+    public init(name: String) {}
+    public static func withUniqueName() -> NSPasteboard { NSPasteboard() }
+
+    private var written: [PasteboardType: Data] = [:]
+    /// Bumped by each clear, as AppKit's `changeCount` is.
+    public private(set) var changeCount = 0
+
+    public var types: [PasteboardType]? { written.isEmpty ? nil : Array(written.keys) }
 
     @discardableResult public func clearContents() -> Int {
         written = [:]
-        return 0
+        changeCount += 1
+        return changeCount
     }
+
     @discardableResult public func setString(_ string: String, forType type: PasteboardType) -> Bool {
-        written[type] = string
+        written[type] = Data(string.utf8)
         guard type == .string else { return true }
         let taken = _Desktop.copy?(string) ?? false
         if !taken { _Desktop._report("the system's clipboard took nothing: the text is pasted within this app only") }
         return taken
     }
-    public func string(forType type: PasteboardType) -> String? { written[type] }
+
+    @discardableResult public func setData(_ data: Data?, forType type: PasteboardType) -> Bool {
+        written[type] = data
+        return data != nil
+    }
+
+    public func string(forType type: PasteboardType) -> String? {
+        written[type].flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    public func data(forType type: PasteboardType) -> Data? { written[type] }
+
+    /// The first of the types that is on the pasteboard.
+    public func availableType(from types: [PasteboardType]) -> PasteboardType? { types.first { written[$0] != nil } }
+
+    /// Files and addresses as URLs (`NSURL.self`) or text (`NSString.self`), where they are on the pasteboard.
+    public func readObjects(forClasses classArray: [AnyClass], options: [ReadingOptionKey: Any]? = nil) -> [Any]? {
+        var found: [Any] = []
+        let wantsURLs = classArray.contains { $0 == NSURL.self }
+        let filesOnly = (options?[.urlReadingFileURLsOnly] as? Bool) ?? false
+        if wantsURLs {
+            for type in [PasteboardType.fileURL] + (filesOnly ? [] : [.URL]) {
+                if let text = string(forType: type), let url = URL(string: text) { found.append(url as NSURL) }
+            }
+        }
+        if classArray.contains(where: { $0 == NSString.self }), let text = string(forType: .string) {
+            found.append(text as NSString)
+        }
+        return found.isEmpty ? nil : found
+    }
+
+    @discardableResult public func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool {
+        for object in objects { _ = object._write(to: self) }
+        return true
+    }
+}
+
+/// What can be put on a pasteboard as itself: a string, a URL.
+@MainActor public protocol NSPasteboardWriting {
+    func _write(to pasteboard: NSPasteboard) -> Bool
+}
+
+extension NSString: NSPasteboardWriting {
+    public func _write(to pasteboard: NSPasteboard) -> Bool {
+        MainActor.assumeIsolated { pasteboard.setString(self as String, forType: .string) }
+    }
+}
+
+extension NSURL: NSPasteboardWriting {
+    public func _write(to pasteboard: NSPasteboard) -> Bool {
+        MainActor.assumeIsolated {
+            pasteboard.setString(absoluteString ?? "", forType: isFileURL ? .fileURL : .URL)
+        }
+    }
 }
 
 @MainActor public final class NSWorkspace {

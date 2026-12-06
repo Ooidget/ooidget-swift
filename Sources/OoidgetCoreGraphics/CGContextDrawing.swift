@@ -180,6 +180,28 @@ extension CGContext {
     /// What fills and lines are multiplied by now (`setAlpha`).
     package var _alpha: Double { state.alpha }
 
+    /// A picture in a rect, upright where y goes up (the transform turns the space over; one that does not shows it
+    /// upside down, as Core Graphics' does). The window or bitmap that shows the list is given the picture's file under the
+    /// name this uses: `_CGPictures`.
+    public func draw(_ image: CGImage, in rect: CGRect) { draw(image, in: rect, alpha: 1) }
+
+    package func draw(_ image: CGImage, in rect: CGRect, alpha: CGFloat) {
+        guard rect.width > 0, rect.height > 0, state.alpha * Double(alpha) > 0 else { return }
+        let name = _CGPictures.register(image)
+        pictureNames.insert(name)
+        castShadow(mapped(Path.rounded(rect, 0)), alpha: 1)
+        painter.pushTransform(device)
+        // (the list draws a picture's top row at the smaller y: that is the top where y goes down; where y goes up, the
+        //  space is turned, and the picture is turned back about its middle)
+        let upright = device.a * device.d - device.b * device.c < 0
+        if !upright { painter.pushTransform((1, 0, 0, -1, 0, Double(rect.minY + rect.maxY))) }
+        painter.image(name, in: rect, alpha: state.alpha * Double(alpha))
+        if !upright { painter.popTransform() }
+        painter.popTransform()
+        reaches(mapped(Path.rounded(rect, 0)), pad: 1)
+        drawn()
+    }
+
     private func devicePoint(_ p: CGPoint) -> CGPoint {
         let m = device
         return CGPoint(x: m.a * Double(p.x) + m.c * Double(p.y) + m.tx, y: m.b * Double(p.x) + m.d * Double(p.y) + m.ty)

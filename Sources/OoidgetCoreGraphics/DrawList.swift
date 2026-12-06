@@ -49,7 +49,7 @@ package struct Painter {
 
     private enum Command: UInt8 {
         case pushTransform = 1
-        case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text
+        case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text, image
     }
 
     private mutating func command(_ command: Command) { bytes.append(command.rawValue) }
@@ -161,6 +161,17 @@ package struct Painter {
         colour(c)
         string(family)
         string(text)
+    }
+    /// How a picture fills its box.
+    package enum Fit: UInt8 { case stretch, fill, fit }
+
+    /// A picture, by the name it was given the window with, in a box.
+    package mutating func image(_ name: String, in box: CGRect, fit: Fit = .stretch, alpha: Double = 1) {
+        command(.image)
+        for value in [box.minX, box.minY, box.width, box.height] { number(Double(value)) }
+        integer(fit.rawValue)
+        number(alpha)
+        string(name)
     }
     package mutating func clip(_ shape: Path) {
         command(.clip)

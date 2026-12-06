@@ -19,6 +19,54 @@
             ) -> Int32
         private static let lineMetrics = hostSymbol("oo_app_line_metrics", as: LineMetrics.self)
 
+        private typealias Decode =
+            @convention(c) (
+                UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<Int32>?, UnsafeMutablePointer<Int32>?,
+                UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
+            ) -> Int32
+        private typealias Encode =
+            @convention(c) (
+                UnsafePointer<UInt8>?, Int32, Int32, Int32, Int32, Int32,
+                UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+                UnsafeMutablePointer<Int>?
+            ) -> Int32
+        private typealias Free = @convention(c) (UnsafeMutableRawPointer?) -> Void
+        private static let decodeImage = hostSymbol("oo_image_decode", as: Decode.self)
+        private static let encodeImage = hostSymbol("oo_image_encode", as: Encode.self)
+        private static let free = hostSymbol("oo_free", as: Free.self)
+
+        /// Pictures as the host decodes and encodes them (host/patches/05), for Core Graphics' images.
+        private static func installCodec() {
+            guard let decodeImage, let encodeImage, let free else { return }
+            _CGCodec.install(
+                decode: { bytes in
+                    var (width, height): (Int32, Int32) = (0, 0)
+                    var pixels: UnsafeMutablePointer<UInt8>?
+                    let done = bytes.withUnsafeBytes {
+                        decodeImage($0.bindMemory(to: UInt8.self).baseAddress, bytes.count, &width, &height, &pixels)
+                    }
+                    guard done != 0, let pixels else { return nil }
+                    defer { free(pixels) }
+                    let count = Int(width) * Int(height) * 4
+                    return _CGCodec.Decoded(
+                        width: Int(width), height: Int(height),
+                        rgba: Array(UnsafeBufferPointer(start: pixels, count: count)))
+                },
+                encode: { rgba, width, height, format, quality in
+                    var out: UnsafeMutablePointer<UInt8>?
+                    var length = 0
+                    let done = rgba.withUnsafeBufferPointer {
+                        encodeImage(
+                            $0.baseAddress, Int32(width), Int32(height), Int32(width * 4), format.rawValue,
+                            Int32(quality),
+                            &out, &length)
+                    }
+                    guard done != 0, let out else { return nil }
+                    defer { free(out) }
+                    return Data(bytes: out, count: length)
+                })
+        }
+
         /// The app whose canvas draws them, while it lives.
         private final class Owner: @unchecked Sendable {
             let lock = NSLock()
@@ -27,6 +75,7 @@
         private static let owner = Owner()
 
         static func install(_ handle: OpaquePointer) {
+            installCodec()
             guard let drawPixels else { return }
             owner.lock.withLock { owner.handle = handle }
             let owner = owner
@@ -72,6 +121,7 @@
                 owner.handle = nil
                 _CGRasterizer.draw = nil
                 _CGText.install(width: nil, line: nil)
+                _CGCodec.install(decode: nil, encode: nil)
             }
         }
     }

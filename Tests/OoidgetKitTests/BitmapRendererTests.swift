@@ -97,6 +97,70 @@
             }
         }
 
+        @Test func picturesGoThroughThePngAndJpegCodecsOfTheHost() throws {
+            try host.with { _, _ in
+                // (a 4 x 4 picture: a gradient in red, a half-clear column, an opaque corner)
+                var rgba = [UInt8](repeating: 255, count: 4 * 4 * 4)
+                for y in 0..<4 {
+                    for x in 0..<4 {
+                        let at = (y * 4 + x) * 4
+                        rgba[at] = UInt8(x * 80)
+                        rgba[at + 1] = UInt8(y * 60)
+                        rgba[at + 2] = 40
+                        rgba[at + 3] = x == 3 ? 128 : 255
+                    }
+                }
+                let image = try #require(CGImage(straightRGBA: rgba, width: 4, height: 4))
+                // (PNG keeps every pixel: what premultiplying lost at half alpha is the one step of rounding)
+                let png = try #require(image._encoded(.png))
+                #expect(Array(png.prefix(4)) == [0x89, 0x50, 0x4E, 0x47])
+                let back = try #require(CGImage(encoded: png))
+                #expect(back.width == 4 && back.height == 4)
+                let again = back._straightRGBA
+                for (a, b) in zip(rgba, again) { #expect(abs(Int(a) - Int(b)) <= 2) }
+                // (JPEG is lossy and has no alpha: close, over white)
+                let jpeg = try #require(image._encoded(.jpeg, quality: 95))
+                #expect(Array(jpeg.prefix(2)) == [0xFF, 0xD8])
+                let lossy = try #require(CGImage(encoded: jpeg))._straightRGBA
+                #expect(abs(Int(lossy[(1 * 4 + 1) * 4]) - 80) <= 12)
+                #expect(lossy[(1 * 4 + 3) * 4 + 3] == 255)
+                // (not a picture: nothing)
+                #expect(CGImage(encoded: Data("not a picture".utf8)) == nil)
+                // (cropping and copying keep what is in them)
+                let corner = try #require(back.cropping(to: CGRect(x: 1, y: 1, width: 2, height: 2)))
+                #expect(corner.width == 2 && corner._straightRGBA[0] == back._straightRGBA[(1 * 4 + 1) * 4])
+                #expect(try #require(back.copy())._straightRGBA == again)
+            }
+        }
+
+        @Test func theHostsLoopRunsFromInsideACallUntilItIsToldToStop() throws {
+            try host.with { app, _ in
+                #expect(app.canRunNested)
+                // (with no window nothing could end it: refused, not waited for)
+                #expect(!app.runNested(until: { false }))
+                let window = try Window(headless: app, width: 100, height: 50, bundle: testBundle.text, root: "page")
+                defer { window.close() }
+                var fired = 0
+                var asked = 0
+                let timer = try app.startTimer(ms: 15, repeats: true) { fired += 1 }
+                defer { timer.cancel() }
+                // (the shared app may hold a quit an earlier test's closed window left: the harness's loop takes it
+                //  off first, as it does for its own tests. A quit meets a nested loop as it meets any: it ends it)
+                #expect(runLoop(app, seconds: 5) { fired >= 1 })
+                fired = 0
+                let began = Date()
+                // (done is asked first, and after each message: a timer's fire is one)
+                let ran = app.runNested(until: {
+                    asked += 1
+                    return fired >= 2
+                })
+                #expect(ran && fired >= 2 && asked >= 3)
+                #expect(Date().timeIntervalSince(began) < 3)
+                // (already done: it returns at once)
+                #expect(app.runNested(until: { true }))
+            }
+        }
+
         @Test func aStrokedPathAndAClipAreDrawn() throws {
             try host.with { _, _ in
                 let context = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue, size: 16))

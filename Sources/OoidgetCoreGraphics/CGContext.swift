@@ -30,6 +30,8 @@ public final class CGContext {
     private var saved: [State] = []
     var path = Path()
     package var painter: Painter
+    /// The pictures this context's list names, to be given to what shows the list.
+    package var pictureNames: Set<String> = []
     /// How finely images are resampled: kept (the draw list samples them its own way).
     public var interpolationQuality = CGInterpolationQuality.default
 
@@ -427,13 +429,13 @@ public final class CGContext {
 }
 
 /// A bitmap context's pixels and their layout.
-final class Bitmap {
+package final class Bitmap {
     /// Where each component of a pixel is in memory; the byte with no colour holds alpha, or is skipped (opaque).
-    struct Layout {
-        let red, green, blue, alpha: Int
-        let skipsAlpha: Bool
+    package struct Layout {
+        package let red, green, blue, alpha: Int
+        package let skipsAlpha: Bool
 
-        init?(_ info: CGBitmapInfo) {
+        package init?(_ info: CGBitmapInfo) {
             let order = info.intersection(.byteOrderMask)
             let little = order == .byteOrder32Little
             guard order.isEmpty || order == .byteOrder32Big || little, let alpha = info.alphaInfo else { return nil }

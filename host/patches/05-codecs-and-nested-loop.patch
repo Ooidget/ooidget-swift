@@ -1,0 +1,215 @@
+diff --git a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+--- a/ooidget-native/app/CMakeLists.txt
++++ b/ooidget-native/app/CMakeLists.txt
+@@ -15,7 +15,7 @@
+     message(FATAL_ERROR "OOIDGET_APP builds the libraries into ooidget_app: OOIDGET_SHARED=OFF")
+ endif()
+ 
+-set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp src/InputApi.cpp src/RasterApi.cpp)
++set(OOIDGET_APP_SOURCES src/App.cpp src/CApi.cpp src/DesktopFrame.cpp src/Document.cpp src/ImageCache.cpp src/Modules.cpp src/Png.cpp src/Assets.cpp src/Platform.cpp src/Slots.cpp src/NestedSlot.cpp src/Timers.cpp src/FileDialogs.cpp src/Reveal.cpp src/Focus.cpp src/DrawList.cpp src/DrawListApi.cpp src/InputApi.cpp src/RasterApi.cpp src/CodecApi.cpp)
+ find_package(Threads REQUIRED)   # (SettingsWatch's thread: Platform.cpp)
+ if(UNIX AND NOT APPLE)   # (the desktop's settings portal: where it puts a window's buttons)
+     find_package(PkgConfig REQUIRED)
+@@ -30,6 +30,11 @@
+ add_library(ooidget_app SHARED ${OOIDGET_APP_SOURCES})
+ target_include_directories(ooidget_app PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+ target_include_directories(ooidget_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../compat")   # (FrameShape.h)
++find_package(JPEG)   # (CodecApi.cpp: JPEG encoding; without it a picture is encoded as PNG only)
++if(JPEG_FOUND)
++    target_compile_definitions(ooidget_app PRIVATE OOIDGET_HAVE_JPEG)
++    target_link_libraries(ooidget_app PRIVATE JPEG::JPEG)
++endif()
+ target_link_libraries(ooidget_app PRIVATE ooidget_ui_kit ooidget_toolkit ooidget_harfbuzz qjs Threads::Threads $<$<TARGET_EXISTS:ZLIB::ZLIB>:ZLIB::ZLIB>
+                                           $<$<TARGET_EXISTS:PkgConfig::OOIDGET_APP_DBUS>:PkgConfig::OOIDGET_APP_DBUS>)
+ set_target_properties(ooidget_app PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+diff --git a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -456,6 +456,18 @@
+  * holds: premultiplied, 8 bits a component, RGBA or (bgra) BGRA in memory, rows stride bytes apart. Only the region
+  * x, y, w, h (within the pixels) is drawn into and read; nothing outside it changes. At most 16384 a side and 2^26
+  * pixels. No window; the app's faces. Any thread, one call at a time. 1, or 0 with the reason in oo_app_last_error. */
++/* The run loop, from inside a call that is waiting for something (a modal dialog's answer): messages are dispatched until
++ * done(ctx) says it is time, checked first and after each message; 1, or 0 when the app is quitting (the quit is passed on
++ * to the outer loop). UI thread. */
++OO_APP_API int oo_app_run_nested(OoApp* app, int (*done)(void* ctx), void* ctx);
++/* A picture's bytes (PNG, JPEG, GIF, BMP... as the host reads them) as width x height straight RGBA from the top, in memory
++ * the caller frees with oo_free. 1, or 0 with the reason in oo_app_last_error. Any thread. */
++OO_APP_API int oo_image_decode(const uint8_t* bytes, size_t length, int* width, int* height, uint8_t** rgba);
++/* Straight RGBA pixels (rows stride bytes apart) as a PNG (format 0) or a JPEG (1, with quality 1 to 100, over white; only
++ * where the host was built with libjpeg), in memory the caller frees with oo_free. Any thread. */
++OO_APP_API int oo_image_encode(const uint8_t* rgba, int width, int height, int stride, int format, int quality, uint8_t** out,
++                               size_t* out_length);
++OO_APP_API void oo_free(void* pointer);
+ OO_APP_API int oo_app_draw_list_pixels(OoApp* app, const uint8_t* list, size_t length, int width, int height, int stride,
+                                        uint8_t* pixels, int bgra, int x, int y, int w, int h);
+ 
+diff --git a/ooidget-native/app/src/CodecApi.cpp b/ooidget-native/app/src/CodecApi.cpp
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/app/src/CodecApi.cpp
+@@ -0,0 +1,164 @@
++// Pictures and a nested run loop, for what the adapters give Apple-named frameworks: ImageIO's decoding and encoding
++// (Core Graphics' images, AppKit's NSImage) and AppKit's modal loop (NSAlert.runModal, NSOpenPanel.runModal).
++#define OOIDGET_APP_BUILD
++#include "ooidget_app.h"
++#include "App.h"
++#include <cstdlib>
++#include <cstring>
++#include <stdexcept>
++// (the host's own stb_image is in the canvas library: this copy's symbols are in a namespace of its own, so the two do not
++//  meet at link time. What stb_image includes comes first, outside it)
++#include <assert.h>
++#include <limits.h>
++#include <math.h>
++#include <stdarg.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++namespace oo_codec {
++#define STB_IMAGE_STATIC
++#define STB_IMAGE_IMPLEMENTATION
++#include "nanovg/stb_image.h"
++}
++using oo_codec::stbi_info_from_memory;
++using oo_codec::stbi_load_from_memory;
++using oo_codec::stbi_uc;
++#include "Png.h"
++#ifdef OOIDGET_HAVE_JPEG
++#include <jpeglib.h>
++#endif
++
++namespace {
++template <class R, class F> R guard(R failed, F&& f) noexcept
++{
++    try {
++        return f();
++    } catch (const std::exception& e) {
++        ooidget_app::setError(e.what());
++    } catch (...) {
++        ooidget_app::setError("an unknown failure");
++    }
++    return failed;
++}
++}
++
++extern "C" {
++OO_APP_API int oo_app_run_nested(OoApp* app, int (*done)(void*), void* ctx)
++{
++    return guard(0, [&] {
++        if (!app || !done) throw std::invalid_argument("no app, or nothing to say when to stop");
++        // (messages come to windows: with none open, a timer is dropped, a post is refused, and nothing would end this)
++        if (app->windows.empty()) throw std::runtime_error("no window is open: nothing could end a nested loop");
++        MSG msg;
++        // (the run loop's own, until `done` says so: checked before each wait, and after each message, which is what
++        //  an answer to a dialog, a timer or a posted call arrives as)
++        while (!done(ctx)) {
++            if (GetMessageW(&msg, nullptr, 0, 0) <= 0) {
++                // (the app is quitting: the outer loop must see it too)
++                PostQuitMessage(0);
++                return 0;
++            }
++            TranslateMessage(&msg);
++            DispatchMessageW(&msg);
++            app->sweep();
++            // (the windows were closed from inside: the last message has come, and no more will)
++            if (app->windows.empty() && !done(ctx)) throw std::runtime_error("the last window closed while the loop waited");
++        }
++        return 1;
++    });
++}
++
++OO_APP_API int oo_image_decode(const uint8_t* bytes, size_t length, int* width, int* height, uint8_t** rgba)
++{
++    return guard(0, [&] {
++        if (!bytes || !width || !height || !rgba || length == 0 || length > (size_t)INT32_MAX)
++            throw std::invalid_argument("picture bytes, and where to put its size and pixels");
++        int w = 0, h = 0, comps = 0;
++        // (a picture of more than 2^28 pixels is refused: the pixels are four bytes each)
++        if (!stbi_info_from_memory(bytes, (int)length, &w, &h, &comps) || w <= 0 || h <= 0 || (int64_t)w * h > (1 << 28))
++            throw std::runtime_error("not a picture of a kind it reads, or too large");
++        stbi_uc* pixels = stbi_load_from_memory(bytes, (int)length, &w, &h, &comps, 4);
++        if (!pixels) throw std::runtime_error("the picture could not be decoded");
++        *width = w;
++        *height = h;
++        *rgba = pixels;   // (straight RGBA, from the top; oo_free)
++        return 1;
++    });
++}
++
++OO_APP_API int oo_image_encode(const uint8_t* rgba, int width, int height, int stride, int format, int quality, uint8_t** out,
++                               size_t* outLength)
++{
++    return guard(0, [&] {
++        if (!rgba || !out || !outLength || width <= 0 || height <= 0 || stride < width * 4 || (int64_t)width * height > (1 << 28))
++            throw std::invalid_argument("straight RGBA pixels of a size, rows at least 4 bytes a pixel apart");
++        if (format == 0) {
++            std::vector<uint32_t> bgra((size_t)width * height);
++            for (int y = 0; y < height; ++y)
++                for (int x = 0; x < width; ++x) {
++                    const uint8_t* p = rgba + (size_t)y * stride + (size_t)x * 4;
++                    // (encodePng reads the canvas's premultiplied pixels and writes them straight: premultiplied here)
++                    const uint32_t alpha = p[3];
++                    const auto pre = [alpha](uint32_t c) { return alpha == 255 ? c : (c * alpha + 127) / 255; };
++                    bgra[(size_t)y * width + x] = alpha << 24 | pre(p[0]) << 16 | pre(p[1]) << 8 | pre(p[2]);
++                }
++            const std::string png = ooidget_app::encodePng(bgra, (unsigned)width, (unsigned)height);
++            *out = (uint8_t*)std::malloc(png.size());
++            if (!*out) throw std::bad_alloc();
++            std::memcpy(*out, png.data(), png.size());
++            *outLength = png.size();
++            return 1;
++        }
++#ifdef OOIDGET_HAVE_JPEG
++        if (format == 1) {
++            jpeg_compress_struct cinfo;
++            jpeg_error_mgr jerr;
++            cinfo.err = jpeg_std_error(&jerr);
++            jerr.error_exit = [](j_common_ptr c) {
++                char text[JMSG_LENGTH_MAX];
++                (*c->err->format_message)(c, text);
++                throw std::runtime_error(std::string("JPEG: ") + text);
++            };
++            jpeg_create_compress(&cinfo);
++            unsigned char* buffer = nullptr;
++            unsigned long size = 0;
++            try {
++                jpeg_mem_dest(&cinfo, &buffer, &size);
++                cinfo.image_width = (JDIMENSION)width;
++                cinfo.image_height = (JDIMENSION)height;
++                cinfo.input_components = 3;
++                cinfo.in_color_space = JCS_RGB;
++                jpeg_set_defaults(&cinfo);
++                jpeg_set_quality(&cinfo, quality < 1 ? 1 : quality > 100 ? 100 : quality, TRUE);
++                jpeg_start_compress(&cinfo, TRUE);
++                std::vector<uint8_t> row((size_t)width * 3);
++                for (int y = 0; y < height; ++y) {
++                    // (a JPEG has no alpha: drawn over white, as Core Graphics' does for a bitmap representation)
++                    for (int x = 0; x < width; ++x) {
++                        const uint8_t* p = rgba + (size_t)y * stride + (size_t)x * 4;
++                        const int a = p[3];
++                        for (int c = 0; c < 3; ++c) row[(size_t)x * 3 + c] = (uint8_t)((p[c] * a + 255 * (255 - a) + 127) / 255);
++                    }
++                    JSAMPROW r = row.data();
++                    jpeg_write_scanlines(&cinfo, &r, 1);
++                }
++                jpeg_finish_compress(&cinfo);
++            } catch (...) {
++                jpeg_destroy_compress(&cinfo);
++                std::free(buffer);
++                throw;
++            }
++            jpeg_destroy_compress(&cinfo);
++            *out = buffer;   // (malloc'd by libjpeg: oo_free)
++            *outLength = size;
++            return 1;
++        }
++#endif
++        throw std::invalid_argument("a format this host was built with: 0 PNG, 1 JPEG");
++    });
++}
++
++OO_APP_API void oo_free(void* pointer) { std::free(pointer); }
++}

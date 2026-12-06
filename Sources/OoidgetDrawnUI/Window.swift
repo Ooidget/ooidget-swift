@@ -28,6 +28,41 @@ public import OoidgetKit
     private static var root: String { "scene" }
     private static var slot: String { "scene" }
 
+    /// A panel of AppKit's as a request for the host's dialog, waited for in the host's own loop, as `runModal` waits.
+    private static func runFilePanel(_ application: Application, _ panel: NSSavePanel) -> [URL] {
+        let open = panel as? NSOpenPanel
+        let kind: FileDialogRequest.Kind =
+            open == nil ? .save : (open!.canChooseDirectories && !open!.canChooseFiles ? .folder : .open)
+        let filters =
+            panel.allowedContentTypes.isEmpty
+            ? []
+            : [
+                FileDialogRequest.Filter(
+                    name: "Files",
+                    patterns: panel.allowedContentTypes.flatMap { type in
+                        type._extensions.isEmpty ? [] : type._extensions.map { "*.\($0)" }
+                    })
+            ].filter { !$0.patterns.isEmpty }
+        let request = FileDialogRequest(
+            kind: kind, title: panel.title ?? panel.message ?? panel.prompt,
+            name: kind == .save ? panel.nameFieldStringValue : nil, directory: panel.directoryURL?.path,
+            filters: filters,
+            multiple: open?.allowsMultipleSelection ?? false)
+        var answer: FileDialogAnswer?
+        do {
+            try application.fileDialog(request) { answer = $0 }
+        } catch {
+            _Desktop._report("no file dialog: \(error)")
+            return []
+        }
+        guard application.runNested(until: { answer != nil }) else {
+            _Desktop._report("a file panel needs a host that can run its loop from inside a call (host/patches/05)")
+            return []
+        }
+        if case .chosen(let paths, _)? = answer { return paths.map { URL(fileURLWithPath: $0) } }
+        return []
+    }
+
     private static func bundle(_ size: CGSize) -> String {
         let widget = #"{"size":[\#(Int(size.width)),\#(Int(size.height))],"fit":"fill","layers":[{"slot":"\#(slot)"}]}"#
         return #"{"components":{"\#(root)":{"widget":\#(widget)}}}"#
@@ -74,6 +109,10 @@ public import OoidgetKit
         appKitWindow._displayAgain = { [weak self] in self?.askRefresh(after: Self.frameMs) }
         view.hoveredTooltip = { [weak self] id in self?.restOn(id) }
         _Desktop.copy = { [weak window] in window?.copy($0) ?? false }
+        _Desktop.runFilePanel = { [weak application] panel in
+            guard let application else { return [] }
+            return Self.runFilePanel(application, panel)
+        }
         _Desktop.reveal = { [weak application] url in
             do {
                 try application?.reveal(path: url.path, select: true) { answer in

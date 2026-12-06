@@ -56,7 +56,9 @@ if appleNamedModules {
         .target(name: "OoidgetQuartzCore", dependencies: ["OoidgetCoreGraphics"]),
         .target(name: "QuartzCore", dependencies: ["OoidgetQuartzCore"]),
         .testTarget(name: "OoidgetQuartzCoreTests", dependencies: ["OoidgetQuartzCore", "OoidgetCoreGraphics"]),
-        .target(name: "OoidgetAppKit", dependencies: ["OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore"]),
+        .target(
+            name: "OoidgetAppKit",
+            dependencies: ["OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore", "OoidgetUTType"]),
         // (libsecret: the desktop's secret service. Apple's own Security is there on Apple's systems)
         .systemLibrary(name: "CLibSecret", pkgConfig: "libsecret-1"),
         .target(
@@ -73,7 +75,7 @@ if appleNamedModules {
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
         .testTarget(
             name: "OoidgetAppKitTests",
-            dependencies: ["OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore"]),
+            dependencies: ["OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore", "OoidgetUTType"]),
         .testTarget(name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting"]),
     ]
 }
