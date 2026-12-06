@@ -16,6 +16,9 @@ public import Foundation
     public static let willCloseNotification = Notification.Name("NSWindowWillCloseNotification")
 
     public var title = ""
+    /// Its delegate, which also takes the actions nothing in the window takes (`NSApplication.sendAction`).
+    public weak var delegate: (any NSWindowDelegate)?
+    var _actionDelegate: NSObject? { delegate as? NSObject }
     public let styleMask: StyleMask
     public private(set) var isVisible = true
     public var isKeyWindow: Bool { isVisible }
@@ -249,6 +252,12 @@ public import Foundation
 @MainActor open class NSApplication: NSResponder {
     public static let shared = NSApplication()
     public private(set) var windows: [NSWindow] = []
+    /// Its delegate, last to be offered an action no responder took.
+    public weak var delegate: (any NSApplicationDelegate)?
+    var _actionDelegate: NSObject? { delegate as? NSObject }
+    /// The window that has the keys: the last opened of those shown. (One host window has the keys at a time; which, the
+    /// host does not say yet.)
+    public var keyWindow: NSWindow? { windows.last { $0.isKeyWindow } }
 
     func opened(_ window: NSWindow) { windows.append(window) }
     func closed(_ window: NSWindow) { windows.removeAll { $0 === window } }
@@ -258,6 +267,12 @@ public import Foundation
         kept.window?.sendEvent(kept)
     }
 }
+
+/// What a window tells its delegate. Its methods come as the windows that call them do.
+@MainActor public protocol NSWindowDelegate: AnyObject {}
+
+/// What the application tells its delegate.
+@MainActor public protocol NSApplicationDelegate: AnyObject {}
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @MainActor public var NSApp: NSApplication { .shared }
