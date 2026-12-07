@@ -245,9 +245,9 @@ private struct Popover<Base: View, Content: View>: Primitive {
         let node = context.child("base").single(base)
         if isPresented.wrappedValue {
             let binding = isPresented
+            let anchor = Presentation.Anchor(box: box, edge: edge)
             context.present(
-                "popover", anchor: .init(box: box, edge: edge), close: { binding.wrappedValue = false }
-            ) { $0.single(content()) }
+                "popover", anchor: anchor, close: { binding.wrappedValue = false }, content: { $0.single(content()) })
         }
         return [
             AroundNode(node) { node, rect, canvas in
