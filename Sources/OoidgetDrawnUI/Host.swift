@@ -18,6 +18,8 @@ public struct RenderedFrame {
     public let lines: [TextLine]
     public let missingSymbols: [String]
     public let title: String
+    /// The names of the pictures the list draws (`_CGPictures`).
+    public var pictures: Set<String> = []
 
     /// The last part shown (the one on top) of this role whose words are, or else start with, `label`.
     public func element(_ label: String, role: String? = nil) -> Element? {
@@ -182,7 +184,7 @@ public struct RenderedFrame {
         return RenderedFrame(
             bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,
             lines: canvas.lines,
-            missingSymbols: canvas.missingSymbols, title: pass.title ?? "")
+            missingSymbols: canvas.missingSymbols, title: pass.title ?? "", pictures: canvas.pictures)
     }
 
     private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout Canvas) {

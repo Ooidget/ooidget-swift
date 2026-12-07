@@ -60,6 +60,7 @@ import OoidgetKit
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let frame = host.render(size: bounds.size, isDark: window?.appearance?._isDark ?? host.isDark)
         drawn = frame
+        context.pictureNames.formUnion(frame.pictures)
         context.draw(list: frame.bytes)
         passKeys()
     }

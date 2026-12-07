@@ -1,4 +1,5 @@
 public import Foundation
+public import OoidgetAppKit
 
 /// The spacing of a stack that names none.
 private let defaultSpacing: CGFloat = 8
@@ -85,14 +86,101 @@ final class DividerNode: Node {
 
 public struct Image: Primitive {
     let symbol: String
+    /// A picture of the app's own, and the size it has as points.
+    var picture: (image: CGImage, size: CGSize)?
+    var isResizable = false
+
     public init(systemName: String) { symbol = systemName }
+    public init(nsImage: NSImage) {
+        symbol = ""
+        if let image = nsImage._cgImage { picture = (image, nsImage.size) }
+    }
+    public init(decorative image: CGImage, scale: CGFloat) {
+        symbol = ""
+        picture = (image, CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
+    }
+    public init(_ image: CGImage, scale: CGFloat, label: Text) { self.init(decorative: image, scale: scale) }
+
+    /// A picture takes the room it is given (its aspect is kept by `aspectRatio` and its kin).
+    public func resizable() -> Image {
+        var copy = self
+        copy.isResizable = true
+        return copy
+    }
+    public func resizable(capInsets: EdgeInsets, resizingMode: ResizingMode = .stretch) -> Image { resizable() }
+    public enum ResizingMode: Sendable { case tile, stretch }
+    public enum Interpolation: Sendable { case none, low, medium, high }
+    public func interpolation(_ interpolation: Interpolation) -> Image { self }
+    public func antialiased(_ isAntialiased: Bool) -> Image { self }
+
     func nodes(_ context: Context) -> [Node] {
         let environment = context.environment
+        if let picture {
+            return [PictureNode(image: picture.image, natural: picture.size, resizable: isResizable)]
+        }
         return [
             SymbolNode(
                 name: symbol, size: (environment.font ?? .body).size,
                 color: environment.foreground?._color ?? .primary, tint: environment.tint)
         ]
+    }
+}
+
+public enum ContentMode: Sendable { case fit, fill }
+
+extension View {
+    /// A picture that is resizable keeps its shape within (`fit`) or over (`fill`) the room it is offered.
+    public func aspectRatio(_ ratio: CGFloat? = nil, contentMode: ContentMode) -> some View {
+        wrapped { node, _ in
+            if let picture = node.find(PictureNode.self) {
+                picture.mode = contentMode
+                if let ratio, ratio > 0 { picture.ratio = Double(ratio) }
+            }
+            return node
+        }
+    }
+    public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
+    public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
+}
+
+/// A picture of the app's own in a box.
+final class PictureNode: Node {
+    let image: CGImage
+    let natural: CGSize
+    let resizable: Bool
+    var mode: ContentMode?
+    var ratio: Double?
+
+    init(image: CGImage, natural: CGSize, resizable: Bool) {
+        self.image = image
+        self.natural = natural
+        self.resizable = resizable
+    }
+
+    private var shape: Double {
+        ratio ?? (natural.height > 0 ? Double(natural.width / natural.height) : 1)
+    }
+
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        guard resizable else { return natural }
+        let (w, h) = (proposal.width, proposal.height)
+        switch (w, h) {
+        case (nil, nil): return natural
+        case (let w?, nil): return CGSize(width: w, height: w / shape)
+        case (nil, let h?): return CGSize(width: h * shape, height: h)
+        case (let w?, let h?):
+            guard mode == .fit else { return CGSize(width: w, height: h) }
+            let scale = min(w / shape, h)
+            return CGSize(width: scale * shape, height: scale)
+        }
+    }
+
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let name = _CGPictures.register(image)
+        canvas.pictures.insert(name)
+        canvas.painter.image(
+            name, in: rect, fit: !resizable ? .stretch : (mode == .fill ? .fill : (mode == .fit ? .fit : .stretch)))
     }
 }
 

@@ -203,3 +203,57 @@ extension View {
         gestured(SpatialTapGesture(count: count).onEnded { action($0.location) })
     }
 }
+
+extension View {
+
+    public func popover<Content: View>(
+        isPresented: Binding<Bool>, arrowEdge: Edge = .top, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        popoverBody(isPresented, arrowEdge, content)
+    }
+
+    private func popoverBody<Content: View>(
+        _ isPresented: Binding<Bool>, _ edge: Edge, _ content: @escaping () -> Content
+    )
+        -> some View
+    {
+        Popover(base: self, isPresented: isPresented, edge: edge, content: content)
+    }
+
+    public func popover<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, arrowEdge: Edge = .top, @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        Popover(
+            base: self,
+            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
+            edge: arrowEdge
+        ) {
+            if let shown = item.wrappedValue { content(shown) }
+        }
+    }
+}
+
+/// A view and the popover it holds.
+private struct Popover<Base: View, Content: View>: Primitive {
+    let base: Base
+    let isPresented: Binding<Bool>
+    let edge: Edge
+    @ViewBuilder let content: () -> Content
+
+    func nodes(_ context: Context) -> [Node] {
+        let box: AnchorBox = context.graph.storage(context.path + "/popover-anchor", initial: AnchorBox()).value
+        let node = context.child("base").single(base)
+        if isPresented.wrappedValue {
+            let binding = isPresented
+            context.present(
+                "popover", anchor: .init(box: box, edge: edge), close: { binding.wrappedValue = false }
+            ) { $0.single(content()) }
+        }
+        return [
+            AroundNode(node) { node, rect, canvas in
+                box.rect = rect
+                node.place(rect, &canvas)
+            }
+        ]
+    }
+}

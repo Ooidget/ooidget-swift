@@ -6,6 +6,19 @@ struct Presentation {
     var node: Node
     /// What Escape does where nothing in it takes it.
     var cancel: @MainActor () -> Void
+    /// A popover: where its view is, and which side of it the popover opens on. Without one, a sheet's centre and veil.
+    var anchor: Anchor?
+
+    struct Anchor {
+        let box: AnchorBox
+        let edge: Edge
+    }
+}
+
+/// Where a view was placed, for a popover to hang from.
+@MainActor final class AnchorBox {
+    var rect = CGRect.zero
+    nonisolated init() {}
 }
 
 /// An alert's or a confirmation dialog's panel: a mark, the title, the message and the buttons.
@@ -63,7 +76,10 @@ struct AlertPanel<Message: View>: View {
 extension Context {
     /// `content` presented over the window, its `dismiss` closing it. Its place is taken first: what it presents itself
     /// lies over it.
-    func present(_ name: String, close: @escaping @MainActor () -> Void, content: (Context) -> Node) {
+    func present(
+        _ name: String, anchor: Presentation.Anchor? = nil, close: @escaping @MainActor () -> Void,
+        content: (Context) -> Node
+    ) {
         let at = pass.presentations.count
         var inner = child(name)
         inner.environment = EnvironmentValues()
@@ -72,13 +88,17 @@ extension Context {
         inner.environment.openWindow = environment.openWindow
         inner.environment.dismiss = DismissAction(action: close)
         let node = content(inner)
-        pass.presentations.insert(Presentation(node: node, cancel: close), at: at)
+        pass.presentations.insert(Presentation(node: node, cancel: close, anchor: anchor), at: at)
     }
 }
 
 /// The veil, the panel and its content of a presentation.
 @MainActor func drawPresentation(_ presentation: Presentation, _ canvas: inout Canvas) {
     let all = CGRect(origin: .zero, size: canvas.size)
+    if let anchor = presentation.anchor {
+        drawPopover(presentation, anchor, all, &canvas)
+        return
+    }
     canvas.region("veil \(canvas.layer)", all) { $0.blocks = true }
     canvas.fill(all, canvas.pick((0x000000, 0.18), (0x000000, 0.38)))
     let size = presentation.node.size(Proposal(all.size), canvas.measure)
@@ -143,4 +163,37 @@ extension Context {
         canvas.texts.append(item.title)
         top += 22
     }
+}
+
+/// A popover: no veil to see, but a click outside it closes it. It opens on the side of its view the edge names (the edge
+/// its arrow would be on), kept inside the window.
+@MainActor private func drawPopover(
+    _ presentation: Presentation, _ anchor: Presentation.Anchor, _ all: CGRect, _ canvas: inout Canvas
+) {
+    canvas.region("veil \(canvas.layer)", all) {
+        $0.blocks = true
+        $0.press = presentation.cancel
+    }
+    let size = presentation.node.size(Proposal(all.size), canvas.measure)
+    let (width, height) = (min(size.width, all.width), min(size.height, all.height))
+    let at = anchor.box.rect
+    let gap = 6.0
+    var x = at.midX - width / 2
+    var y = at.maxY + gap
+    switch anchor.edge {
+    case .leading:
+        (x, y) = (at.maxX + gap, at.midY - height / 2)
+    case .trailing:
+        (x, y) = (at.minX - gap - width, at.midY - height / 2)
+    case .bottom:
+        y = at.minY - gap - height
+    default: break
+    }
+    let panel = CGRect(
+        x: min(max(x, 8), max(8, all.width - width - 8)).rounded(),
+        y: min(max(y, 8), max(8, all.height - height - 8)).rounded(), width: width, height: height)
+    canvas.shadow(panel, radius: 10, alpha: 0.3, blur: 24, y: 8)
+    canvas.fill(panel, canvas.pick((0xf6f6f6, 1), (0x2c2c2e, 1)), radius: 10)
+    canvas.clipped(panel, radius: 10) { canvas in presentation.node.place(panel, &canvas) }
+    canvas.border(panel, canvas.pick((0x000000, 0.12), (0xffffff, 0.16)), radius: 10, width: 0.5)
 }

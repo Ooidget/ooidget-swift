@@ -4,14 +4,6 @@ import OoidgetAppKit
 // Modifiers and small types the app's views use that change nothing drawn here (no animation, no hierarchy of materials),
 // or that follow a few simple rules. Each says which.
 
-extension Edge {
-    // (a transition's edge is not told apart: nothing is animated)
-    public static let top = Edge()
-    public static let leading = Edge()
-    public static let bottom = Edge()
-    public static let trailing = Edge()
-}
-
 extension UnitPoint {
     public static let center = UnitPoint(x: 0.5, y: 0.5)
     public static let zero = UnitPoint(x: 0, y: 0)
@@ -199,5 +191,13 @@ extension View {
             }
             return node
         }
+    }
+}
+
+public struct EdgeInsets: Equatable, Sendable {
+    public var top, leading, bottom, trailing: CGFloat
+    public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
+    public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) {
+        (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing)
     }
 }

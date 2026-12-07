@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetCoreGraphics
 import OoidgetKit
 import Testing
 
@@ -120,5 +121,42 @@ private struct Dragging: View {
             event(view, "up", 180, 120)
         }
         #expect(view.texts.contains { $0.hasSuffix("doubles: 1") })
+    }
+}
+
+private struct Popping: View {
+    @State var open = false
+    var body: some View {
+        VStack {
+            Button("Choose…") { open = true }
+                .popover(isPresented: $open, arrowEdge: .leading) { Text("In the popover").padding(12) }
+            Text(open ? "open" : "closed")
+        }
+    }
+}
+
+@MainActor @Suite struct PopoverAndPictureTests {
+    @Test func aPopoverOpensBesideItsViewAndClosesOnAClickOutside() throws {
+        let view = try Driven(Popping(), size: CGSize(width: 360, height: 320))
+        #expect(!view.texts.contains("In the popover"))
+        view.click(try view.element("Choose…"))
+        #expect(view.texts.contains("In the popover") && view.texts.contains("open"))
+        let button = try view.element("Choose…").frame
+        let said = try #require(view.frame.lines.first { $0.words == "In the popover" }).frame
+        // (arrow edge leading: it opens to the right of the button)
+        #expect(said.minX > button.maxX)
+        view.host.click(CGPoint(x: 350, y: 310))
+        #expect(view.texts.contains("closed") && !view.texts.contains("In the popover"))
+    }
+
+    @Test func aPictureKeepsItsShapeAndIsNamedInTheFrame() throws {
+        let picture = try #require(CGImage(straightRGBA: [255, 0, 0, 255, 0, 0, 255, 255], width: 1, height: 2))
+        let view = try Driven(
+            Image(decorative: picture, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(width: 40, height: 40)
+        )
+        #expect(view.frame.pictures.count == 1)
+        let tall = try Driven(
+            Image(decorative: picture, scale: 1).resizable().scaledToFit().frame(width: 40, height: 40))
+        #expect(!tall.frame.bytes.isEmpty)
     }
 }
