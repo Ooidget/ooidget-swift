@@ -57,6 +57,12 @@ extension Toggle where Label == Text {
     }
 }
 
+extension Toggle where Label == OoidgetDrawnUI.Label<Text, Image> {
+    public init<S: StringProtocol>(_ title: S, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
+    }
+}
+
 final class ToggleNode: Node {
     let id: String
     let label: Node

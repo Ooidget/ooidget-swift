@@ -44,6 +44,11 @@ public struct SymbolEffect: Sendable {
     public static let scale = SymbolEffect()
     public static let appear = SymbolEffect()
     public static let disappear = SymbolEffect()
+    public static let rotate = SymbolEffect()
+    public static let wiggle = SymbolEffect()
+    public static let breathe = SymbolEffect()
+    public var clockwise: SymbolEffect { self }
+    public var counterClockwise: SymbolEffect { self }
     public var iterative: SymbolEffect { self }
     public var cumulative: SymbolEffect { self }
     public var reversing: SymbolEffect { self }

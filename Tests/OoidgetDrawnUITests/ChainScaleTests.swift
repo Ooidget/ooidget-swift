@@ -114,3 +114,22 @@ import Testing
         _ = LongChain().body
     }
 }
+
+/// What a window's toolbar writes: each form must exist, or the compiler gives up on the whole body with a time-out
+/// instead of naming the one that does not.
+@MainActor private struct ToolbarForms: View {
+    @State var on = false
+    var body: some View {
+        Text("x").toolbar {
+            ToolbarItemGroup(placement: .principal) {
+                Toggle("Canvas", systemImage: "rectangle.dashed", isOn: $on)
+                Label("Restart", systemImage: "arrow.counterclockwise").symbolEffect(
+                    .rotate.counterClockwise, value: on)
+            }
+        }
+    }
+}
+
+@Suite struct ToolbarFormsTests {
+    @Test @MainActor func aToolbarOfIconTogglesTypeChecks() { _ = ToolbarForms().body }
+}
