@@ -42,11 +42,24 @@ if appleNamedModules {
     // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
     package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies.append("OoidgetCoreGraphics")
-    for name in ["SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore"] {
+    for name in [
+        "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
+    ] {
         package.products.append(.library(name: name, targets: [name]))
     }
     package.products.append(.library(name: "OoidgetDrawnUI", targets: ["OoidgetDrawnUI"]))
+    // (Combine's publishers and ObservableObject, as OpenCombine has them: apps ask for Combine by Apple's name)
+    package.dependencies.append(
+        .package(
+            url: "https://github.com/OpenCombine/OpenCombine.git", revision: "1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b")
+    )
     package.targets += [
+        .target(
+            name: "Combine",
+            dependencies: [
+                .product(name: "OpenCombine", package: "OpenCombine"),
+                .product(name: "OpenCombineFoundation", package: "OpenCombine"),
+            ]),
         // (Core Graphics and simd link nothing of the host: a package's engine may take them alone)
         .target(name: "OoidgetCoreGraphics"),
         .target(name: "CoreGraphics", dependencies: ["OoidgetCoreGraphics"]),
@@ -68,7 +81,7 @@ if appleNamedModules {
             name: "OoidgetSecurityTests",
             dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .target(name: "OoidgetUTType"),
-        .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType"]),
+        .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine"]),
         .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit"]),
         .target(name: "AppKit", dependencies: ["OoidgetAppKit"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
@@ -76,6 +89,7 @@ if appleNamedModules {
         .testTarget(
             name: "OoidgetAppKitTests",
             dependencies: ["OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore", "OoidgetUTType"]),
-        .testTarget(name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting"]),
+        .testTarget(
+            name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting", "Combine"]),
     ]
 }

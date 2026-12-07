@@ -33,6 +33,12 @@ public struct EnvironmentValues {
     public internal(set) var openWindow = OpenWindowAction { id in
         _Desktop._report("openWindow(id: \(id)): no scene of that name can be opened yet")
     }
+    public internal(set) var openSettings = OpenSettingsAction {
+        _Desktop._report("openSettings(): the app has no Settings scene open")
+    }
+    public internal(set) var dismissWindow = DismissWindowAction { _ in }
+    public internal(set) var appearsActive = true
+    public var undoManager: UndoManager?
     public var openURL = OpenURLAction { _ in .systemAction }
     public internal(set) var colorScheme = ColorScheme.light
     public internal(set) var accessibilityReduceMotion = false

@@ -90,8 +90,14 @@ extension MenuStyle where Self == BorderlessButtonMenuStyle {
 extension MenuStyle where Self == DefaultMenuStyle { public static var automatic: DefaultMenuStyle { .init() } }
 
 /// A key, as the keyboard sends it.
-public struct KeyEquivalent: Hashable, Sendable {
+public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
+    /// A character's key: a letter's is its capital's, as a PC's keys are numbered.
+    public init(_ character: Character) {
+        code = Int(String(character).uppercased().unicodeScalars.first?.value ?? 0)
+    }
+    public init(extendedGraphemeClusterLiteral value: Character) { self.init(value) }
+    init(code: Int) { self.code = code }
     public static let escape = KeyEquivalent(code: VirtualKey.escape)
     public static let `return` = KeyEquivalent(code: VirtualKey.enter)
     public static let tab = KeyEquivalent(code: VirtualKey.tab)
@@ -123,6 +129,16 @@ public struct KeyPress: Sendable {
 }
 
 extension View {
+    /// A key for the view's button when it is a named key alone (Return, Escape); with others it is accepted and not used.
+    public func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = []) -> some View {
+        wrapped { node, _ in
+            if modifiers.isEmpty, [VirtualKey.enter, VirtualKey.escape].contains(key.code) {
+                node.find(ButtonNode.self)?.shortcut = KeyboardShortcut(key: key.code)
+            }
+            return node
+        }
+    }
+
     /// Accepted: stacks give each child its own share.
     public func layoutPriority(_ value: Double) -> some View { environment(changing: { _ in }) }
 

@@ -303,7 +303,8 @@ public import Foundation
 @MainActor public protocol NSWindowDelegate: AnyObject {}
 
 /// What the application tells its delegate.
-@MainActor public protocol NSApplicationDelegate: AnyObject {}
+/// (`init()`: an app's delegate is made by its type, as `NSApplicationDelegateAdaptor` is given.)
+@MainActor public protocol NSApplicationDelegate: AnyObject { init() }
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @MainActor public var NSApp: NSApplication { .shared }

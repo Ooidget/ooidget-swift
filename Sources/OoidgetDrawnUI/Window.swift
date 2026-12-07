@@ -6,7 +6,7 @@ public import OoidgetKit
 /// one slot over all of it. The slot is filled with the window's draw list, its input goes to the window as AppKit's
 /// events, and a change asks for another frame.
 @MainActor public final class SceneWindow<Root: View> {
-    public let window: Window
+    public let window: OoidgetKit.Window
     public let view: ViewHost<Root>
     /// The window as AppKit has it.
     public let appKitWindow: NSWindow
@@ -73,7 +73,7 @@ public import OoidgetKit
         _ application: Application, title: String, view root: Root, size: CGSize, dark: Bool? = nil
     ) throws {
         try self.init(application, view: root, size: size, dark: dark) { bundle in
-            try Window(
+            try OoidgetKit.Window(
                 application, title: title, width: Int(size.width), height: Int(size.height), bundle: bundle,
                 root: Self.root)
         }
@@ -85,14 +85,15 @@ public import OoidgetKit
     public convenience init(headless application: Application, view root: Root, size: CGSize, dark: Bool = false) throws
     {
         try self.init(application, view: root, size: size, dark: dark) { bundle in
-            try Window(
+            try OoidgetKit.Window(
                 headless: application, width: Int(size.width), height: Int(size.height), bundle: bundle, root: Self.root
             )
         }
     }
 
     private init(
-        _ application: Application, view root: Root, size: CGSize, dark: Bool?, open: (String) throws -> Window
+        _ application: Application, view root: Root, size: CGSize, dark: Bool?,
+        open: (String) throws -> OoidgetKit.Window
     ) throws {
         guard DrawListHost.isAvailable else {
             throw OoidgetError(description: "a drawn view needs a host built with ooidget-swift's host/patches")
