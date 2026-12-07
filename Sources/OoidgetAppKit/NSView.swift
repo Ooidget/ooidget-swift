@@ -172,6 +172,10 @@ import Synchronization
     open func discardCursorRects() {}
     open var menu: NSMenu?
     open func menu(for event: NSEvent) -> NSMenu? { menu }
+    open override func rightMouseDown(with event: NSEvent) {
+        guard let menu = menu(for: event), !menu.items.isEmpty else { return super.rightMouseDown(with: event) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
     /// The size its content asks for: its own where it has one, else what it is.
     open var fittingSize: CGSize {
         let own = intrinsicContentSize

@@ -60,6 +60,9 @@ public import OoidgetKit
                 "a file panel needs the host's loop run from inside a call, on the UI thread (host/patches/05)")
             return []
         }
+        if case .unavailable(let reason)? = answer {
+            _Desktop._report("no file dialog: \(reason ?? "none can be shown")")
+        }
         if case .chosen(let paths, _)? = answer { return paths.map { URL(fileURLWithPath: $0) } }
         return []
     }
@@ -116,6 +119,14 @@ public import OoidgetKit
             let pace = FramePace(application, ms: ms, tick: tick)
             pace.next()
             return { pace.stop() }
+        }
+        _Desktop.showMenu = { menu, location, view, closed in
+            // (in the window's own content, so that nothing cuts it off)
+            guard let content = view.window?.contentView as? any MenuShowing else {
+                _Desktop._report("a menu is not shown: the window's content cannot draw one")
+                return closed()
+            }
+            content.show(menu, at: view.convert(location, to: content), closed: closed)
         }
         _Desktop.runFilePanel = { [weak application] panel in
             guard let application else { return [] }
@@ -186,7 +197,7 @@ public import OoidgetKit
         /// The first window a process opens starts the script (`OOIDGET_SCRIPT`); its steps go to the newest window.
 
         /// With `OOIDGET_SCRIPT` set to a file, its lines are done in turn on this window, as a person would: `wait <ms>`,
-        /// `move <x> <y>`, `click <x> <y>`, `down <x> <y>`, `up <x> <y>`, `type <text>`, `key <code> [held]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
+        /// `move <x> <y>`, `click <x> <y>`, `down <x> <y>`, `up <x> <y>`, `right <x> <y>`, `wheel <x> <y> <dx> <dy> [held]`, `type <text>`, `key <code> [held]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
         /// with no input device and no capture of any screen.
         private func runScript() {
             let environment = ProcessInfo.processInfo.environment
@@ -216,6 +227,16 @@ public import OoidgetKit
                         target.sendInput(.down(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
                     case "up" where numbers.count == 2:
                         target.sendInput(.up(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                    case "right" where numbers.count == 2:
+                        target.sendInput(.context(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                    case "wheel" where numbers.count >= 4:
+                        // (where, the notches right and up, then what is held as for a key)
+                        let mask = numbers.count > 4 ? Int(exactly: numbers[4]) ?? 0 : 0
+                        let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
+                        target.sendInput(
+                            .wheel(
+                                x: numbers[0], y: numbers[1], w: 0, h: 0, dx: numbers[2], dy: numbers[3],
+                                modifiers: held))
                     case "snap" where words.count == 2:
                         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
                         try? target.writeSnapshot(to: "\(folder)/\(words[1]).png", scale: 1)

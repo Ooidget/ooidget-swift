@@ -30,6 +30,8 @@ public import OoidgetKit
 
     /// Shows a menu where it is asked for and says which item was chosen; nil when none is (or nothing shows menus).
     public static var popUp: ((NSMenu, CGPoint, NSView?) -> NSMenuItem?)?
+    /// A menu drawn in the view's window, which performs what is chosen; `closed` once it is gone.
+    public static var showMenu: ((NSMenu, CGPoint, NSView, _ closed: @escaping @MainActor () -> Void) -> Void)?
     /// Asks an alert's question and says how it was answered. Without it, the last button answers.
     public static var runAlert: ((NSAlert) -> NSApplication.ModalResponse)?
     /// Shows a file panel and says what it chose; empty for none. Without it, a panel is cancelled.
@@ -48,6 +50,8 @@ public import OoidgetKit
     public static var openDocument: ((URL, Bool, @escaping (AnyObject?, Bool, Error?) -> Void) -> Void)?
     /// Opens a copy of a file as an unsaved document.
     public static var duplicateDocument: ((URL, Bool, String?) throws -> AnyObject)?
+    /// Whether the app's documents are folders (packages).
+    public static var documentsArePackages = false
 
     public static func _report(_ what: String) {
         FileHandle.standardError.write(Data("ooidget adapters: \(what)\n".utf8))

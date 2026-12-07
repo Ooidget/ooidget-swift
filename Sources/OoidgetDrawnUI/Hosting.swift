@@ -105,6 +105,12 @@ import OoidgetKit
         return bytes
     }
 
+    /// Before the menu's first frame: a key pressed meanwhile must not reach the view under it.
+    func takeKeysForMenu() {
+        guard let window, let held = window.firstResponder as? NSView, held !== self else { return }
+        if window.makeFirstResponder(self) { covered = held }
+    }
+
     /// A sheet, an alert or a menu takes the keys from an AppKit view under it, which has them back once it is gone (on
     /// a Mac they are a window of their own, and this one keeps who had its keys).
     private func passKeys() {
@@ -164,6 +170,8 @@ import OoidgetKit
         if !host.hasContext(at: convert(event.locationInWindow, from: nil)) { super.rightMouseDown(with: event) }
     }
     open override func rightMouseUp(with event: NSEvent) {
+        // (an AppKit view's menu is up: this is the release of the press that asked for it)
+        if host.hasMenu { return }
         if !pointer(event, { .context(x: $0, y: $1, w: $2, h: $3, modifiers: $4) }) { super.rightMouseUp(with: event) }
     }
     open override func scrollWheel(with event: NSEvent) {
@@ -189,5 +197,31 @@ import OoidgetKit
             !(0xf700...0xf8ff).contains(first.value)
         else { return nil }
         return text
+    }
+}
+
+/// An AppKit menu as the window's content draws menus: its items, a submenu's listed under its name.
+@MainActor func menuItems(of menu: NSMenu, under: String = "") -> [MenuItem] {
+    menu.items.flatMap { item -> [MenuItem] in
+        if item.isHidden { return [] }
+        if item.isSeparatorItem { return [MenuItem()] }
+        if let submenu = item.submenu { return menuItems(of: submenu, under: under + item.title + " ▸ ") }
+        return [
+            MenuItem(
+                title: under + item.title, selected: item.state == .on, enabled: item.isEnabled,
+                action: { item._perform() })
+        ]
+    }
+}
+
+/// What can draw an AppKit menu over itself.
+@MainActor protocol MenuShowing: NSView {
+    func show(_ menu: NSMenu, at point: CGPoint, closed: @escaping @MainActor () -> Void)
+}
+
+extension NSHostingView: MenuShowing {
+    func show(_ menu: NSMenu, at point: CGPoint, closed: @escaping @MainActor () -> Void) {
+        takeKeysForMenu()
+        host.show(menuItems(of: menu), at: point, closed: closed)
     }
 }

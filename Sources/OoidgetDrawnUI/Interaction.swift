@@ -14,6 +14,7 @@ struct OpenMenu {
     var items: [MenuItem]
     var origin: CGPoint
     var width = 0.0
+    var closed: (@MainActor () -> Void)?
 }
 
 /// What the person's input has made of the window, beside the views' own state: what is under the pointer, pressed,
@@ -26,7 +27,12 @@ struct OpenMenu {
     var focusReported: [String: Bool] = [:]
     var edits: [String: TextEdit] = [:]
     var scrolls: [String: CGPoint] = [:]
-    var menu: OpenMenu?
+    /// The menu that is open; the one closed or replaced is told once.
+    var menu: OpenMenu? {
+        didSet {
+            if let closed = oldValue?.closed, menu?.closed == nil { closed() }
+        }
+    }
     var tooltip: (id: String, text: String, at: CGPoint)?
     var pointer = CGPoint.zero
     var chooseFiles:

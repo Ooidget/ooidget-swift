@@ -284,6 +284,9 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
             if opened, let key { _OpenFiles.documents[key] = document }
         }
         _Desktop.newDocument = { show(make(), url: nil, title: "Untitled") }
+        _Desktop.documentsArePackages =
+            !Document.readableContentTypes.isEmpty
+            && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
         if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
             @MainActor func read(_ url: URL) throws -> Document {
                 guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {

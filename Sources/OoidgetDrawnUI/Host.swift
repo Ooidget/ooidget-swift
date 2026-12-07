@@ -141,6 +141,13 @@ public struct RenderedFrame {
         return true
     }
 
+    var hasMenu: Bool { interaction.menu != nil }
+
+    func show(_ items: [MenuItem], at point: CGPoint, closed: @escaping @MainActor () -> Void) {
+        interaction.menu = OpenMenu(items: items, origin: point, closed: closed)
+        changed?()
+    }
+
     /// The frame at the size and appearance of the view that is drawing it.
     func render(size: CGSize, isDark: Bool) -> RenderedFrame {
         rendering = true

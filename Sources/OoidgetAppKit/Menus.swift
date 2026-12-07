@@ -146,15 +146,26 @@ extension NSMenuDelegate {
         for item in items { item.submenu?.update() }
     }
 
-    /// Shows the menu where the pointer is, in a window; the host's menu where it has one (`_Desktop.popUp`). Returns
-    /// whether an item was chosen.
+    /// Shows the menu at a point of a view. With a menu of the host's own (`_Desktop.popUp`) the call waits and returns
+    /// whether an item was chosen. Drawn in the window (`_Desktop.showMenu`) it returns at once, with false, and the
+    /// item chosen later is performed then.
     @discardableResult open func popUp(positioning item: NSMenuItem?, at location: CGPoint, in view: NSView?) -> Bool {
         update()
         delegate?.menuWillOpen(self)
-        defer { delegate?.menuDidClose(self) }
-        guard let chosen = _Desktop.popUp?(self, location, view) else { return false }
-        chosen._perform()
-        return true
+        if let popUp = _Desktop.popUp {
+            defer { delegate?.menuDidClose(self) }
+            guard let chosen = popUp(self, location, view) else { return false }
+            chosen._perform()
+            return true
+        }
+        guard let view, let show = _Desktop.showMenu else {
+            _Desktop._report("a menu is not shown: there is no window to show it in")
+            delegate?.menuDidClose(self)
+            return false
+        }
+        // (held until it is closed, as the menu on screen is)
+        show(self, location, view) { self.delegate?.menuDidClose(self) }
+        return false
     }
 
     open class func popUpContextMenu(_ menu: NSMenu, with event: NSEvent, for view: NSView) {

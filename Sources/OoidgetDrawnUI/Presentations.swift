@@ -130,19 +130,31 @@ extension Context {
     let width = menu.items.reduce(120.0) {
         max($0, canvas.width($1.title, font) + lead + 24 + ($1.shortcut.map { canvas.width($0.words, font) + 24 } ?? 0))
     }.rounded(.up)
-    let height = menu.items.reduce(10.0) { $0 + ($1.isDivider ? 11 : 22) }
-    let x = max(4, min(Double(menu.origin.x), Double(all.width) - width - 4))
+    // (a menu taller than the window goes on in further columns, so that all of it is in reach)
+    let room = Double(all.height) - 8
+    var places: [(column: Int, top: Double)] = []
+    var (column, down, tallest) = (0, 5.0, 5.0)
+    for item in menu.items {
+        let tall = item.isDivider ? 11.0 : 22
+        if down + tall + 5 > room, down > 5 { (column, down) = (column + 1, 5) }
+        places.append((column, down))
+        down += tall
+        tallest = max(tallest, down)
+    }
+    let height = tallest + 5
+    let whole = width * Double(column + 1)
+    let left = max(4, min(Double(menu.origin.x), Double(all.width) - whole - 4))
     let y = max(4, min(Double(menu.origin.y), Double(all.height) - height - 4))
-    let panel = CGRect(x: x, y: y, width: width, height: height)
+    let panel = CGRect(x: left, y: y, width: whole, height: height)
     canvas.shadow(panel, radius: 10, alpha: 0.25, blur: 20, y: 6)
     canvas.fill(panel, canvas.pick((0xf4f4f4, 0.98), (0x2f2f31, 0.98)), radius: 10)
     canvas.border(panel, canvas.pick((0x000000, 0.1), (0xffffff, 0.14)), radius: 10, width: 0.5)
     canvas.region("menu", panel) { $0.blocks = true }
-    var top = y + 5
     for (index, item) in menu.items.enumerated() {
+        let x = left + width * Double(places[index].column)
+        let top = y + places[index].top
         if item.isDivider {
             canvas.fill(CGRect(x: x + 12, y: top + 5, width: width - 24, height: 1), canvas.rgba(.separator))
-            top += 11
             continue
         }
         let id = "menu item \(index)"
@@ -169,7 +181,6 @@ extension Context {
         }
         canvas.element("menuitem", item.title, row, enabled: item.enabled, selected: item.selected)
         canvas.texts.append(item.title)
-        top += 22
     }
 }
 

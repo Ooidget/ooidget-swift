@@ -110,6 +110,11 @@ extension NSObjectProtocol where Self: NSObject {
     open func openDocument(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
+        // (a document that is a folder, a package, is chosen as a folder: a file chooser would only go into it)
+        if _Desktop.documentsArePackages {
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+        }
         guard panel.runModal() == .OK else { return }
         for url in panel.urls { openDocument(withContentsOf: url, display: true) { _, _, _ in } }
     }
