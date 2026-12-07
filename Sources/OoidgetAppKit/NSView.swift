@@ -104,6 +104,18 @@ import Synchronization
         needsDisplay = true
     }
 
+    /// Where in the subviews a view goes: below or above another.
+    public func addSubview(_ view: NSView, positioned place: NSWindow.OrderingMode, relativeTo other: NSView?) {
+        addSubview(view)
+        guard let other, let at = subviews.firstIndex(where: { $0 === other }),
+            let mine = subviews.firstIndex(where: { $0 === view }), mine != at
+        else { return }
+        subviews.remove(at: mine)
+        let there = subviews.firstIndex(where: { $0 === other }) ?? at
+        subviews.insert(view, at: place == .below ? there : there + 1)
+        needsDisplay = true
+    }
+
     public func removeFromSuperview() {
         guard let parent = superview else { return }
         change(window: nil) {

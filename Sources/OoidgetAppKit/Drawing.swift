@@ -5,7 +5,7 @@ public import Foundation
     public let cgContext: CGContext
     public let isFlipped: Bool
 
-    package init(cgContext: CGContext, flipped: Bool) {
+    public init(cgContext: CGContext, flipped: Bool) {
         self.cgContext = cgContext
         isFlipped = flipped
     }
@@ -34,6 +34,8 @@ extension NSColor {
     public enum LineJoinStyle: Sendable { case miter, round, bevel }
 
     private var path = ListPath()
+    package var _outline: ListPath { path }
+    private var dash: (lengths: [CGFloat], phase: CGFloat)?
     public var lineWidth: CGFloat = 1
     public var lineCapStyle = LineCapStyle.butt
     public var lineJoinStyle = LineJoinStyle.miter
@@ -71,7 +73,20 @@ extension NSColor {
     }
 
     public func fill() { NSGraphicsContext.current?.cgContext.fill(path) }
+    /// Dashes for the next strokes: `count` lengths of line and gap.
+    public func setLineDash(_ pattern: [CGFloat]?, count: Int, phase: CGFloat) {
+        dash = pattern.map { (Array($0.prefix(count)), phase) }
+    }
     public func stroke() {
+        if let dash, let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.setLineDash(phase: dash.phase, lengths: dash.lengths)
+            defer { context.restoreGState() }
+            context.stroke(
+                path, width: Double(lineWidth), cap: Painter.Cap(rawValue: capCode) ?? .butt,
+                join: Painter.Join(rawValue: joinCode) ?? .miter)
+            return
+        }
         NSGraphicsContext.current?.cgContext.stroke(
             path, width: Double(lineWidth), cap: Painter.Cap(rawValue: capCode) ?? .butt,
             join: Painter.Join(rawValue: joinCode) ?? .miter)

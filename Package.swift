@@ -48,7 +48,7 @@ if appleNamedModules {
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
         "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit", "CoreMedia", "CoreVideo",
-        "IOSurface", "AVFoundation",
+        "IOSurface", "AVFoundation", "CoreText", "CoreImage", "os",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -66,6 +66,9 @@ if appleNamedModules {
         .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
         .target(name: "CoreLocation"),
+        .target(name: "CoreText", dependencies: ["AppKit", "CoreGraphics", "OoidgetCoreGraphics"]),
+        .target(name: "CoreImage", dependencies: ["CoreGraphics"]),
+        .target(name: "os"),
         .target(name: "IOSurface"),
         .target(name: "CoreVideo", dependencies: ["IOSurface"]),
         .target(name: "CoreMedia", dependencies: ["CoreVideo"]),
@@ -109,7 +112,10 @@ if appleNamedModules {
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
         .testTarget(
             name: "OoidgetAppKitTests",
-            dependencies: ["OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore", "OoidgetUTType"]),
+            dependencies: [
+                "OoidgetAppKit", "OoidgetKit", "OoidgetCoreGraphics", "OoidgetQuartzCore", "OoidgetUTType", "CoreText",
+                "CoreImage",
+            ]),
         .testTarget(
             name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting", "Combine"]),
     ]

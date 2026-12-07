@@ -24,12 +24,26 @@ public import Foundation
 
     open var size: CGSize
     open var isTemplate = false
+    /// How a stretchable image fills a rect larger than it is.
+    open var resizingMode = ResizingMode.stretch
+    /// What an image made to draw itself does, run when it is drawn (`init(size:flipped:drawingHandler:)`).
+    fileprivate var _handler: (@MainActor (CGRect) -> Bool)?
+    fileprivate var _handlerFlipped = false
     open var accessibilityDescription: String?
     open private(set) var _cgImage: CGImage?
 
     public init(size: CGSize) {
         self.size = size
         super.init()
+    }
+
+    /// An image that draws itself each time it is drawn, in its own space (`flipped`: y down) of `size`.
+    public convenience init(
+        size: CGSize, flipped: Bool, drawingHandler: @escaping @MainActor (CGRect) -> Bool
+    ) {
+        self.init(size: size)
+        _handler = drawingHandler
+        _handlerFlipped = flipped
     }
 
     public convenience init(cgImage: CGImage, size: CGSize) {
@@ -81,7 +95,22 @@ public import Foundation
     open func draw(in rect: CGRect) { draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1) }
 
     open func draw(in rect: CGRect, from fromRect: CGRect, operation: NSCompositingOperation, fraction: CGFloat) {
-        guard let context = NSGraphicsContext.current?.cgContext, let image = _cgImage else { return }
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if let handler = _handler {
+            // (drawn into the rect: its own space is scaled to it, turned over where the image and the place differ)
+            let outer = NSGraphicsContext.current
+            context.saveGState()
+            context.translateBy(x: rect.minX, y: rect.minY)
+            context.scaleBy(
+                x: size.width > 0 ? rect.width / size.width : 1, y: size.height > 0 ? rect.height / size.height : 1)
+            NSGraphicsContext.current = NSGraphicsContext(
+                cgContext: context, flipped: outer?.isFlipped ?? _handlerFlipped)
+            _ = handler(CGRect(origin: .zero, size: size))
+            NSGraphicsContext.current = outer
+            context.restoreGState()
+            return
+        }
+        guard let image = _cgImage else { return }
         context.draw(image, in: rect, alpha: fraction)
     }
 

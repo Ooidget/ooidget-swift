@@ -280,3 +280,20 @@ public enum _CGText {
         installed.withLock { $0.line }?(family, size, weight, italic)
     }
 }
+
+extension CGContext {
+    /// Not erased: a draw list only covers what is under it, so a rect is not made clear (the one thing of Core Graphics
+    /// that a list cannot say).
+    public func clear(_ rect: CGRect) {}
+}
+
+/// A source of bytes for a picture made from them.
+public final class CGDataProvider: @unchecked Sendable {
+    public let data: Data
+    public init?(data: CFData) { self.data = data as Data }
+}
+
+extension CGColorSpace {
+    /// The space as a property list for another picture to be made in it: not given here.
+    public func copyPropertyList() -> AnyObject? { nil }
+}

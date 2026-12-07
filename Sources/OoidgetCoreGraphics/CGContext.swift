@@ -27,6 +27,11 @@ public final class CGContext {
     }
 
     var state = State()
+    /// Where a line of text is drawn from and how its glyphs are turned (`CTLineDraw`): not part of the saved state.
+    public var textMatrix = CGAffineTransform.identity
+    public var textPosition = CGPoint.zero
+    /// The colour fills take now.
+    package var _fillColor: _RGBA { state.fill }
     private var saved: [State] = []
     var path = ListPath()
     package var painter: Painter

@@ -119,3 +119,8 @@ extension CGImage {
             width: w, height: h, bytesPerRow: w * 4, bitmapInfo: bitmapInfo, colorSpace: colorSpace, pixels: out)
     }
 }
+
+extension CGImage {
+    /// The picture in another colour space: colours are drawn as sRGB whatever the space says, so it is the same picture.
+    public func copy(colorSpace: CGColorSpace) -> CGImage? { self }
+}

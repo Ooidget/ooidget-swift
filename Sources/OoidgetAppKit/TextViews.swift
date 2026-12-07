@@ -560,6 +560,15 @@ extension NSTextFieldDelegate {
     open var isEditable = true
     open var isSelectable = true
     open var placeholderString: String?
+    public enum BezelStyle: Int, Sendable {
+        case squareBezel = 0
+        case roundedBezel
+    }
+    open var bezelStyle = BezelStyle.squareBezel
+    open var lineBreakMode = NSLineBreakMode.byWordWrapping
+    open var usesSingleLineMode = false
+    /// The editor of the field while it has the focus: its own text view.
+    open func currentEditor() -> NSTextView? { window?.firstResponder === self ? editor : nil }
     open var focusRingType = FocusRingType.default
     open var alignment = NSTextAlignment.natural
     private let editor: NSTextView
