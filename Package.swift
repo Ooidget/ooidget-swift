@@ -42,11 +42,13 @@ if appleNamedModules {
     // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
     package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies += [
-        "OoidgetCoreGraphics", "ImageIO", "CryptoKit", "CoreLocation", "ModelIO", "MetalKit",
+        "OoidgetCoreGraphics", "ImageIO", "CryptoKit", "CoreLocation", "ModelIO", "MetalKit", "AVFoundation",
+        "IOSurface", "CoreMedia",
     ]
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
-        "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit",
+        "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit", "CoreMedia", "CoreVideo",
+        "IOSurface", "AVFoundation",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -66,6 +68,11 @@ if appleNamedModules {
         .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
         .target(name: "CoreLocation"),
+        .target(name: "IOSurface"),
+        .target(name: "CoreVideo", dependencies: ["IOSurface"]),
+        .target(name: "CoreMedia", dependencies: ["CoreVideo"]),
+        .target(
+            name: "AVFoundation", dependencies: ["AppKit", "CoreMedia", "CoreVideo", "CoreGraphics", "QuartzCore"]),
         .target(name: "ModelIO", dependencies: ["OoidgetSIMD"]),
         .target(name: "MetalKit", dependencies: ["Metal", "ModelIO"]),
         .target(name: "ImageIO", dependencies: ["OoidgetCF", "CoreGraphics", "OoidgetCoreGraphics"]),

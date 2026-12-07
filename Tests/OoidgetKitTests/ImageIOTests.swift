@@ -31,12 +31,29 @@
 #endif
 
 #if canImport(CryptoKit)
+    import AVFoundation
     import CoreLocation
     import CryptoKit
+    import IOSurface
     import MetalKit
     import ModelIO
 
     @Suite struct FrameworkShellTests {
+        @Test func mediaTimeIsRealAndMediaItselfIsNotAvailable() async throws {
+            let time = CMTime(seconds: 1.5, preferredTimescale: 600)
+            #expect(time.value == 900 && time.seconds == 1.5 && time > .zero && CMTime.invalid.isValid == false)
+            #expect((time + CMTime(value: 1, timescale: 2)).seconds == 2.0)
+            #expect(throws: AVUnavailable.self) {
+                try AVAssetWriter(outputURL: URL(fileURLWithPath: "/tmp/x.mov"), fileType: .mov)
+            }
+            #expect(throws: AVUnavailable.self) { try AVAudioPlayer(data: Data()) }
+            let asset = AVURLAsset(url: URL(fileURLWithPath: "/tmp/none.mov"))
+            await #expect(throws: AVUnavailable.self) { try await asset.load(.duration) }
+            #expect(AVCaptureDevice.default(for: .video) == nil && AVSpeechSynthesisVoice.speechVoices().isEmpty)
+            #expect(AVPlayerItem(url: URL(fileURLWithPath: "/tmp/none.mov")).status == .failed)
+            #expect(IOSurface(properties: [.width: 4]) == nil)
+        }
+
         @Test func hashesAreCryptoKitsAndTheShellsSayTheyAreNotAvailable() throws {
             let hash = SHA256.hash(data: Data("abc".utf8)).map { String(format: "%02x", $0) }.joined()
             #expect(hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
