@@ -1,12 +1,8 @@
 @_exported public import Foundation
+@_exported public import OoidgetCF
 
 // Security's generic-password calls, as source that keeps keys in the keychain makes them, over the desktop's secret
 // service (SecretStore.swift). A call says success only once the service shows what it was asked for.
-
-public typealias OSStatus = Int32
-public typealias CFDictionary = NSDictionary
-public typealias CFString = String
-public typealias CFTypeRef = AnyObject
 
 public let errSecSuccess: OSStatus = 0
 public let errSecIO: OSStatus = -36
@@ -106,7 +102,7 @@ struct Keychain: Sendable {
     }
 
     func update(_ query: CFDictionary, _ attributes: CFDictionary) -> OSStatus {
-        guard attributes.allKeys.allSatisfy({ ($0 as? String).map(Self.updatable.contains) == true }) else {
+        guard attributes.keys.allSatisfy({ ($0 as? String).map(Self.updatable.contains) == true }) else {
             return errSecParam
         }
         let value = Self.attribute(kSecValueData, attributes, as: Data.self)

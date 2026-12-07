@@ -41,10 +41,10 @@ let package = Package(
 if appleNamedModules {
     // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
-    package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies.append("OoidgetCoreGraphics")
+    package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies += ["OoidgetCoreGraphics", "ImageIO"]
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
-        "Sparkle",
+        "Sparkle", "ImageIO",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -57,6 +57,8 @@ if appleNamedModules {
     package.targets += [
         .target(
             name: "Sparkle"),
+        .target(name: "OoidgetCF"),
+        .target(name: "ImageIO", dependencies: ["OoidgetCF", "CoreGraphics", "OoidgetCoreGraphics"]),
         .target(
             name: "Combine",
             dependencies: [
@@ -64,7 +66,7 @@ if appleNamedModules {
                 .product(name: "OpenCombineFoundation", package: "OpenCombine"),
             ]),
         // (Core Graphics and simd link nothing of the host: a package's engine may take them alone)
-        .target(name: "OoidgetCoreGraphics"),
+        .target(name: "OoidgetCoreGraphics", dependencies: ["OoidgetCF"]),
         .target(name: "CoreGraphics", dependencies: ["OoidgetCoreGraphics"]),
         .testTarget(name: "OoidgetCoreGraphicsTests", dependencies: ["OoidgetCoreGraphics", "OoidgetSIMD"]),
         .target(name: "OoidgetSIMD"),
@@ -79,7 +81,7 @@ if appleNamedModules {
         .systemLibrary(name: "CLibSecret", pkgConfig: "libsecret-1"),
         .target(
             name: "OoidgetSecurity",
-            dependencies: [.target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
+            dependencies: ["OoidgetCF", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .testTarget(
             name: "OoidgetSecurityTests",
             dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),

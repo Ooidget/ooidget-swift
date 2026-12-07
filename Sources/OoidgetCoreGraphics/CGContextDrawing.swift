@@ -36,8 +36,6 @@ public enum CGInterpolationQuality: Int32, Sendable {
     case none, low, medium, high
 }
 
-public typealias CFDictionary = [AnyHashable: Any]
-
 extension CGContext {
     public func fillPath(using rule: CGPathFillRule = .winding) {
         var outline = path

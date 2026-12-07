@@ -1,4 +1,5 @@
 public import Foundation
+@_exported public import OoidgetCF
 import Synchronization
 
 /// A colour space, by name. Only sRGB, linear sRGB, Display P3, generic gray and device RGB are known; colours are drawn
@@ -33,10 +34,6 @@ public final class CGColorSpace: @unchecked Sendable, Hashable {
 
 // Core Foundation's types, as far as Core Graphics' callers name them (Apple's Core Graphics brings Core Foundation):
 // Swift's own types stand for them.
-public typealias CFString = String
-public typealias CFArray = [Any]
-public typealias CFTimeInterval = Double
-public typealias CFTypeRef = AnyObject
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace(name: CGColorSpace.deviceRGB)! }

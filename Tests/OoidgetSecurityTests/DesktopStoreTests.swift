@@ -32,21 +32,21 @@ private func stop(_ process: Process) {
 private var item: [String: Any] {
     [kSecClass: kSecClassGenericPassword, kSecAttrService: "tests", kSecAttrAccount: "one"]
 }
-private func with(_ value: Data) -> NSDictionary {
-    item.merging([kSecValueData: value, kSecAttrLabel: "a test's"]) { _, new in new } as NSDictionary
+private func with(_ value: Data) -> CFDictionary {
+    item.merging([kSecValueData: value, kSecAttrLabel: "a test's"]) { _, new in new } as CFDictionary
 }
-private func changed(_ value: Data) -> NSDictionary { [kSecValueData: value] }
+private func changed(_ value: Data) -> CFDictionary { [kSecValueData: value] }
 private func read() -> (OSStatus, Data?) {
     var found: CFTypeRef?
-    let status = SecItemCopyMatching(item as NSDictionary, &found)
+    let status = SecItemCopyMatching(item as CFDictionary, &found)
     return (status, found as? Data)
 }
 
 private func everyCallSaysThereIsNoKeychain() {
     #expect(SecItemAdd(with(Data("a".utf8)), nil) == errSecNotAvailable)
-    #expect(SecItemUpdate(item as NSDictionary, changed(Data("a".utf8))) == errSecNotAvailable)
+    #expect(SecItemUpdate(item as CFDictionary, changed(Data("a".utf8))) == errSecNotAvailable)
     #expect(read().0 == errSecNotAvailable)
-    #expect(SecItemDelete(item as NSDictionary) == errSecNotAvailable)
+    #expect(SecItemDelete(item as CFDictionary) == errSecNotAvailable)
 }
 
 @Suite(.serialized, .enabled(if: onPrivateBus, "run by tools/with_private_bus.sh")) struct DesktopStoreTests {
@@ -61,12 +61,12 @@ private func everyCallSaysThereIsNoKeychain() {
             #expect(SecItemAdd(with(secret), nil) == errSecSuccess)
             #expect(read() == (errSecSuccess, secret))
             #expect(SecItemAdd(with(secret), nil) == errSecDuplicateItem)
-            #expect(SecItemUpdate(item as NSDictionary, changed(Data("second".utf8))) == errSecSuccess)
+            #expect(SecItemUpdate(item as CFDictionary, changed(Data("second".utf8))) == errSecSuccess)
             #expect(read() == (errSecSuccess, Data("second".utf8)))
-            #expect(SecItemUpdate(item as NSDictionary, changed(Data("third".utf8))) == errSecSuccess)
+            #expect(SecItemUpdate(item as CFDictionary, changed(Data("third".utf8))) == errSecSuccess)
             let kept = try DesktopSecretStore().secret(SecretItemID(service: "tests", account: "one"))
             #expect(kept == Secret(value: Data("third".utf8), label: "a test's"))
-            #expect(SecItemDelete(item as NSDictionary) == errSecSuccess)
+            #expect(SecItemDelete(item as CFDictionary) == errSecSuccess)
             #expect(read().0 == errSecItemNotFound)
         }
         everyCallSaysThereIsNoKeychain()
@@ -77,9 +77,9 @@ private func everyCallSaysThereIsNoKeychain() {
         let running = try service("locked")
         defer { stop(running) }
         #expect(SecItemAdd(with(Data("a".utf8)), nil) != errSecSuccess)
-        #expect(SecItemUpdate(item as NSDictionary, changed(Data("a".utf8))) != errSecSuccess)
+        #expect(SecItemUpdate(item as CFDictionary, changed(Data("a".utf8))) != errSecSuccess)
         let status = read().0
         #expect(status != errSecSuccess && status != errSecItemNotFound)
-        #expect(SecItemDelete(item as NSDictionary) != errSecSuccess)
+        #expect(SecItemDelete(item as CFDictionary) != errSecSuccess)
     }
 }

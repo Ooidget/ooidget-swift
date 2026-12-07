@@ -32,12 +32,12 @@ private final class FakeStore: SecretStore {
     func remove(_ item: SecretItemID) throws(SecretFailure) { try read { if !$0.deaf { $0.items[item] = nil } } }
 }
 
-private func query(_ account: String = "one", _ more: [String: Any] = [:]) -> NSDictionary {
+private func query(_ account: String = "one", _ more: [String: Any] = [:]) -> CFDictionary {
     var query: [String: Any] = [
         kSecClass: kSecClassGenericPassword, kSecAttrService: "tests", kSecAttrAccount: account,
     ]
     query.merge(more) { _, new in new }
-    return query as NSDictionary
+    return query as CFDictionary
 }
 
 private func read(_ keychain: Keychain, _ account: String = "one") -> (OSStatus, Data?) {
@@ -73,11 +73,11 @@ private func read(_ keychain: Keychain, _ account: String = "one") -> (OSStatus,
         let change: [String: Any] = [
             kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData: Data("b".utf8),
         ]
-        #expect(keychain.update(query(), change as NSDictionary) == errSecSuccess)
+        #expect(keychain.update(query(), change as CFDictionary) == errSecSuccess)
         #expect(store.state.withLock { $0.items[item]?.label } == "mine")
         // (a rename to another account, and an attribute nothing here keeps)
         for change in [[kSecAttrAccount: "two"], [kSecAttrService: "other"], ["icmt": "a comment"]] {
-            #expect(keychain.update(query(), change as NSDictionary) == errSecParam)
+            #expect(keychain.update(query(), change as CFDictionary) == errSecParam)
         }
         #expect(read(keychain) == (errSecSuccess, Data("b".utf8)))
     }
@@ -114,7 +114,7 @@ private func read(_ keychain: Keychain, _ account: String = "one") -> (OSStatus,
                 [
                     kSecClass: kSecClassGenericPassword, kSecAttrService: "te\0sts", kSecAttrAccount: "one",
                     kSecValueData: value,
-                ] as NSDictionary) == errSecParam)
+                ] as CFDictionary) == errSecParam)
         #expect(keychain.add(query("on\0e", [kSecValueData: value])) == errSecParam)
         #expect(keychain.add(query("one", [kSecValueData: value, kSecAttrLabel: "la\0bel"])) == errSecParam)
         #expect(keychain.add(query("one", [kSecValueData: value, kSecAttrLabel: 7])) == errSecParam)
@@ -137,7 +137,7 @@ private func read(_ keychain: Keychain, _ account: String = "one") -> (OSStatus,
 
     @Test func aQueryThatNamesNoGenericPasswordIsRefused() {
         let keychain = Keychain(store: FakeStore())
-        #expect(keychain.delete([kSecAttrService: "tests"] as NSDictionary) == errSecParam)
+        #expect(keychain.delete([kSecAttrService: "tests"] as CFDictionary) == errSecParam)
         #expect(keychain.add(query()) == errSecParam)
     }
 

@@ -1,0 +1,31 @@
+#if canImport(ImageIO)
+    import Foundation
+    import ImageIO
+    import Testing
+
+    @testable import OoidgetKit
+
+    @Suite struct ImageIOTests {
+        @Test func aPictureGoesThroughADestinationAndComesBackThroughASource() throws {
+            try host.with { _, _ in
+                let rgba = [UInt8]((0..<8).flatMap { _ in [200, 30, 30, 255] })
+                let picture = try #require(CGImage(straightRGBA: rgba, width: 4, height: 2))
+                let data = NSMutableData()
+                let destination = try #require(CGImageDestinationCreateWithData(data, "public.png", 1, nil))
+                CGImageDestinationAddImage(destination, picture, nil)
+                #expect(CGImageDestinationFinalize(destination) && data.length > 8)
+                let source = try #require(CGImageSourceCreateWithData(data, nil))
+                #expect(CGImageSourceGetCount(source) == 1)
+                let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+                #expect(properties[kCGImagePropertyPixelWidth as String] as? Int == 4)
+                #expect(properties[kCGImagePropertyOrientation as String] == nil)
+                let back = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                #expect(back.width == 4 && back.height == 2)
+                let options = [kCGImageSourceThumbnailMaxPixelSize: 2] as CFDictionary
+                let small = try #require(CGImageSourceCreateThumbnailAtIndex(source, 0, options))
+                #expect(small.width == 2 && small.height == 1)
+                #expect(CGImageSourceCreateWithData(Data([1, 2, 3]) as CFData, nil) == nil)
+            }
+        }
+    }
+#endif
