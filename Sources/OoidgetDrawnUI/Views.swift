@@ -139,7 +139,17 @@ public struct Label<Title: View, Icon: View>: Primitive {
         self.icon = icon()
     }
 
+    private func styled<S: LabelStyle>(_ style: S, _ context: Context) -> Node {
+        let configuration = LabelStyleConfiguration(
+            title: .init(view: AnyView(title)), icon: .init(view: AnyView(icon)))
+        var own = context.child("style")
+        own.environment.customLabelStyle = nil
+        context.link(style, own)
+        return own.single(style.makeBody(configuration: configuration))
+    }
+
     func nodes(_ context: Context) -> [Node] {
+        if let style = context.environment.customLabelStyle { return [styled(style, context)] }
         let symbol = context.child("icon").single(icon)
         let words = context.child("title").single(title)
         // (a title that is not drawn is still the label's name)

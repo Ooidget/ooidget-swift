@@ -96,7 +96,10 @@ extension View {
         environment(changing: { $0.toggleStyle = style._kind })
     }
     public func labelStyle<S: LabelStyle>(_ style: S) -> some View {
-        environment(changing: { $0.iconOnlyLabels = style._iconOnly })
+        environment(changing: {
+            $0.iconOnlyLabels = style._iconOnly
+            $0.customLabelStyle = style._iconOnly ? nil : style
+        })
     }
     public func textFieldStyle<S: TextFieldStyle>(_ style: S) -> some View {
         environment(changing: {
@@ -408,8 +411,33 @@ struct Identified<Content: View>: Primitive {
     }
 }
 
-public protocol LabelStyle { var _iconOnly: Bool { get } }
-public struct IconOnlyLabelStyle: LabelStyle { public var _iconOnly: Bool { true } }
+/// A label's look, made by the app (or the system's icon-only one).
+@MainActor @preconcurrency public protocol LabelStyle {
+    associatedtype Body: View
+    typealias Configuration = LabelStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
+    var _iconOnly: Bool { get }
+}
+extension LabelStyle { public var _iconOnly: Bool { false } }
+public struct IconOnlyLabelStyle: LabelStyle {
+    public init() {}
+    public var _iconOnly: Bool { true }
+    public func makeBody(configuration: Configuration) -> some View { configuration.icon }
+}
+
+/// What a label style of an app's own is given: the label's two parts, to be set out as it likes.
+public struct LabelStyleConfiguration {
+    public struct Title: Primitive {
+        let view: AnyView
+        func nodes(_ context: Context) -> [Node] { context.child("title").resolve(view) }
+    }
+    public struct Icon: Primitive {
+        let view: AnyView
+        func nodes(_ context: Context) -> [Node] { context.child("icon").resolve(view) }
+    }
+    public let title: Title
+    public let icon: Icon
+}
 extension LabelStyle where Self == IconOnlyLabelStyle {
     public static var iconOnly: IconOnlyLabelStyle { .init() }
 }

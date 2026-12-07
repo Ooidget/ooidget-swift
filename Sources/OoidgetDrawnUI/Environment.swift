@@ -48,6 +48,7 @@ public struct EnvironmentValues {
     var tint: Color?
     var buttonStyle: any PrimitiveButtonStyle = DefaultButtonStyle()
     var customButtonStyle: (any ButtonStyle)?
+    var customLabelStyle: (any LabelStyle)?
     var toggleStyle = ToggleKind.automatic
     var roundedFields = false
     var plainFields = false

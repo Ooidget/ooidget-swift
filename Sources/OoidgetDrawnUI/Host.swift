@@ -295,6 +295,7 @@ public struct RenderedFrame {
         let pressed = captured
         captured = nil
         interaction.pressed = nil
+        pressed?.up?(point)
         // (the part as the last frame has it, if it is still the one under the pointer: its action is the view's as it
         //  is now, and a part gone or covered since the press does nothing)
         if let pressed, let now = under(point).first(where: { $0.press != nil || $0.blocks }), now.id == pressed.id {

@@ -1,0 +1,205 @@
+public import Foundation
+import OoidgetAppKit
+
+/// What a gesture's callbacks are given beside the value; nothing is animated here.
+public struct Transaction: Sendable {
+    public init() {}
+}
+
+/// What the gestures on a view add up to: the pointer's presses, moves and releases, in the view's own space.
+@MainActor public final class GestureTarget {
+    var downs: [@MainActor (CGPoint) -> Void] = []
+    var moves: [@MainActor (CGPoint) -> Void] = []
+    var ups: [@MainActor (CGPoint) -> Void] = []
+    nonisolated init() {}
+}
+
+@MainActor public protocol Gesture {
+    associatedtype Value
+    func _install(_ target: GestureTarget, _ memory: GestureMemory)
+}
+
+/// What a gesture keeps from one frame to the next (the views are made again each frame).
+@MainActor public final class GestureMemory {
+    var taps = 0
+    var lastTap = Date.distantPast
+    nonisolated init() {}
+}
+
+/// A drag: the pointer pressed on the view and moved.
+public struct DragGesture: Gesture {
+    public struct Value: Equatable, Sendable {
+        public var time: Date
+        public var location: CGPoint
+        public var startLocation: CGPoint
+        public var translation: CGSize {
+            CGSize(width: location.x - startLocation.x, height: location.y - startLocation.y)
+        }
+    }
+
+    public var minimumDistance: CGFloat
+    private var changes: [@MainActor (Value) -> Void] = []
+    private var ends: [@MainActor (Value) -> Void] = []
+    private var resets: [@MainActor () -> Void] = []
+
+    public init(minimumDistance: CGFloat = 10) { self.minimumDistance = minimumDistance }
+
+    /// Writes a gesture state while the drag goes on; it returns to its start when the drag ends.
+    public func updating<State>(
+        _ state: GestureState<State>,
+        body: @escaping @MainActor (Value, inout State, inout Transaction) -> Void
+    ) -> DragGesture {
+        var copy = self
+        copy.changes.append { value in
+            var current = state.wrappedValue
+            var transaction = Transaction()
+            body(value, &current, &transaction)
+            state._set(current)
+        }
+        copy.resets.append { state._reset() }
+        return copy
+    }
+    public func onChanged(_ action: @escaping @MainActor (Value) -> Void) -> DragGesture {
+        var copy = self
+        copy.changes.append(action)
+        return copy
+    }
+    public func onEnded(_ action: @escaping @MainActor (Value) -> Void) -> DragGesture {
+        var copy = self
+        copy.ends.append(action)
+        return copy
+    }
+
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {
+        final class Drag {
+            var start: CGPoint?
+            var began = false
+        }
+        let drag = Drag()
+        let (least, changes, ends, resets) = (Double(minimumDistance), changes, ends, resets)
+        target.downs.append { point in
+            drag.start = point
+            drag.began = false
+        }
+        target.moves.append { point in
+            guard let start = drag.start else { return }
+            if !drag.began {
+                guard hypot(Double(point.x - start.x), Double(point.y - start.y)) >= least else { return }
+                drag.began = true
+            }
+            let value = Value(time: Date(), location: point, startLocation: start)
+            for change in changes { change(value) }
+        }
+        target.ups.append { point in
+            defer {
+                drag.start = nil
+                drag.began = false
+            }
+            guard let start = drag.start, drag.began else { return }
+            let value = Value(time: Date(), location: point, startLocation: start)
+            for end in ends { end(value) }
+            for reset in resets { reset() }
+        }
+    }
+}
+
+/// A click, or a number of them in quick succession.
+public struct TapGesture: Gesture {
+    public typealias Value = Void
+    public var count: Int
+    private var ends: [@MainActor () -> Void] = []
+    public init(count: Int = 1) { self.count = count }
+    public func onEnded(_ action: @escaping @MainActor () -> Void) -> TapGesture {
+        var copy = self
+        copy.ends.append(action)
+        return copy
+    }
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {
+        _tap(target, memory, count: count) { _ in
+            for end in ends { end() }
+        }
+    }
+}
+
+/// A tap that tells where it was, in the view's own space.
+public struct SpatialTapGesture: Gesture {
+    public struct Value: Equatable, Sendable { public var location: CGPoint }
+    public var count: Int
+    private var ends: [@MainActor (Value) -> Void] = []
+    public init(count: Int = 1) { self.count = count }
+    public func onEnded(_ action: @escaping @MainActor (Value) -> Void) -> SpatialTapGesture {
+        var copy = self
+        copy.ends.append(action)
+        return copy
+    }
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {
+        _tap(target, memory, count: count) { point in
+            for end in ends { end(Value(location: point)) }
+        }
+    }
+}
+
+/// A press and release that stay put make a tap; `count` of them within half a second make the gesture.
+@MainActor private func _tap(
+    _ target: GestureTarget, _ memory: GestureMemory, count: Int, _ fire: @escaping @MainActor (CGPoint) -> Void
+) {
+    final class Press { var start: CGPoint? }
+    let press = Press()
+    target.downs.append { press.start = $0 }
+    target.ups.append { point in
+        defer { press.start = nil }
+        guard let start = press.start, hypot(Double(point.x - start.x), Double(point.y - start.y)) <= 10 else { return }
+        let now = Date()
+        memory.taps = now.timeIntervalSince(memory.lastTap) < 0.5 ? memory.taps + 1 : 1
+        memory.lastTap = now
+        if memory.taps >= count {
+            memory.taps = 0
+            fire(point)
+        }
+    }
+}
+
+/// A view that takes the pointer for the gestures on it. Its part sits under what the view holds, so a button or a field
+/// in it is pressed first.
+final class GestureNode: Wrapper {
+    let id: String
+    let target = GestureTarget()
+    init(_ content: Node, id: String) {
+        self.id = id
+        super.init(content)
+    }
+    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+        let target = target
+        let origin = rect.origin
+        func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }
+        canvas.region(id, rect) {
+            $0.down = { point in for down in target.downs { down(local(point)) } }
+            $0.drag = { point in for move in target.moves { move(local(point)) } }
+            $0.up = { point in for up in target.ups { up(local(point)) } }
+        }
+        content.place(rect, &canvas)
+    }
+}
+
+extension View {
+    private func gestured<G: Gesture>(_ gesture: G) -> some View {
+        wrapped { node, context in
+            let holder = node as? GestureNode ?? GestureNode(node, id: context.path + "/gesture")
+            let memory: GestureMemory = context.graph.storage(
+                context.path + "/gesture-memory", initial: GestureMemory()
+            ).value
+            gesture._install(holder.target, memory)
+            return holder
+        }
+    }
+    public func gesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
+    public func simultaneousGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
+    public func highPriorityGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
+
+    public func onTapGesture(count: Int = 1, perform action: @escaping @MainActor () -> Void) -> some View {
+        gestured(TapGesture(count: count).onEnded(action))
+    }
+    public func onTapGesture(count: Int = 1, perform action: @escaping @MainActor (CGPoint) -> Void) -> some View {
+        gestured(SpatialTapGesture(count: count).onEnded { action($0.location) })
+    }
+}

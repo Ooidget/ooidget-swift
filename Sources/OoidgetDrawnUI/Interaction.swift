@@ -57,6 +57,8 @@ struct Region {
     var press: (@MainActor () -> Void)?
     var down: (@MainActor (CGPoint) -> Void)?
     var drag: (@MainActor (CGPoint) -> Void)?
+    /// The release of a press that began here, wherever the pointer is then.
+    var up: (@MainActor (CGPoint) -> Void)?
     var hover: (@MainActor (Bool) -> Void)?
     var context: (@MainActor (CGPoint) -> Void)?
     var scroll: (@MainActor (Double, Double) -> Bool)?
