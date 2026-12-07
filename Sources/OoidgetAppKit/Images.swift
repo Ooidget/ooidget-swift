@@ -17,6 +17,10 @@ public import Foundation
             self.pointSize = pointSize
             self.weight = weight
         }
+        public override init() {
+            pointSize = 0
+            weight = .regular
+        }
         public convenience init(pointSize: CGFloat, weight: NSFont.Weight, scale: Int) {
             self.init(pointSize: pointSize, weight: weight)
         }

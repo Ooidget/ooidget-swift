@@ -13,7 +13,9 @@ extension NSColor {
 }
 
 extension NSView {
-    public var effectiveAppearance: NSAppearance { window?.effectiveAppearance ?? NSApp.effectiveAppearance }
+    public var effectiveAppearance: NSAppearance {
+        appearance ?? window?.effectiveAppearance ?? NSApp.effectiveAppearance
+    }
 }
 
 extension NSWindow {
@@ -28,7 +30,7 @@ extension NSWindow {
         matching mask: NSEvent.EventTypeMask, until expiration: Date? = nil, inMode mode: RunLoop.Mode = .default,
         dequeue: Bool = true
     ) -> NSEvent? { nil }
-    public func mouseLocationOutsideOfEventStream() -> CGPoint { .zero }
+    public var mouseLocationOutsideOfEventStream: CGPoint { .zero }
     public func orderBack(_ sender: Any?) {}
 }
 
@@ -61,8 +63,8 @@ extension NSImage.SymbolConfiguration {
 }
 extension NSImage {
     /// Another picture of the same image: not kept, an image here has the one it was made with.
-    open func addRepresentation(_ imageRep: NSImageRep) {}
-    open func draw(
+    public func addRepresentation(_ imageRep: NSImageRep) {}
+    public func draw(
         in rect: CGRect, from fromRect: CGRect, operation: NSCompositingOperation, fraction: CGFloat,
         respectFlipped: Bool, hints: [NSImageRep.HintKey: Any]?
     ) {
@@ -108,4 +110,40 @@ extension NSAttributedString {
         }
     }
     @MainActor public func draw(in rect: CGRect) { draw(at: rect.origin) }
+}
+
+public struct NSEdgeInsets: Equatable, Sendable {
+    public var top, left, bottom, right: CGFloat
+    public init() { (top, left, bottom, right) = (0, 0, 0, 0) }
+    public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
+        (self.top, self.left, self.bottom, self.right) = (top, left, bottom, right)
+    }
+}
+extension NSImage {
+    /// The edges a stretched image keeps as they are (not applied: a picture here stretches whole).
+    public var capInsets: NSEdgeInsets {
+        get { NSEdgeInsets() }
+        set {}
+    }
+}
+extension NSImage.SymbolConfiguration {
+    public convenience init(paletteColors: [NSColor]) { self.init(pointSize: 0, weight: .regular) }
+}
+extension NSGraphicsContext {
+    /// A context that draws into a bitmap of the app's own: none is made here.
+    public convenience init?(bitmapImageRep: NSBitmapImageRep) { nil }
+}
+extension NSString {
+    public struct DrawingOptions: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let usesLineFragmentOrigin = DrawingOptions(rawValue: 1)
+        public static let usesFontLeading = DrawingOptions(rawValue: 2)
+        public static let truncatesLastVisibleLine = DrawingOptions(rawValue: 32)
+    }
+    @MainActor public func draw(
+        with rect: CGRect, options: DrawingOptions = [], attributes: [NSAttributedString.Key: Any]? = nil
+    ) {
+        NSAttributedString(string: self as String, attributes: attributes).draw(in: rect)
+    }
 }

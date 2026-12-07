@@ -53,6 +53,10 @@ import Synchronization
     public var autoresizingMask: AutoresizingMask = []
     /// Whether what is drawn by its subviews stops at its edge.
     open var clipsToBounds = false
+    open var toolTip: String?
+    /// The appearance this view and its subviews are drawn in, when it is not the window's.
+    open var appearance: NSAppearance?
+    public func setNeedsDisplay(_ invalidRect: CGRect) { needsDisplay = true }
     /// The width constraint on, which a split view lays its pane out by.
     package var _widthKeep: NSLayoutConstraint?
     /// The controller whose view this is.

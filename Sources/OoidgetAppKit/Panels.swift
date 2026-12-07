@@ -36,7 +36,6 @@ extension NSApplication {
     open var doubleValue = 0.0
     open var tag = 0
     open var font: NSFont?
-    open var toolTip: String?
 
     /// Sends the action to the target, as the control does when it is used.
     @discardableResult open func sendAction(_ action: Selector?, to target: Any?) -> Bool {

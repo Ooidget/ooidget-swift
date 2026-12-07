@@ -49,7 +49,7 @@ if appleNamedModules {
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
         "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit", "CoreMedia", "CoreVideo",
         "IOSurface", "AVFoundation", "CoreText", "CoreImage", "os", "FoundationModels", "NaturalLanguage", "Speech",
-        "Translation",
+        "Translation", "Compression",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -63,7 +63,9 @@ if appleNamedModules {
         .target(name: "CryptoKit"),
         .target(
             name: "Sparkle"),
-        .target(name: "OoidgetCF"),
+        .systemLibrary(name: "CZlib", pkgConfig: "zlib"),
+        .target(name: "OoidgetCF", dependencies: ["CZlib"]),
+        .target(name: "Compression", dependencies: ["OoidgetCF", "CZlib"]),
         .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
         .target(name: "CoreLocation"),
@@ -71,7 +73,7 @@ if appleNamedModules {
         .target(name: "NaturalLanguage"),
         .target(name: "Translation"),
         .target(name: "Speech", dependencies: ["AVFoundation", "CoreMedia"]),
-        .target(name: "CoreText", dependencies: ["AppKit", "CoreGraphics", "OoidgetCoreGraphics"]),
+        .target(name: "CoreText", dependencies: ["OoidgetAppKit", "CoreGraphics", "OoidgetCoreGraphics"]),
         .target(name: "CoreImage", dependencies: ["CoreGraphics"]),
         .target(name: "os"),
         .target(name: "IOSurface"),
@@ -112,7 +114,7 @@ if appleNamedModules {
         .target(name: "OoidgetUTType"),
         .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine"]),
         .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit"]),
-        .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO"]),
+        .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO", "CoreText"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
         .testTarget(

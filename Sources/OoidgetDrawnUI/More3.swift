@@ -1,0 +1,107 @@
+public import Foundation
+import OoidgetAppKit
+
+// SwiftUI's forms the Welcome window and the lists write.
+
+public struct ContainerBackgroundPlacement: Sendable { public static let window = ContainerBackgroundPlacement() }
+public enum CoordinateSpace: Hashable, Sendable {
+    case local, global
+    case named(String)
+}
+public struct NamedCoordinateSpace: Hashable, Sendable {}
+
+public struct ContextMenuSelection {}
+
+extension View {
+    public func containerBackground<S: ShapeStyle>(_ style: S, for placement: ContainerBackgroundPlacement)
+        -> some View
+    { environment(changing: { _ in }) }
+    public func listRowBackground<V: View>(_ view: V?) -> some View { environment(changing: { _ in }) }
+    public func onDeleteCommand(perform action: (@MainActor () -> Void)?) -> some View {
+        environment(changing: { _ in })
+    }
+    public func blur(radius: CGFloat, opaque: Bool = false) -> some View { environment(changing: { _ in }) }
+    public func focusable(_ isFocusable: Bool = true) -> some View { environment(changing: { _ in }) }
+    public func coordinateSpace(_ name: NamedCoordinateSpace) -> some View { environment(changing: { _ in }) }
+    public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), perspective: CGFloat)
+        -> some View
+    { rotationEffect(angle) }
+
+    /// `action` with what the view's size comes to, the first frame and each time it changes.
+    public func onGeometryChange<T: Equatable>(
+        for type: T.Type, of transform: @escaping (GeometryProxy) -> T, action: @escaping @MainActor (T) -> Void
+    ) -> some View {
+        wrapped { node, context in
+            let last: GeometryMemory<T> = context.graph.storage(
+                context.path + "/geometry", initial: GeometryMemory<T>()
+            ).value
+            let graph = context.graph
+            return AroundNode(node) { node, rect, canvas in
+                node.place(rect, &canvas)
+                let now = transform(GeometryProxy(size: rect.size))
+                if last.value != now {
+                    last.value = now
+                    graph.afterRender.append { action(now) }
+                }
+            }
+        }
+    }
+
+    public func task<ID: Equatable>(
+        id: ID, priority: TaskPriority = .userInitiated, _ action: @escaping @MainActor () async -> Void
+    ) -> some View {
+        attached("taskID") { context in
+            let kept: TaskMemory<ID> = context.graph.storage(context.path + "/taskID", initial: TaskMemory<ID>()).value
+            guard kept.id != id else { return }
+            kept.task?.cancel()
+            kept.id = id
+            kept.task = Task(priority: priority) { await action() }
+        }
+    }
+}
+@MainActor private final class GeometryMemory<T: Equatable> { var value: T? }
+@MainActor private final class TaskMemory<ID: Equatable> {
+    var id: ID?
+    var task: Task<Void, Never>?
+}
+
+extension ForEach {
+    /// Rows that can be dragged to other places: not drawn here, the rows stay.
+    public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { self }
+}
+public protocol DynamicViewContent: View {}
+extension ForEach: DynamicViewContent {}
+
+extension List {
+    public func contextMenu<I: Hashable, M: View>(
+        forSelectionType type: I.Type, @ViewBuilder menu: @escaping (Set<I>) -> M,
+        primaryAction: ((Set<I>) -> Void)? = nil
+    ) -> some View { self }
+}
+
+extension RadialGradient: View {
+    public var body: some View { Rectangle().fill(self) }
+}
+
+extension GraphicsContext.Shading {
+    public static func linearGradient(_ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint)
+        -> GraphicsContext.Shading
+    {
+        let (dx, dy) = (endPoint.x - startPoint.x, endPoint.y - startPoint.y)
+        let unit: (UnitPoint, UnitPoint) =
+            abs(dx) >= abs(dy)
+            ? (dx >= 0 ? (.leading, .trailing) : (.trailing, .leading)) : (dy >= 0 ? (.top, .bottom) : (.bottom, .top))
+        return .style(LinearGradient(gradient: gradient, startPoint: unit.0, endPoint: unit.1))
+    }
+    public static func radialGradient(_ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
+        -> GraphicsContext.Shading
+    {
+        .style(LinearGradient(gradient: gradient, startPoint: .center, endPoint: .bottom))
+    }
+}
+
+extension DragGesture {
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) {
+        self.init(minimumDistance: minimumDistance)
+    }
+}

@@ -1,10 +1,10 @@
 // swift-format-ignore-file: AlwaysUseLowerCamelCase
 
-// Core Text's lines of words, over the font the host draws with: a font is AppKit's (`CTFont` is `NSFont`), a line is
-// its attributed string, and drawing one puts its words at the context's text position.
-@_exported public import AppKit
 @_exported public import CoreGraphics
 public import Foundation
+// Core Text's lines of words, over the font the host draws with: a font is AppKit's (`CTFont` is `NSFont`), a line is
+// its attributed string, and drawing one puts its words at the context's text position.
+@_exported public import OoidgetAppKit
 import OoidgetCoreGraphics
 
 public typealias CTFont = NSFont
