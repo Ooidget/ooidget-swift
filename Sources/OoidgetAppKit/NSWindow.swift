@@ -27,6 +27,8 @@ public import Foundation
     public var minSize = CGSize.zero
     public var maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
     public var identifier: NSUserInterfaceItemIdentifier?
+    /// What owns the window: a document's window has one with its document, none is made here.
+    public var windowController: NSWindowController?
     /// A sheet the window shows: none is drawn by the host's windows.
     public var attachedSheet: NSWindow? { nil }
     public var isReleasedWhenClosed = true
@@ -308,3 +310,14 @@ public import Foundation
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @MainActor public var NSApp: NSApplication { .shared }
+
+/// What owns a window and the document it shows.
+@MainActor open class NSWindowController: NSResponder {
+    open var document: AnyObject?
+    open var window: NSWindow?
+    public override init() { super.init() }
+    public init(window: NSWindow?) {
+        self.window = window
+        super.init()
+    }
+}
