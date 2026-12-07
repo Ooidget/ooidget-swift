@@ -187,6 +187,8 @@ extension CGContext {
         guard rect.width > 0, rect.height > 0, state.alpha * Double(alpha) > 0 else { return }
         let name = _CGPictures.register(image)
         pictureNames.insert(name)
+        newPictures.insert(name)
+        if _CGPictures.isLive(name) { heldPictures.append(image) }
         castShadow(mapped(ListPath.rounded(rect, 0)), alpha: 1)
         painter.pushTransform(device)
         // (Core Graphics puts a picture's first row at the larger y of the rect, in whatever space it is given; the list

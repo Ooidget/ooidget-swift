@@ -1,4 +1,5 @@
 public import Foundation
+import IOSurface
 
 /// What a layer's look asks of something outside it: its drawing, by Core Animation's delegate.
 public protocol CALayerDelegate: AnyObject {
@@ -273,7 +274,12 @@ open class CALayer {
     open var needsDisplayOnBoundsChange = false
     open var contentsScale: CGFloat = 1 { didSet { changed() } }
     /// A `CGImage` or an `IOSurface`, drawn in the bounds (`_drawContents`).
-    open var contents: Any? { didSet { changed() } }
+    open var contents: Any? {
+        didSet {
+            if !(contents is IOSurface) { _surfaceImage = nil }
+            changed()
+        }
+    }
     /// The picture last made of an `IOSurface` in `contents`, and of which change of it.
     package var _surfaceImage: (id: UInt32, seed: UInt32, image: CGImage)?
     open var contentsGravity = CALayerContentsGravity.resize { didSet { changed() } }

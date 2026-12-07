@@ -5,9 +5,12 @@ import Synchronization
 /// its file. The name is the same for the same pixels, so a picture is given to a window once.
 public enum _CGPictures {
     private struct Entry {
-        var image: CGImage
+        /// Held here for a picture that does not change; a live one is held by what shows it, and goes with that.
+        var kept: CGImage?
+        weak var shown: CGImage?
         var file: Data?
         var used: UInt64
+        var image: CGImage? { kept ?? shown }
     }
 
     private struct Table {
@@ -19,9 +22,9 @@ public enum _CGPictures {
 
     private static let table = Mutex(Table())
 
-    /// The name of one change of a picture that changes often (what a GPU draws into, frame after frame): only its
-    /// latest change is kept, its file is quick to make (an uncompressed TGA), and a window lets go of it once its list
-    /// no longer names it.
+    /// The name of one change of a picture that changes often (what a GPU draws into, frame after frame): it is kept
+    /// only while whoever made it keeps its image (a layer, that of its surface now), its file is quick to make (an
+    /// uncompressed TGA) and never kept, and a window lets go of it once its list no longer names it.
     public static func liveName(_ source: UInt32, _ change: UInt32) -> String { "live-\(source)-\(change)" }
     /// Whether a name is a live picture's (`liveName`).
     public static func isLive(_ name: String) -> Bool { name.hasPrefix("live-") }
@@ -33,13 +36,16 @@ public enum _CGPictures {
             table.clock += 1
             if table.entries[name] != nil {
                 table.entries[name]!.used = table.clock
+                // (made anew by a layer that let go of it, or by a second one showing the same surface)
+                if isLive(name) { table.entries[name]!.shown = image }
             } else {
-                if isLive(name), let cut = name.lastIndex(of: "-") {
-                    // (the source's earlier changes go)
-                    let source = name[...cut]
-                    for old in table.entries.keys where old.hasPrefix(source) { table.entries[old] = nil }
+                let live = isLive(name)
+                if live {
+                    // (the live pictures nothing shows any more)
+                    for (old, entry) in table.entries where entry.image == nil { table.entries[old] = nil }
                 }
-                table.entries[name] = Entry(image: image, file: nil, used: table.clock)
+                table.entries[name] = Entry(
+                    kept: live ? nil : image, shown: live ? image : nil, file: nil, used: table.clock)
                 if table.entries.count > Table.capacity {
                     let oldest = table.entries.min { $0.value.used < $1.value.used }!.key
                     table.entries[oldest] = nil
@@ -49,17 +55,17 @@ public enum _CGPictures {
         return name
     }
 
-    /// The picture's file (PNG, or TGA for a live one), made once; nil for a name not registered (or let go of), or
-    /// where the host does not encode.
+    /// The picture's file: a PNG, made once, or a live one's TGA, made each time it is asked for. Nil for a name not
+    /// registered (or let go of), or where the host does not encode.
     public static func file(named name: String) -> Data? {
-        table.withLock { table in
-            guard var entry = table.entries[name] else { return nil }
-            if entry.file == nil {
-                entry.file = isLive(name) ? entry.image._tgaFile() : entry.image._encoded(.png)
-                table.entries[name] = entry
-            }
-            return entry.file
+        let live = isLive(name)
+        let found: (Data?, CGImage?) = table.withLock { table in (table.entries[name]?.file, table.entries[name]?.image)
         }
+        if let file = found.0 { return file }
+        guard let image = found.1 else { return nil }
+        let file = live ? image._tgaFile() : image._encoded(.png)
+        if !live { table.withLock { $0.entries[name]?.file = file } }
+        return file
     }
 
     /// Forgets what is kept (the files of windows that closed are theirs to drop).

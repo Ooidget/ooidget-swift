@@ -1,0 +1,105 @@
+diff --git a/ooidget-native/app/src/RasterApi.cpp b/ooidget-native/app/src/RasterApi.cpp
+--- a/ooidget-native/app/src/RasterApi.cpp
++++ b/ooidget-native/app/src/RasterApi.cpp
+@@ -25,6 +25,19 @@
+ // (one at a time: what the canvas shares between drawings. The caller keeps the app alive across a call: ooidget-swift
+ //  holds its own lock for that)
+ std::mutex drawing;
++// the canvas bitmaps are drawn with, one for each app, kept between drawings: what it bakes once (blurred shadows,
++// decoded pictures) is there for the next. Never destroyed with the program's statics (the graphics may be gone first).
++std::map<OoApp*, std::unique_ptr<ooidget_ui::Canvas>>& canvases = *new std::map<OoApp*, std::unique_ptr<ooidget_ui::Canvas>>;
++// (a bitmap larger than this is drawn on a canvas of its own: a kept one would hold that much memory ever after)
++constexpr int64_t kKeptPixels = 1 << 21;
++}
++
++namespace ooidget_app {
++void forgetRasterCanvas(OoApp* app)
++{
++    const std::lock_guard<std::mutex> one(drawing);
++    canvases.erase(app);
++}
+ }
+ 
+ extern "C" {
+@@ -35,6 +48,8 @@
+         const std::lock_guard<std::mutex> one(drawing);
+         if (bytes) pictures[app].pictures[name] = std::vector<unsigned char>(bytes, bytes + length);
+         else pictures[app].pictures.erase(name);
++        // (a picture given anew or let go of: what the kept canvas decoded under its name goes)
++        if (const auto it = canvases.find(app); it != canvases.end()) ooidget_app::forgetPicture(*it->second, name);
+         return 1;
+     });
+ }
+@@ -62,9 +77,19 @@
+                 under[(size_t)row * w + col] = a << 24 | r << 16 | g << 8 | b;
+             }
+         }
+-        ooidget_ui::Canvas canvas;
+-        app->prepare(canvas);
+-        if (!canvas.initialiseOffscreen((unsigned)w, (unsigned)h, 96, true)) throw std::runtime_error("no offscreen canvas");
++        std::unique_ptr<ooidget_ui::Canvas> own;
++        if (const auto it = canvases.find(app); it != canvases.end() && (int64_t)w * h <= kKeptPixels) {
++            own = std::move(it->second);
++            canvases.erase(it);
++            if (!own->resizeOffscreen((unsigned)w, (unsigned)h)) own.reset();
++        }
++        if (!own) {
++            own = std::make_unique<ooidget_ui::Canvas>();
++            app->prepare(*own);
++            own->spriteBudgetBytes = 16u << 20;
++            if (!own->initialiseOffscreen((unsigned)w, (unsigned)h, 96, true)) throw std::runtime_error("no offscreen canvas");
++        }
++        ooidget_ui::Canvas& canvas = *own;
+         canvas.captureNext = true;
+         if (!canvas.begin()) throw std::runtime_error("the canvas could not begin a frame");
+         canvas.clearTransparent();
+@@ -85,6 +110,15 @@
+                 p[3] = (uint8_t)(v >> 24);
+             }
+         }
++        // (the pictures it decoded stay while they are few and small: past that, they are decoded again when drawn)
++        if (const auto& given = pictures[app].pictures; !given.empty()) {
++            size_t bytes = 0;
++            for (const auto& [name, file] : given) bytes += file.size();
++            if (given.size() > 24 || bytes > (4u << 20))
++                for (const auto& [name, file] : given) ooidget_app::forgetPicture(canvas, name);
++        }
++        // (kept only after a frame that went well: one that threw leaves it in a state not to be trusted)
++        if ((int64_t)w * h <= kKeptPixels) canvases[app] = std::move(own);
+         return 1;
+     });
+ }
+diff --git a/ooidget-native/app/src/CApi.cpp b/ooidget-native/app/src/CApi.cpp
+--- a/ooidget-native/app/src/CApi.cpp
++++ b/ooidget-native/app/src/CApi.cpp
+@@ -320,8 +320,14 @@
+ {
+     return guarded((OoApp*)nullptr, [&] { return new OoApp(name ? name : "app", uiFont ? readFile(uiFont) : std::string()); });
+ }
++}
++namespace ooidget_app {
++void forgetRasterCanvas(OoApp* app);   // (RasterApi.cpp)
++}
++extern "C" {
+ OO_APP_API void oo_app_free(OoApp* app)
+ {
++    ooidget_app::forgetRasterCanvas(app);
+     if (OoApp::current == app) OoApp::current = nullptr;
+     if (app) {
+         app->shutdown();
+@@ -335,6 +341,7 @@
+     return guarded(0, [&] {
+         if (!app || !path) throw std::invalid_argument("no app or path");
+         app->addFontFile(ooidget::render::wide(path));
++        ooidget_app::forgetRasterCanvas(app);   // (its faces are the app's as it was made)
+         return 1;
+     });
+ }
+@@ -343,6 +350,7 @@
+     return guarded(0, [&] {
+         if (!app || !family || !*family || !path || !*path) throw std::invalid_argument("a font face needs an app, family and path");
+         app->addFontFace(family, path);
++        ooidget_app::forgetRasterCanvas(app);
+         return 1;
+     });
+ }

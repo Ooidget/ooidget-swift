@@ -59,6 +59,10 @@ open class CARenderer: NSObject, @unchecked Sendable {
     private let texture: any MTLTexture
     private var pixels: [UInt8] = []
     private var rows: [UInt8] = []
+    /// The draw list `rows` holds the picture of, and the renderer's state it was drawn in: a tree that draws the same
+    /// is not rasterized again.
+    private var drawnList: [UInt8]?
+    private var drawnWith = 0
 
     public init(mtlTexture: any MTLTexture, options: [String: Any]? = nil) {
         texture = mtlTexture
@@ -74,6 +78,15 @@ open class CARenderer: NSObject, @unchecked Sendable {
         let height = texture.height
         let row = width * 4
         guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return }
+        // (what the tree draws, said first: it costs little beside rasterizing it, shadows and all)
+        let recording = CGContext()
+        recording.translateBy(x: -bounds.minX, y: -bounds.minY)
+        layer.render(in: recording)
+        recording.finish()
+        let list = recording.painter.bytes
+        let state = _CGRasterizer.generation
+        if list == drawnList, state == drawnWith, rows.count == row * height { return give(width, height) }
+        drawnList = nil
         if pixels.count != row * height {
             pixels = [UInt8](repeating: 0, count: row * height)
             rows = pixels
@@ -89,7 +102,7 @@ open class CARenderer: NSObject, @unchecked Sendable {
             else { return false }
             context.translateBy(x: -bounds.minX, y: -bounds.minY)
             layer.render(in: context)
-            return context.data != nil
+            return context.data != nil && !context._drawFailed
         }
         guard drawn else { return }
         // (a bitmap's first row is its top; the texture's, the bottom)
@@ -101,10 +114,15 @@ open class CARenderer: NSObject, @unchecked Sendable {
                 }
             }
         }
+        (drawnList, drawnWith) = (list, state)
+        give(width, height)
+    }
+
+    private func give(_ width: Int, _ height: Int) {
         rows.withUnsafeBytes {
             texture.replace(
                 region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!,
-                bytesPerRow: row)
+                bytesPerRow: width * 4)
         }
     }
     open func endFrame() {}

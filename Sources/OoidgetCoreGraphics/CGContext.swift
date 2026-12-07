@@ -37,6 +37,13 @@ public final class CGContext {
     package var painter: Painter
     /// The pictures this context's list names, to be given to what shows the list.
     package var pictureNames: Set<String> = []
+    /// The names drawn since the pixels last showed what was drawn, those already given to a bitmap's renderer, and the
+    /// live pictures held until drawn (nothing else may hold them by then).
+    var newPictures: Set<String> = []
+    private var sentPictures: Set<String> = []
+    var heldPictures: [CGImage] = []
+    /// Whether a drawing into the pixels has failed: they do not show all that was drawn.
+    package private(set) var _drawFailed = false
     /// How finely images are resampled: kept (the draw list samples them its own way).
     public var interpolationQuality = CGInterpolationQuality.default
 
@@ -119,6 +126,7 @@ public final class CGContext {
         let reach = (pending ?? .null).insetBy(dx: -1, dy: -1).intersection(whole)
         pending = nil
         guard !reach.isNull, !reach.isEmpty else {
+            newPictures = []
             drawnTo = painter.bytes.count
             openGroupsDrawn = openGroups
             return true
@@ -132,7 +140,12 @@ public final class CGContext {
         for group in openGroupsDrawn { list += painter.bytes[group.opening] }
         list += painter.bytes[drawnTo...]
         list += openGroups.reversed().map(\.closer)
-        guard bitmap.draw(list, region, pictures: pictureNames) else {
+        let pictures = newPictures.union(pictureNames.subtracting(sentPictures))
+        sentPictures.formUnion(pictures)
+        newPictures = []
+        defer { heldPictures = [] }
+        guard bitmap.draw(list, region, pictures: pictures) else {
+            _drawFailed = true
             _report("the bitmap's renderer could not draw what was drawn into it")
             return false
         }

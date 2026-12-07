@@ -163,10 +163,14 @@ public enum _CGRasterizer {
         }
     }
 
-    private static let installed = Mutex<Draw?>(nil)
+    private static let installed = Mutex<(draw: Draw?, generation: Int)>((nil, 0))
 
     public static var draw: Draw? {
-        get { installed.withLock { $0 } }
-        set { installed.withLock { $0 = newValue } }
+        get { installed.withLock { $0.draw } }
+        set { installed.withLock { $0 = (newValue, $0.generation + 1) } }
     }
+
+    /// Grows when the same list may draw other pixels: another renderer, or faces it draws text with added.
+    public static var generation: Int { installed.withLock { $0.generation } }
+    public static func changed() { installed.withLock { $0.generation += 1 } }
 }

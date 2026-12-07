@@ -74,6 +74,40 @@ private func drawn(_ layer: CALayer) -> [Drawn] {
         #expect(second != first && _CGPictures.file(named: first) == nil && _CGPictures.file(named: second) != nil)
     }
 
+    /// A live picture goes with what shows it: surfaces gone leave nothing behind.
+    @Test func aSurfaceNothingShowsAnyMoreIsLetGoOf() throws {
+        var name = ""
+        try autoreleasing {
+            let surface = try #require(IOSurface(properties: [.width: 2, .height: 1, .bytesPerElement: 4]))
+            let layer = CALayer()
+            layer.bounds = CGRect(x: 0, y: 0, width: 2, height: 1)
+            layer.contents = surface
+            name = try #require(drawn(layer).images.first).name
+            #expect(_CGPictures.file(named: name) != nil)
+            layer.contents = nil
+        }
+        #expect(_CGPictures.file(named: name) == nil)
+    }
+
+    private func autoreleasing(_ body: () throws -> Void) rethrows { try body() }
+
+    /// Let go of and shown again with nothing changed, or shown by two layers, it is still there.
+    @Test func aSurfaceShownAgainOrByTwoLayersKeepsItsPicture() throws {
+        let surface = try #require(IOSurface(properties: [.width: 2, .height: 1, .bytesPerElement: 4]))
+        let layers = [CALayer(), CALayer()]
+        for layer in layers {
+            layer.bounds = CGRect(x: 0, y: 0, width: 2, height: 1)
+            layer.contents = surface
+        }
+        let name = try #require(drawn(layers[0]).images.first).name
+        layers[0].contents = nil
+        layers[0].contents = surface
+        #expect(drawn(layers[0]).images.first?.name == name && _CGPictures.file(named: name) != nil)
+        _ = drawn(layers[1])
+        layers[0].contents = nil
+        #expect(_CGPictures.file(named: name) != nil)
+    }
+
     @Test func aTGAKeepsColoursStraight() throws {
         let file = try #require(picture(1, 1) { _, _ in [0, 64, 128, 128] }._tgaFile())
         // (half-transparent red-ish: premultiplied 128 of 128 alpha is 255 straight)
@@ -123,7 +157,10 @@ extension GroupTests {
     @Test func aRendererGivesTheTextureItsRowsBottomFirst() throws {
         let texture = KeptTexture(width: 2, height: 2)
         // (a stand-in rasterizer: the top row of every bitmap it draws red, opaque)
+        final class Calls: @unchecked Sendable { var count = 0 }
+        let calls = Calls()
         _CGRasterizer.draw = { _, width, _, bytesPerRow, pixels, _, _, _ in
+            calls.count += 1
             for x in 0..<width { pixels.storeBytes(of: 0xFFFF_0000, toByteOffset: x * 4, as: UInt32.self) }
             _ = bytesPerRow
             return true
@@ -139,6 +176,15 @@ extension GroupTests {
         root.backgroundColor = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
         renderer.render()
         let given = try #require(texture.given)
+        // (drawn again unchanged, it is given the same pixels without rasterizing them again; not so once what the
+        //  renderer draws with has changed)
+        let drawnOnce = calls.count
+        texture.given = nil
+        renderer.render()
+        #expect(texture.given == given && calls.count == drawnOnce)
+        _CGRasterizer.changed()
+        renderer.render()
+        #expect(calls.count > drawnOnce)
         #expect(
             Array(given[8..<16]) == [0, 0, 255, 255, 0, 0, 255, 255] && Array(given[0..<8]) == [0, 0, 0, 0, 0, 0, 0, 0])
     }

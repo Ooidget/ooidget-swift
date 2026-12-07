@@ -50,6 +50,7 @@ public final class Application: @unchecked Sendable {
 
     /// Another face windows may name (a text's serif).
     public func addFont(file: String) throws {
+        defer { _fontsChanged() }
         guard oo_app_add_font_file(handle, file) != 0 else { throw OoidgetError.last("font \(file)") }
         forgetMeasures()
     }
@@ -57,6 +58,7 @@ public final class Application: @unchecked Sendable {
     /// Register a TTF/OTF under a family name, which may differ from its embedded name: for the windows open and those
     /// opened after.
     public func addFont(file: String, family: String) throws {
+        defer { _fontsChanged() }
         guard oo_app_add_font_face(handle, family, file) != 0 else {
             throw OoidgetError.last("font \(family) at \(file)")
         }
@@ -225,4 +227,11 @@ public final class Application: @unchecked Sendable {
         let run: () -> Void
         init(_ run: @escaping () -> Void) { self.run = run }
     }
+}
+
+/// (text drawn into a bitmap may come out otherwise once a face is added: what was kept of one is drawn again)
+private func _fontsChanged() {
+    #if canImport(OoidgetCoreGraphics)
+        _CGRasterizer.changed()
+    #endif
 }
