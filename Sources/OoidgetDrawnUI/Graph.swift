@@ -134,6 +134,9 @@ import OoidgetAppKit
     func resolve(_ view: any View) -> [Node] {
         if let primitive = view as? any Primitive { return primitive.nodes(self) }
         if let native = view as? any NSViewRepresentable { return native.mounted(child("\(type(of: native))")) }
+        if let native = view as? any NSViewControllerRepresentable {
+            return native.mounted(child("\(type(of: native))"))
+        }
         return resolveBody(view)
     }
 

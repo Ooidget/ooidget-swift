@@ -111,3 +111,93 @@ final class NativeNode: Node {
 final class SurfaceView: NSView {
     override var isFlipped: Bool { true }
 }
+
+// MARK: View controllers
+
+/// What an `NSViewControllerRepresentable` is told as it makes and updates its controller.
+@MainActor public struct NSViewControllerRepresentableContext<Representable: NSViewControllerRepresentable> {
+    public let coordinator: Representable.Coordinator
+    public let environment: EnvironmentValues
+}
+
+/// An AppKit view controller as a part of a SwiftUI view: its view is shown, as `NSViewRepresentable`'s is.
+@MainActor @preconcurrency public protocol NSViewControllerRepresentable: View where Body == Never {
+    associatedtype NSViewControllerType: NSViewController
+    associatedtype Coordinator = Void
+    typealias Context = NSViewControllerRepresentableContext<Self>
+
+    func makeNSViewController(context: Context) -> NSViewControllerType
+    func updateNSViewController(_ nsViewController: NSViewControllerType, context: Context)
+    func makeCoordinator() -> Coordinator
+    static func dismantleNSViewController(_ nsViewController: NSViewControllerType, coordinator: Coordinator)
+}
+
+extension NSViewControllerRepresentable {
+    public var body: Never { fatalError("\(Self.self) is an AppKit view controller and has no body") }
+    public static func dismantleNSViewController(_ nsViewController: NSViewControllerType, coordinator: Coordinator) {}
+}
+
+extension NSViewControllerRepresentable where Coordinator == Void {
+    public func makeCoordinator() {}
+}
+
+@MainActor private final class MountedController<Representable: NSViewControllerRepresentable> {
+    let coordinator: Representable.Coordinator
+    let controller: Representable.NSViewControllerType
+
+    init(_ representable: Representable, _ environment: EnvironmentValues) {
+        coordinator = representable.makeCoordinator()
+        controller = representable.makeNSViewController(
+            context: .init(coordinator: coordinator, environment: environment))
+    }
+}
+
+extension NSViewControllerRepresentable {
+    func mounted(_ context: OoidgetDrawnUI.Context) -> [Node] {
+        context.link(self, context)
+        let kept = context.graph.storage(
+            context.path + ".native", initial: MountedController(self, context.environment)
+        ).value
+        updateNSViewController(
+            kept.controller, context: .init(coordinator: kept.coordinator, environment: context.environment))
+        context.graph.presence(context.path + ".native.presence", appeared: nil) {
+            Self.dismantleNSViewController(kept.controller, coordinator: kept.coordinator)
+            kept.controller.view.removeFromSuperview()
+        }
+        return [
+            NativeNode(
+                view: kept.controller.view, id: context.path, surface: context.pass.surface,
+                resized: context.graph.invalidate)
+        ]
+    }
+}
+
+// MARK: Hosting a SwiftUI view in a controller
+
+/// How a hosting controller's size follows its content: kept, for the app asks for none.
+public struct NSHostingSizingOptions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let minSize = NSHostingSizingOptions(rawValue: 1)
+    public static let intrinsicContentSize = NSHostingSizingOptions(rawValue: 2)
+    public static let maxSize = NSHostingSizingOptions(rawValue: 4)
+    public static let preferredContentSize = NSHostingSizingOptions(rawValue: 8)
+    public static let standardBounds: NSHostingSizingOptions = [.minSize, .intrinsicContentSize, .maxSize]
+}
+
+/// A SwiftUI view as a view controller's: its view is the hosting view.
+@MainActor open class NSHostingController<Content: View>: NSViewController {
+    private let hosting: NSHostingView<Content>
+    open var sizingOptions: NSHostingSizingOptions = .standardBounds
+    open var rootView: Content {
+        get { hosting.rootView }
+        set { hosting.rootView = newValue }
+    }
+
+    public init(rootView: Content) {
+        hosting = NSHostingView(rootView: rootView)
+        super.init()
+        view = hosting
+    }
+    open override func loadView() { view = hosting }
+}

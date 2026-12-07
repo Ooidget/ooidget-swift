@@ -27,6 +27,8 @@ public import Foundation
     public var minSize = CGSize.zero
     public var maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
     public var identifier: NSUserInterfaceItemIdentifier?
+    /// A sheet the window shows: none is drawn by the host's windows.
+    public var attachedSheet: NSWindow? { nil }
     public var isReleasedWhenClosed = true
     public var collectionBehavior: CollectionBehavior = []
     public var isMovableByWindowBackground = false

@@ -54,3 +54,62 @@ import Testing
         #expect(NSScreen.main?.visibleFrame.width ?? 0 > 0 && NSScreen.main?.backingScaleFactor ?? 0 >= 1)
     }
 }
+
+@MainActor @Suite(.serialized) struct SplitViewTests {
+    private func panes() -> (NSSplitViewController, [NSSplitViewItem], [NSLayoutConstraint?]) {
+        let controller = NSSplitViewController(nibName: nil, bundle: nil)
+        controller.splitView.isVertical = true
+        controller.splitView.dividerStyle = .thin
+        var items: [NSSplitViewItem] = []
+        var keeps: [NSLayoutConstraint?] = []
+        for index in 0..<3 {
+            let item = NSSplitViewItem(viewController: NSViewController())
+            item.minimumThickness = 100
+            item.holdingPriority = NSLayoutConstraint.Priority(Float(250 + index * 10))
+            controller.addSplitViewItem(item)
+            items.append(item)
+            if index == 0 {
+                keeps.append(nil)
+            } else {
+                let keep = item.viewController.view.widthAnchor.constraint(equalToConstant: 200)
+                keep.isActive = true
+                keeps.append(keep)
+            }
+        }
+        return (controller, items, keeps)
+    }
+
+    @Test func theFirstPaneTakesWhatTheKeptWidthsLeaveAndACollapsedPaneGivesItsBack() {
+        let (controller, items, keeps) = panes()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 1000, height: 300)
+        controller.view.layoutSubtreeIfNeeded()
+        let widths = { items.map { $0.viewController.view.frame.width } }
+        // (two dividers of a point each)
+        #expect(widths() == [598, 200, 200])
+        keeps[1]?.constant = 300
+        controller.view.layoutSubtreeIfNeeded()
+        #expect(widths() == [498, 300, 200])
+        items[2].isCollapsed = true
+        controller.view.layoutSubtreeIfNeeded()
+        #expect(widths()[0] == 699 && items[2].viewController.view.isHidden)
+        #expect(items[1].viewController.view.frame.minX == 700)
+        items[2].isCollapsed = false
+        // (a narrow window: the panes held least give up width, to their minimum)
+        controller.view.frame = CGRect(x: 0, y: 0, width: 450, height: 300)
+        controller.view.layoutSubtreeIfNeeded()
+        #expect(widths().reduce(0, +) + 2 <= 450 + 0.01 && widths().allSatisfy { $0 >= 100 })
+    }
+
+    @Test func aViewControllerHearsItsViewJoinAndLeaveAWindow() {
+        final class Heard: NSViewController {
+            var log: [String] = []
+            override func viewDidAppear() { log.append("appear") }
+            override func viewDidDisappear() { log.append("disappear") }
+        }
+        let controller = Heard()
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.contentView = controller.view
+        window.contentView = nil
+        #expect(controller.log == ["appear", "disappear"])
+    }
+}

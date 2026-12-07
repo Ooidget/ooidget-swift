@@ -53,6 +53,10 @@ import Synchronization
     public var autoresizingMask: AutoresizingMask = []
     /// Whether what is drawn by its subviews stops at its edge.
     open var clipsToBounds = false
+    /// The width constraint on, which a split view lays its pane out by.
+    package var _widthKeep: NSLayoutConstraint?
+    /// The controller whose view this is.
+    package weak var _controller: NSViewController?
     open var isHidden = false { didSet { if isHidden != oldValue { superview?.needsDisplay = true } } }
     public private(set) var trackingAreas: [NSTrackingArea] = []
 
@@ -119,7 +123,10 @@ import Synchronization
         window?._leaving(self)
         edit()
         assign(target)
-        announce { $0.viewDidMoveToWindow() }
+        announce {
+            $0.viewDidMoveToWindow()
+            $0._controller?._windowChanged($0.window != nil)
+        }
     }
 
     private func announce(_ tell: (NSView) -> Void) {

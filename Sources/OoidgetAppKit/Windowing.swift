@@ -135,6 +135,7 @@ extension NSWindow.StyleMask {
     public private(set) weak var parent: NSViewController?
 
     public override init() { super.init() }
+    public init(nibName: String?, bundle: Bundle?) { super.init() }
 
     open var isViewLoaded: Bool { loaded != nil }
     open var view: NSView {
@@ -144,13 +145,27 @@ extension NSWindow.StyleMask {
         }
         set {
             loaded = newValue
+            newValue._controller = self
         }
     }
     open func loadView() { loaded = NSView(frame: .zero) }
+    private var appeared = false
+    package func _windowChanged(_ inWindow: Bool) {
+        guard inWindow != appeared else { return }
+        appeared = inWindow
+        if inWindow {
+            viewWillAppear()
+            viewDidAppear()
+        } else {
+            viewWillDisappear()
+            viewDidDisappear()
+        }
+    }
     open func loadViewIfNeeded() {
         guard loaded == nil else { return }
         loadView()
         if loaded == nil { loaded = NSView(frame: .zero) }
+        loaded?._controller = self
         viewDidLoad()
     }
     open func viewDidLoad() {}
@@ -220,9 +235,22 @@ public enum NSRectEdge: UInt, Sendable { case minX, minY, maxX, maxY }
         public static let defaultLow = Priority(250)
         public static func < (a: Priority, b: Priority) -> Bool { a.rawValue < b.rawValue }
     }
-    open var constant: CGFloat
+    open var constant: CGFloat { didSet { _view?.superview?.needsLayout = true } }
     open var priority = Priority.required
-    open var isActive = false
+    open var isActive = false {
+        didSet {
+            guard isActive != oldValue, let view = _view else { return }
+            if isActive {
+                view._widthKeep = _isWidth ? self : view._widthKeep
+            } else if view._widthKeep === self {
+                view._widthKeep = nil
+            }
+            view.superview?.needsLayout = true
+        }
+    }
+    /// The view whose size this keeps, and whether its width (else its height).
+    package weak var _view: NSView?
+    package var _isWidth = true
     public init(constant: CGFloat = 0) {
         self.constant = constant
         super.init()
