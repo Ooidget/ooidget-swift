@@ -22,6 +22,8 @@ public struct _SceneInfo {
     public var title: String
     public var size: CGSize?
     public var launch = Launch.automatic
+    /// The window is the size its view asks for (`windowResizability(.contentSize)`).
+    public var contentSized = false
     public var commands: [any Commands] = []
     /// The window's view, made when it opens.
     public var make: @MainActor () -> AnyView
@@ -80,10 +82,11 @@ public struct WindowStyle: Sendable {
     public static let titleBar = WindowStyle()
     public static let plain = WindowStyle()
 }
-public struct WindowResizability: Sendable {
-    public static let automatic = WindowResizability()
-    public static let contentSize = WindowResizability()
-    public static let contentMinSize = WindowResizability()
+public struct WindowResizability: Sendable, Equatable {
+    let kind: Int
+    public static let automatic = WindowResizability(kind: 0)
+    public static let contentSize = WindowResizability(kind: 1)
+    public static let contentMinSize = WindowResizability(kind: 2)
 }
 public struct SceneRestorationBehavior: Sendable {
     public static let automatic = SceneRestorationBehavior()
@@ -117,7 +120,9 @@ extension Scene {
     public func defaultLaunchBehavior(_ behavior: SceneLaunchBehavior) -> some Scene {
         changed { $0.launch = behavior.launch }
     }
-    public func windowResizability(_ resizability: WindowResizability) -> some Scene { changed { _ in } }
+    public func windowResizability(_ resizability: WindowResizability) -> some Scene {
+        changed { $0.contentSized = resizability == .contentSize }
+    }
     public func windowStyle(_ style: WindowStyle) -> some Scene { changed { _ in } }
     public func windowBackgroundDragBehavior(_ behavior: WindowInteractionBehavior) -> some Scene { changed { _ in } }
     public func restorationBehavior(_ behavior: SceneRestorationBehavior) -> some Scene { changed { _ in } }
@@ -502,12 +507,16 @@ extension App {
     private static func open(_ scene: _SceneInfo, in host: Application) throws {
         let key = scene.id ?? scene.title
         if scene.kind != .group, opened[key] != nil { return }
-        let size = scene.size ?? CGSize(width: 900, height: 640)
+        var size = scene.size ?? CGSize(width: 900, height: 640)
         let root = scene.make()
             .environment(changing: {
                 $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
                 $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
             })
+        if scene.contentSized {
+            let asked = ViewHost(host, view: root, size: size).idealSize()
+            if asked.width >= 1, asked.height >= 1, asked.width <= 8192, asked.height <= 8192 { size = asked }
+        }
         let window = try SceneWindow(host, title: scene.title, view: root, size: size)
         opened[key] = window
     }

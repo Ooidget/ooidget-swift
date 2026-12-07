@@ -180,7 +180,7 @@ public import OoidgetKit
     /// The first window a process opens starts the script (`OOIDGET_SCRIPT`); its steps go to the newest window.
 
     /// With `OOIDGET_SCRIPT` set to a file, its lines are done in turn on this window, as a person would: `wait <ms>`,
-    /// `move <x> <y>`, `click <x> <y>`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
+    /// `move <x> <y>`, `click <x> <y>`, `type <text>`, `key <code> [1]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
     /// with no input device and no capture of any screen.
     private func runScript() {
         let environment = ProcessInfo.processInfo.environment
@@ -208,6 +208,15 @@ public import OoidgetKit
                 case "snap" where words.count == 2:
                     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
                     try? target.writeSnapshot(to: "\(folder)/\(words[1]).png", scale: 1)
+                case "type" where words.count > 1:
+                    for character in words.dropFirst().joined(separator: " ") {
+                        target.sendInput(.char(text: String(character), modifiers: .init()))
+                    }
+                case "key" where !numbers.isEmpty:
+                    // (a virtual key code, with 1 after it for Ctrl held)
+                    let held = SlotEvent.Modifiers(ctrl: numbers.count > 1 && numbers[1] == 1)
+                    target.sendInput(.key(key: Int(numbers[0]), modifiers: held))
+                    target.sendInput(.keyup(key: Int(numbers[0]), modifiers: held))
                 default: _Desktop._report("script: not understood: \(line)")
                 }
             }

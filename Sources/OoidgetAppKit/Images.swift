@@ -85,6 +85,12 @@ public import Foundation
         return nil
     }
 
+    /// The pixels of a bitmap added to an image that has none (an image made with a size, then given what it shows);
+    /// further representations of one that has pixels are not kept.
+    open func addRepresentation(_ imageRep: NSImageRep) {
+        if _cgImage == nil, let bitmap = imageRep as? NSBitmapImageRep { _cgImage = bitmap._image }
+    }
+
     open func withSymbolConfiguration(_ configuration: SymbolConfiguration) -> NSImage? { self }
 
     /// The pixels, as a picture: the part of the image in `proposedDestRect` (a size in points; the pixels are what there is).

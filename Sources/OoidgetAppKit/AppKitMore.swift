@@ -62,8 +62,6 @@ extension NSImage.SymbolConfiguration {
     public func applying(_ other: NSImage.SymbolConfiguration) -> NSImage.SymbolConfiguration { other }
 }
 extension NSImage {
-    /// Another picture of the same image: not kept, an image here has the one it was made with.
-    public func addRepresentation(_ imageRep: NSImageRep) {}
     public func draw(
         in rect: CGRect, from fromRect: CGRect, operation: NSCompositingOperation, fraction: CGFloat,
         respectFlipped: Bool, hints: [NSImageRep.HintKey: Any]?

@@ -25,7 +25,24 @@ public struct SymbolDrawing: Sendable {
 /// SF Symbols may not be shipped, so names are drawn with stand-ins: the app's own (`provider`), else a few strokes of
 /// ours. A name with none is a crossed box, and is listed in the scene's `missingSymbols`.
 @MainActor public enum Symbols {
-    public static var provider: (String) -> SymbolDrawing? = { _ in nil }
+    public static var provider: (String) -> SymbolDrawing? = { bundled[$0] }
+
+    /// Stand-ins an app ships beside its program (or names in `OOIDGET_SYMBOLS`): a JSON object from symbol name to
+    /// `{"side": 24, "width": 2, "stroked": "<path data>", "filled": "<path data>"}`.
+    private static let bundled: [String: SymbolDrawing] = {
+        let named = ProcessInfo.processInfo.environment["OOIDGET_SYMBOLS"]
+        let beside = Bundle.main.executableURL?.deletingLastPathComponent()
+            .appendingPathComponent("ooidget-symbols.json").path
+        guard let path = named ?? beside, let data = FileManager.default.contents(atPath: path),
+            let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]]
+        else { return [:] }
+        return all.compactMapValues { entry in
+            guard let side = (entry["side"] as? NSNumber)?.doubleValue, side > 0 else { return nil }
+            return SymbolDrawing(
+                side: side, stroked: entry["stroked"] as? String ?? "", filled: entry["filled"] as? String ?? "",
+                lineWidth: (entry["width"] as? NSNumber)?.doubleValue ?? 1)
+        }
+    }()
 
     private static let circle = "M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 1 0 8 1.5"
     private static let own: [String: String] = [

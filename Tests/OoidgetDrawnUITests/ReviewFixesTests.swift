@@ -113,9 +113,9 @@ private struct Going: View {
     }
 
     @Test func pathDataThatIsNotReadToTheEndSaysWhereItStopped() {
-        let parsed = SVGPath.parsed("M 0 0 L 1 1 Q 2 2 3 3", scale: 1, origin: .zero)
+        let parsed = SVGPath.parsed("M 0 0 L 1 1 R 2 2 3 3", scale: 1, origin: .zero)
         #expect(parsed.path.verbs.count == 2)
-        #expect(parsed.rest == "Q 2 2 3 3")
+        #expect(parsed.rest == "R 2 2 3 3")
     }
 
     @Test func aHostedViewThatLeavesItsWindowEndsWhatItStarted() throws {

@@ -1,7 +1,7 @@
 import Foundation
 import OoidgetAppKit
 
-/// SVG path data as an outline: M, L, H, V, C, A and Z, absolute and relative.
+/// SVG path data as an outline: M, L, H, V, C, S, Q, T, A and Z, absolute and relative.
 enum SVGPath {
     private struct Reader {
         var rest: Substring
@@ -45,7 +45,9 @@ enum SVGPath {
         }
     }
 
-    private static let counts: [Character: Int] = ["M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "A": 7, "Z": 0]
+    private static let counts: [Character: Int] = [
+        "M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0,
+    ]
 
     /// The outline as it is drawn: where the pen is, and where its subpath began.
     private struct Pen {
@@ -54,6 +56,9 @@ enum SVGPath {
         var path = ListPath()
         private var at = (x: 0.0, y: 0.0)
         private var start = (x: 0.0, y: 0.0)
+        /// The last curve's far control point, which `S` and `T` mirror.
+        private var cubicControl: (Double, Double)?
+        private var quadControl: (Double, Double)?
 
         init(scale: Double, origin: CGPoint) {
             self.scale = scale
@@ -80,7 +85,25 @@ enum SVGPath {
         mutating func draw(_ command: Character, _ n: [Double], relative: Bool) {
             let base = relative ? at : (x: 0.0, y: 0.0)
             func point(_ index: Int) -> (Double, Double) { (base.x + n[index], base.y + n[index + 1]) }
+            let (lastCubic, lastQuad) = (cubicControl, quadControl)
+            (cubicControl, quadControl) = (nil, nil)
+            func mirrored(_ control: (Double, Double)?) -> (Double, Double) {
+                control.map { (2 * at.x - $0.0, 2 * at.y - $0.1) } ?? at
+            }
+            func quad(_ control: (Double, Double), _ end: (Double, Double)) {
+                let from = at
+                cubic(
+                    (from.x + 2 * (control.0 - from.x) / 3, from.y + 2 * (control.1 - from.y) / 3),
+                    (end.0 + 2 * (control.0 - end.0) / 3, end.1 + 2 * (control.1 - end.1) / 3), end)
+                quadControl = control
+            }
             switch command {
+            case "S":
+                let (first, second, end) = (mirrored(lastCubic), point(0), point(2))
+                cubic(first, second, end)
+                cubicControl = second
+            case "Q": quad(point(0), point(2))
+            case "T": quad(mirrored(lastQuad), point(0))
             case "M":
                 at = point(0)
                 start = at
@@ -89,7 +112,10 @@ enum SVGPath {
             case "L": line(to: point(0))
             case "H": line(to: (base.x + n[0], at.y))
             case "V": line(to: (at.x, base.y + n[0]))
-            case "C": cubic(point(0), point(2), point(4))
+            case "C":
+                let second = point(2)
+                cubic(point(0), second, point(4))
+                cubicControl = second
             case "A":
                 let end = point(5)
                 for c in SVGPath.arc(from: at, to: end, radius: abs(n[0]), large: n[3] != 0, sweep: n[4] != 0) {

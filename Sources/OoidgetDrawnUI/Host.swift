@@ -142,6 +142,17 @@ public struct RenderedFrame {
         _Desktop._report("the view changes itself every frame (an onChange, onAppear or updateNSView loop)")
     }
 
+    /// The size the view asks for when none is proposed to it.
+    func idealSize() -> CGSize {
+        let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        graph.beginRender()
+        let node = Context(pass: pass, environment: EnvironmentValues()).single(root)
+        let asked = node.size(Proposal(width: nil, height: nil), measure)
+        graph.endRender()
+        graph.afterRender = []
+        return asked
+    }
+
     private func settled() -> RenderedFrame {
         var frame = pass()
         for _ in 0..<Self.settleLimit where !graph.afterRender.isEmpty {
