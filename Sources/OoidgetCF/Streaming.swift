@@ -1,4 +1,5 @@
 // swift-format-ignore-file: AlwaysUseLowerCamelCase
+
 // A request's answer as it arrives (`URLSession.bytes(for:)`), which Foundation off Apple's systems does not have: a new
 // session of the same configuration carries it, and asks the first session's delegate about redirections.
 @_exported public import Foundation

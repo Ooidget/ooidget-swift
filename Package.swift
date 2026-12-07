@@ -48,7 +48,8 @@ if appleNamedModules {
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
         "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit", "CoreMedia", "CoreVideo",
-        "IOSurface", "AVFoundation", "CoreText", "CoreImage", "os",
+        "IOSurface", "AVFoundation", "CoreText", "CoreImage", "os", "FoundationModels", "NaturalLanguage", "Speech",
+        "Translation",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -66,6 +67,10 @@ if appleNamedModules {
         .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
         .target(name: "CoreLocation"),
+        .target(name: "FoundationModels", dependencies: ["CoreGraphics"]),
+        .target(name: "NaturalLanguage"),
+        .target(name: "Translation"),
+        .target(name: "Speech", dependencies: ["AVFoundation", "CoreMedia"]),
         .target(name: "CoreText", dependencies: ["AppKit", "CoreGraphics", "OoidgetCoreGraphics"]),
         .target(name: "CoreImage", dependencies: ["CoreGraphics"]),
         .target(name: "os"),
