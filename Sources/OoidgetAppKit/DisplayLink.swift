@@ -22,7 +22,10 @@ public struct CAFrameRateRange: Equatable, Sendable {
 /// A timer that ticks with the display: here at about 60 Hz while it is not paused, for a view's frames. A paused link
 /// has no timer, so a window that is still costs nothing.
 @MainActor open class CADisplayLink: NSObject {
-    private weak var target: AnyObject?
+    /// Kept alive until the link is invalidated, as Apple's keeps its target (apps pass an object made for it).
+    private var target: AnyObject?
+    /// The view it was made by: drawn again after each tick, as what the tick changes in its layers does not ask.
+    weak var view: NSView?
     private let selector: Selector
     private var cancel: (@MainActor () -> Void)?
     private var added = false
@@ -54,7 +57,10 @@ public struct CAFrameRateRange: Equatable, Sendable {
         added = false
         stop()
     }
+    isolated deinit { cancel?() }
+
     open func invalidate() {
+        target = nil
         invalidated = true
         added = false
         stop()
@@ -86,12 +92,15 @@ public struct CAFrameRateRange: Equatable, Sendable {
         targetTimestamp = now + duration
         guard let target else { return invalidate() }
         _ = _send(target, selector, with: self)
+        view?.needsDisplay = true
     }
 }
 
 extension NSView {
     /// A display link that calls the target's method with each frame of the display this view is on.
     public func displayLink(target: Any, selector: Selector) -> CADisplayLink {
-        CADisplayLink(target: target, selector: selector)
+        let link = CADisplayLink(target: target, selector: selector)
+        link.view = self
+        return link
     }
 }

@@ -109,6 +109,25 @@ public struct RenderedFrame {
         if rendering { stale = true } else { changed?() }
     }
 
+    private var focused = FocusedValues()
+    private var menuItems: [MenuItem] = []
+
+    /// The menu item a key is the shortcut of, done; false when there is none, or it is disabled.
+    func performShortcut(_ code: Int, ctrl: Bool, shift: Bool, alt: Bool, editingText: Bool = false) -> Bool {
+        // (under a sheet, an alert or a popover the menus' keys are not the window's behind it)
+        guard layers == 0 else { return false }
+        let typing =
+            editingText || topLayer.contains { $0.id == interaction.focus && $0.keys?.type != nil }
+        guard
+            let item = menuItems.first(where: {
+                $0.shortcut?.matches(code, ctrl: ctrl, shift: shift, alt: alt) == true
+            }), item.enabled, !(typing && item.yieldsToText), let action = item.action
+        else { return false }
+        action()
+        changed?()
+        return true
+    }
+
     /// The frame at the size and appearance of the view that is drawing it.
     func render(size: CGSize, isDark: Bool) -> RenderedFrame {
         rendering = true
@@ -170,6 +189,7 @@ public struct RenderedFrame {
     private func pass() -> RenderedFrame {
         stale = false
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        pass.focusedBefore = focused
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
         environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
@@ -190,6 +210,11 @@ public struct RenderedFrame {
             signal.raise()
         }
         graph.endRender()
+        // (menus read what was focused a frame ago: another frame when what is published has changed)
+        let changedFocus = Set(pass.focused.values.keys) != Set(focused.values.keys)
+        focused = pass.focused
+        menuItems = pass.menuItems
+        if changedFocus { stale = true }
         regions = canvas.regions
         layers = pass.presentations.count
         escapes = pass.presentations.map(\.cancel)

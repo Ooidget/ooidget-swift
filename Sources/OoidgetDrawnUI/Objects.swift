@@ -120,10 +120,15 @@ public struct _ViewModifier_Content<Modifier: ViewModifier>: Primitive {
     @ViewBuilder func body(content: Content) -> Body
 }
 
-private struct ModifiedView<Base: View, Modifier: ViewModifier>: View {
+private struct ModifiedView<Base: View, Modifier: ViewModifier>: Primitive {
     let base: Base
     let modifier: Modifier
-    var body: Modifier.Body { modifier.body(content: _ViewModifier_Content(view: AnyView(base))) }
+    func nodes(_ context: Context) -> [Node] {
+        // (the modifier's own state and environment are its, as a view's are)
+        let own = context.child("modifier")
+        context.link(modifier, own)
+        return own.child("body").resolve(modifier.body(content: _ViewModifier_Content(view: AnyView(base))))
+    }
 }
 
 extension View {

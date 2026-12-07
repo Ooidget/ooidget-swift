@@ -127,7 +127,9 @@ extension Context {
     let font = Font.body
     let checks = menu.items.contains(where: \.selected)
     let lead = checks ? 24.0 : 12
-    let width = menu.items.reduce(120.0) { max($0, canvas.width($1.title, font) + lead + 24) }.rounded(.up)
+    let width = menu.items.reduce(120.0) {
+        max($0, canvas.width($1.title, font) + lead + 24 + ($1.shortcut.map { canvas.width($0.words, font) + 24 } ?? 0))
+    }.rounded(.up)
     let height = menu.items.reduce(10.0) { $0 + ($1.isDivider ? 11 : 22) }
     let x = max(4, min(Double(menu.origin.x), Double(all.width) - width - 4))
     let y = max(4, min(Double(menu.origin.y), Double(all.height) - height - 4))
@@ -151,6 +153,12 @@ extension Context {
         if !item.enabled { ink = Color.secondary }
         let color = lit ? _RGBA.white : canvas.rgba(ink)
         canvas.text(item.title, x: x + lead, top: top + (22 - font.line.height) / 2, font: font, color)
+        if let words = item.shortcut?.words {
+            canvas.text(
+                words, x: x + width - 17 - canvas.width(words, font), top: top + (22 - font.line.height) / 2,
+                font: font,
+                lit ? _RGBA.white : canvas.rgba(Color.secondary))
+        }
         if item.selected { canvas.symbol("checkmark", CGRect(x: x + 9, y: top + 5, width: 12, height: 12), color) }
         canvas.region(id, row) {
             guard item.enabled else { return }

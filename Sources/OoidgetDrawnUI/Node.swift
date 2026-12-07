@@ -86,7 +86,7 @@ final class DrawnNode: Node {
 
 /// A button's like among a menu's contents, or the line between two.
 final class ItemNode: Node {
-    let item: MenuItem
+    var item: MenuItem
     init(_ item: MenuItem) { self.item = item }
 }
 

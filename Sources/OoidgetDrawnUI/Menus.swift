@@ -10,6 +10,15 @@ public struct Menu<Label: View, Content: View>: Primitive {
     }
     func nodes(_ context: Context) -> [Node] {
         let items = context.child("items").items(content)
+        if context.environment.collectsItems {
+            // (a menu inside a menu: its items follow, each under the menu's name)
+            let name = context.child("name").with { $0.collectsItems = false }.single(label).words
+            return items.map { item in
+                var named = item
+                if !named.isDivider { named.title = "\(name) ▸ \(item.title)" }
+                return ItemNode(named)
+            }
+        }
         var inner = context.child("label")
         inner.environment.iconOnlyLabels = context.environment.place == .toolbar
         inner.environment.place = .plain

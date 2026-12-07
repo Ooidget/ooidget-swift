@@ -51,6 +51,12 @@ public enum _MacKeys {
         + modifiers.map { Key(host: $0.0, mac: $0.1, characters: "", kind: .modifier) }
 
     static let byHost = Dictionary(uniqueKeysWithValues: keys.map { ($0.host, $0) })
+
+    /// The host's code of the key that types a character (the main keys before the keypad's); nil for none.
+    public static func host(typing character: Character) -> Int? {
+        let wanted = String(character).lowercased()
+        return keys.first { $0.kind != .modifier && $0.characters == wanted && !(96...105).contains($0.host) }?.host
+    }
     // (Control and the left Super key are one Mac key)
     private static let byMac = Dictionary(keys.map { ($0.mac, $0) }) { first, _ in first }
 

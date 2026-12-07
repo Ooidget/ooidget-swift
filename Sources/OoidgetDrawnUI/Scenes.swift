@@ -268,7 +268,6 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
         @MainActor func show(_ document: Document, url: URL?, title: String) {
             let session = DocumentSession(document: document, url: url)
             let view = editor(.init(document: document, fileURL: url))
-                .environment(changing: { $0.undoManager = session.undo })
             var key = url.map(_OpenFiles.key)
             session.mayUse = { _OpenFiles.documents[_OpenFiles.key($0)] == nil }
             session.moved = { _, new in
@@ -277,7 +276,7 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
                 _OpenFiles.documents[_OpenFiles.key(new)] = document
             }
             let opened = _Scenes.openDocumentWindow(
-                title: title, view: AnyView(view), onSave: { session.save() },
+                title: title, view: AnyView(view), undo: session.undo, onSave: { session.save() },
                 onClose: {
                     session.close()
                     if let key { _OpenFiles.documents[key] = nil }
@@ -349,7 +348,10 @@ public struct CommandGroupPlacement: Hashable, Sendable {
     func _menus(_ into: inout [_CommandMenu])
 }
 extension Commands {
-    public func _menus(_ into: inout [_CommandMenu]) { body._menus(&into) }
+    public func _menus(_ into: inout [_CommandMenu]) {
+        CommandLinking.link?(self)
+        body._menus(&into)
+    }
 }
 extension Never: Commands {
     public func _menus(_ into: inout [_CommandMenu]) {}
@@ -492,8 +494,11 @@ extension App {
     private static var opened: [String: AnyObject] = [:]
     private static var application: Application?
 
+    private static var appName = ""
+
     public static func run(_ all: [_SceneInfo], name: String) throws {
         scenes = all
+        appName = name.hasSuffix("App") ? String(name.dropLast(3)) : name
         let host = try AdapterFonts.application(name: name)
         application = host
         let first =
@@ -554,19 +559,25 @@ extension App {
 
     /// A window for a document: always a new one. False when none could be made.
     @discardableResult static func openDocumentWindow(
-        title: String, view: AnyView, onSave: @escaping () -> Void, onClose: @escaping () -> Void
+        title: String, view: AnyView, undo: UndoManager, onSave: @escaping () -> Void,
+        onClose: @escaping () -> Void
     ) -> Bool {
         guard let host = application else {
             _Desktop._report("no app is running to open \(title)")
             return false
         }
-        let root = view.environment(changing: {
+        let bar = MenuBar(app: appName, commands: scenes.flatMap(\.commands), save: onSave)
+        let root = VStack(spacing: 0) {
+            bar
+            view
+        }
+        .environment(changing: {
             $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
             $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+            $0.undoManager = undo
         })
         do {
             let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
-            window.onSave = onSave
             keep(window, as: "document-\(UUID().uuidString)", closing: onClose)
             return true
         } catch {

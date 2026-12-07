@@ -43,6 +43,9 @@ struct MenuItem {
     var selected = false
     var enabled = true
     var action: (@MainActor () -> Void)?
+    var shortcut: MenuShortcut?
+    /// Its shortcut is left to a text being edited (Undo, Redo).
+    var yieldsToText = false
     var isDivider: Bool { action == nil && title.isEmpty }
 }
 

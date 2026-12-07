@@ -20,8 +20,6 @@ public import OoidgetKit
     private var refreshAsked = false
     /// What whoever holds the window does once it is closed.
     var onClosed: (() -> Void)?
-    /// A document's window saves on Ctrl+S.
-    var onSave: (() -> Void)?
     /// The wait before a frame that asked for another of itself is shown again.
     private var pacing: Application.Timer?
     private static var frameMs: Int { 16 }
@@ -115,11 +113,9 @@ public import OoidgetKit
         _Desktop.copy = { [weak window] in window?.copy($0) ?? false }
         // (a display link's frames are ticks of the window's own loop)
         _Desktop.scheduleFrames = { [weak application] ms, tick in
-            guard let application,
-                let timer = try? application.startTimer(
-                    ms: ms, repeats: true, handler: { MainActor.assumeIsolated { tick() } })
-            else { return {} }
-            return { timer.cancel() }
+            let pace = FramePace(application, ms: ms, tick: tick)
+            pace.next()
+            return { pace.stop() }
         }
         _Desktop.runFilePanel = { [weak application] panel in
             guard let application else { return [] }
@@ -190,7 +186,7 @@ public import OoidgetKit
         /// The first window a process opens starts the script (`OOIDGET_SCRIPT`); its steps go to the newest window.
 
         /// With `OOIDGET_SCRIPT` set to a file, its lines are done in turn on this window, as a person would: `wait <ms>`,
-        /// `move <x> <y>`, `click <x> <y>`, `type <text>`, `key <code> [1]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
+        /// `move <x> <y>`, `click <x> <y>`, `down <x> <y>`, `up <x> <y>`, `type <text>`, `key <code> [held]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
         /// with no input device and no capture of any screen.
         private func runScript() {
             let environment = ProcessInfo.processInfo.environment
@@ -216,6 +212,10 @@ public import OoidgetKit
                         let none = SlotEvent.Modifiers()
                         target.sendInput(.move(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: none))
                     case "click" where numbers.count == 2: target.sendClick(x: numbers[0], y: numbers[1])
+                    case "down" where numbers.count == 2:
+                        target.sendInput(.down(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                    case "up" where numbers.count == 2:
+                        target.sendInput(.up(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
                     case "snap" where words.count == 2:
                         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
                         try? target.writeSnapshot(to: "\(folder)/\(words[1]).png", scale: 1)
@@ -224,8 +224,9 @@ public import OoidgetKit
                             target.sendInput(.char(text: String(character), modifiers: .init()))
                         }
                     case "key" where !numbers.isEmpty:
-                        // (a virtual key code, with 1 after it for Ctrl held)
-                        let held = SlotEvent.Modifiers(ctrl: numbers.count > 1 && numbers[1] == 1)
+                        // (a virtual key code, then what is held: 1 Ctrl, 2 Shift, 4 Alt, added together)
+                        let mask = numbers.count > 1 ? Int(exactly: numbers[1]) ?? 0 : 0
+                        let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
                         guard let code = Int(exactly: numbers[0]) else { continue }
                         target.sendInput(.key(key: code, modifiers: held))
                         target.sendInput(.keyup(key: code, modifiers: held))
@@ -308,8 +309,14 @@ public import OoidgetKit
 
     /// A slot's input, to the window as AppKit's events.
     func heard(_ event: SlotEvent) {
-        // (83 is the host's code for S)
-        if case .key(83, let held) = event, held.ctrl, !held.alt, !held.shift, let onSave { return onSave() }
+        if case .key(let code, let held) = event,
+            view.performShortcut(
+                code, ctrl: held.ctrl, shift: held.shift, alt: held.alt,
+                editingText: appKitWindow.firstResponder is NSTextView)
+        {
+            if refreshAsked { refreshNow() }
+            return
+        }
         if case .cancel = event {
             appKitWindow._cancelPress()
             view.handle(event)
@@ -371,3 +378,40 @@ public import OoidgetKit
     @MainActor private var _windowSerial = 0
     @MainActor private weak var _latestScriptWindow: OoidgetKit.Window?
 #endif
+
+/// A display link's ticks, each timed from the end of the last: a frame that takes longer than a tick leaves the loop its
+/// turn between two (to paint, to hear input and the window's size), where a repeating timer would always be due.
+@MainActor private final class FramePace {
+    private weak var application: Application?
+    private let ms: Int
+    private let tick: @MainActor () -> Void
+    private var timer: Application.Timer?
+    private var stopped = false
+
+    init(_ application: Application?, ms: Int, tick: @escaping @MainActor () -> Void) {
+        self.application = application
+        self.ms = ms
+        self.tick = tick
+    }
+
+    func next() {
+        guard !stopped, let application else { return }
+        do {
+            timer = try application.startTimer(ms: ms) {
+                MainActor.assumeIsolated {
+                    guard !self.stopped else { return }
+                    self.tick()
+                    // (after the redraw the tick asked for, which is posted work)
+                    self.application?.post { MainActor.assumeIsolated { self.next() } }
+                }
+            }
+        } catch {
+            _Desktop._report("a display link has no more frames: \(error)")
+        }
+    }
+
+    func stop() {
+        stopped = true
+        timer?.cancel()
+    }
+}

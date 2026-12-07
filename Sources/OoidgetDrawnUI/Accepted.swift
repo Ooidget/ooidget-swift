@@ -97,9 +97,9 @@ extension MenuStyle where Self == DefaultMenuStyle { public static var automatic
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
-    /// A character's key: a letter's is its capital's, as a PC's keys are numbered.
+    /// A character's key, as the host numbers it (a mark's code is not its character's).
     public init(_ character: Character) {
-        code = Int(String(character).uppercased().unicodeScalars.first?.value ?? 0)
+        code = _MacKeys.host(typing: character) ?? 0
     }
     public init(extendedGraphemeClusterLiteral value: Character) { self.init(value) }
     init(code: Int) { self.code = code }
@@ -134,14 +134,17 @@ public struct KeyPress: Sendable {
 }
 
 extension View {
-    /// A key for the view's button when it is a named key alone (Return, Escape); with others it is accepted and not used.
-    public func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = []) -> some View {
-        wrapped { node, _ in
-            if modifiers.isEmpty, [VirtualKey.enter, VirtualKey.escape].contains(key.code) {
-                node.find(ButtonNode.self)?.shortcut = KeyboardShortcut(key: key.code)
-            }
-            return node
-        }
+    /// A key for the view's menu item, with its modifiers; for its button only when it is Return or Escape alone.
+    public func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = .command) -> some View {
+        Modified(
+            content: self,
+            wrap: { node, _ in
+                node.find(ItemNode.self)?.item.shortcut = MenuShortcut(key: key.code, modifiers: modifiers)
+                if modifiers.isEmpty, [VirtualKey.enter, VirtualKey.escape].contains(key.code) {
+                    node.find(ButtonNode.self)?.shortcut = KeyboardShortcut(key: key.code)
+                }
+                return node
+            }, items: true)
     }
 
     /// Accepted: stacks give each child its own share.

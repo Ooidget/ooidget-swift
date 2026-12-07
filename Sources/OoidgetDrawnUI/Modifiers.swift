@@ -6,6 +6,8 @@ public struct Modified<Content: View>: Primitive {
     let content: Content
     var environment: (inout EnvironmentValues) -> Void = { _ in }
     var wrap: @MainActor (Node, Context) -> Node = { node, _ in node }
+    /// Whether a menu's items are wrapped too: few modifiers mean anything to one.
+    var items = false
 
     func nodes(_ context: Context) -> [Node] {
         let inner = context.with(environment).child("m")
@@ -21,7 +23,7 @@ public struct Modified<Content: View>: Primitive {
                 let rows = section.rows.enumerated().map { wrap($1, own($0, of: section.rows.count, mine)) }
                 return SectionNode(header: section.header, rows: rows, footer: section.footer)
             }
-            return node is ItemNode ? node : wrap(node, mine)
+            return node is ItemNode && !items ? node : wrap(node, mine)
         }
     }
 }

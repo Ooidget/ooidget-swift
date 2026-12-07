@@ -95,6 +95,10 @@ import OoidgetAppKit
     var toolbar: [Node] = []
     /// A sidebar's search field: its place is above all of the sidebar, whatever is laid over what asked for it.
     var sidebarSearch: Node?
+    /// What the window's parts publish as focused, what they published last frame, and the menu bar's items.
+    var focused = FocusedValues()
+    var focusedBefore = FocusedValues()
+    var menuItems: [MenuItem] = []
 
     init(graph: Graph, interaction: Interaction, surface: NSView) {
         self.graph = graph

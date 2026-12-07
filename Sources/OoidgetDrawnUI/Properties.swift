@@ -259,15 +259,23 @@ public struct FocusedValues {
     }
 }
 
-/// A value the focused part publishes, read by a command: none is published, so it reads as nil.
+/// A value the focused window publishes, read by its menus.
 @propertyWrapper @MainActor public struct FocusedValue<Value>: DynamicProperty {
-    public init(_ keyPath: KeyPath<FocusedValues, Value?>) {}
-    public init<K: FocusedValueKey>(_ key: K.Type) where K.Value == Value {}
-    public var wrappedValue: Value? { nil }
+    private let read: @MainActor (FocusedValues) -> Value?
+    public init(_ keyPath: KeyPath<FocusedValues, Value?>) { read = { $0[keyPath: keyPath] } }
+    public init<K: FocusedValueKey>(_ key: K.Type) where K.Value == Value { read = { $0[key] } }
+    public var wrappedValue: Value? { read(FocusedNow.values) }
     func link(_ context: Context, name: String) {}
 }
 
 extension View {
-    public func focusedValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View { self }
-    public func focusedSceneValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View { self }
+    public func focusedValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View {
+        focusedSceneValue(keyPath, value)
+    }
+    public func focusedSceneValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View {
+        wrapped { node, context in
+            context.pass.focused[keyPath: keyPath] = value
+            return node
+        }
+    }
 }
