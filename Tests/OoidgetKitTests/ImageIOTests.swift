@@ -29,3 +29,21 @@
         }
     }
 #endif
+
+#if canImport(CryptoKit)
+    import CoreLocation
+    import CryptoKit
+    import MetalKit
+    import ModelIO
+
+    @Suite struct FrameworkShellTests {
+        @Test func hashesAreCryptoKitsAndTheShellsSayTheyAreNotAvailable() throws {
+            let hash = SHA256.hash(data: Data("abc".utf8)).map { String(format: "%02x", $0) }.joined()
+            #expect(hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            #expect(CLLocationManager.locationServicesEnabled() == false)
+            #expect(MDLAsset.canImportFileExtension("usdz") == false)
+            #expect(
+                MDLAsset(url: nil, vertexDescriptor: nil, bufferAllocator: nil).childObjects(of: MDLMesh.self).isEmpty)
+        }
+    }
+#endif

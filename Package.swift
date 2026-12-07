@@ -41,10 +41,12 @@ let package = Package(
 if appleNamedModules {
     // (the host's canvas draws Core Graphics' bitmaps: BitmapRenderer)
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
-    package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies += ["OoidgetCoreGraphics", "ImageIO"]
+    package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies += [
+        "OoidgetCoreGraphics", "ImageIO", "CryptoKit", "CoreLocation", "ModelIO", "MetalKit",
+    ]
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
-        "Sparkle", "ImageIO", "Metal",
+        "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -54,12 +56,18 @@ if appleNamedModules {
         .package(
             url: "https://github.com/OpenCombine/OpenCombine.git", revision: "1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b")
     )
+    // (CryptoKit's hashes and ciphers: swift-crypto has them under the name Crypto)
+    package.dependencies.append(.package(url: "https://github.com/apple/swift-crypto.git", exact: "5.2.0"))
     package.targets += [
+        .target(name: "CryptoKit", dependencies: [.product(name: "Crypto", package: "swift-crypto")]),
         .target(
             name: "Sparkle"),
         .target(name: "OoidgetCF"),
         .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
+        .target(name: "CoreLocation"),
+        .target(name: "ModelIO", dependencies: ["OoidgetSIMD"]),
+        .target(name: "MetalKit", dependencies: ["Metal", "ModelIO"]),
         .target(name: "ImageIO", dependencies: ["OoidgetCF", "CoreGraphics", "OoidgetCoreGraphics"]),
         .target(
             name: "Combine",
