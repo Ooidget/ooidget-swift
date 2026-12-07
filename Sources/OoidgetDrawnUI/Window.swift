@@ -16,6 +16,8 @@ public import OoidgetKit
     private var shown: [UInt8] = []
     /// The pictures the host window has had.
     private var givenPictures: Set<String> = []
+    /// When the last frame was made.
+    private var refreshed: ContinuousClock.Instant?
     private var title = ""
     private var refreshAsked = false
     /// What whoever holds the window does once it is closed.
@@ -280,7 +282,10 @@ public import OoidgetKit
             appKitWindow.title = title
         }
         // (timers run below may refresh the window again: this frame is the host's whole before they do)
-        defer { serveTimers() }
+        defer {
+            refreshed = .now
+            serveTimers()
+        }
         guard bytes != shown else { return }
         guard window.setSlotDrawList(Self.slot, bytes) else {
             throw OoidgetError(description: "the host refused the window's draw list")
@@ -374,6 +379,15 @@ public import OoidgetKit
     private func askRefresh(after ms: Int = 0) {
         guard !refreshAsked else { return }
         refreshAsked = true
+        // (the host paints only when no posted work waits: a change soon after a frame waits that frame's interval out,
+        //  or redraws posted one after another keep the window from being painted, and from hearing its size)
+        var ms = ms
+        if ms == 0, let refreshed {
+            let since = refreshed.duration(to: .now)
+            if since < .milliseconds(Self.frameMs) {
+                ms = max(1, Self.frameMs - Int(since / .milliseconds(1)))
+            }
+        }
         // (a window never shown takes no posted work: its tests refresh it)
         guard ms > 0 else {
             application.post { [weak self] in
@@ -386,6 +400,7 @@ public import OoidgetKit
         }
         // (a frame that asks for another of itself is shown again after a display's interval, not as fast as it can)
         do {
+            pacing?.cancel()
             pacing = try application.startTimer(ms: ms) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.refreshAsked else { return }
