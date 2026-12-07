@@ -46,9 +46,25 @@ package enum MetalTranslation {
     /// The source's entry points, each as GLSL; the fragment stage's textures are units 0 to 15 and its buffers bindings
     /// 0 to 15, the vertex stage's from 16 (`GLDevice` binds them so).
     package static func translate(_ source: String) throws -> [MetalEntryPoint] {
-        let translator = Translator(source)
+        // (a shader comes with a document, from anyone: what it can ask of the translator is bounded)
+        guard source.utf8.count <= sourceLimit else {
+            throw MetalTranslationError(line: 1, column: 1, message: "the source is longer than \(sourceLimit) bytes")
+        }
+        // (GLSL ends a line at a CR too: one kind of end, so both read the same lines)
+        let lines = source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n\r", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        if lines.contains("\\\n") {
+            throw MetalTranslationError(line: 1, column: 1, message: "no line may be joined to the next with '\\' here")
+        }
+        let translator = Translator(lines)
         try translator.read()
-        return try translator.functions.filter { $0.stage != nil }.map { try translator.entry($0) }
+        let entries = translator.functions.filter { $0.stage != nil }
+        // (each is a whole stage of its own: Tango's shaders have two)
+        guard entries.count <= entryLimit else {
+            throw MetalTranslationError(
+                line: 1, column: 1, message: "at most \(entryLimit) vertex and fragment functions")
+        }
+        return try entries.map { try translator.entry($0) }
     }
 
     /// A GLSL compiler's log said as Metal's: "program_source:LINE:COLUMN: error: …" for each error it names (NVIDIA's
@@ -65,6 +81,17 @@ package enum MetalTranslation {
         }
         return said.isEmpty ? log : said.joined(separator: "\n")
     }
+
+    /// The longest source taken, the largest buffer a function may declare, and the longest array in one.
+    static let sourceLimit = 256 * 1024
+    static let bufferLimit = 64 * 1024
+    static let arrayLimit = 4096
+    /// How many turns all of a shader's loops may take for one pixel: Metal stops a shader that runs too long, where
+    /// OpenGL would hang the GPU.
+    static let loopLimit = 131_072
+    static let entryLimit = 16
+    static let callLimit = 4096
+    static let macroLimit = 200
 
     /// Texture units and buffer bindings of the vertex stage start here.
     package static let vertexBase = 16
@@ -242,6 +269,8 @@ private final class Translator {
         var count: Int?
         var attributes: [String]
         var semicolon: Int
+        /// The ',' after this name, when the declaration names more.
+        var comma: Int
     }
     struct StructInfo {
         var name: String
@@ -276,8 +305,11 @@ private final class Translator {
     var out: [String]
     var match: [Int: Int] = [:]
     var structs: [String: StructInfo] = [:]
+    var structSizes: [String: (size: Int, alignment: Int)] = [:]
     var functions: [Function] = []
     var attributes: [(start: Int, end: Int)] = []
+    /// Each attribute's end by its start.
+    var attributeEnds: [Int: Int] = [:]
 
     init(_ source: String) {
         let all = metalTokens(source)
@@ -295,7 +327,16 @@ private final class Translator {
     func isWord(_ k: Int) -> Bool { k >= 0 && k < sig.count && tokens[sig[k]].kind == .word }
     func fail(_ k: Int, _ message: String) -> MetalTranslationError {
         let token = k >= 0 && k < sig.count ? tokens[sig[k]] : tokens.last
-        return MetalTranslationError(line: token?.line ?? 1, column: token?.column ?? 1, message: message)
+        var line = token?.line ?? 1
+        // (counted as the compiler counts: from the last `#line N` before it)
+        let directive = tokens.last {
+            $0.kind == .directive && $0.line < line && $0.text.dropFirst().drop(while: \.isWhitespace).hasPrefix("line")
+        }
+        if let directive, let first = directive.text.split(whereSeparator: \.isWhitespace).compactMap({ Int($0) }).first
+        {
+            line = first + line - directive.line - 1
+        }
+        return MetalTranslationError(line: line, column: token?.column ?? 1, message: message)
     }
     /// What a token becomes is nothing but its line breaks.
     func blank(_ index: Int) {
@@ -310,20 +351,174 @@ private final class Translator {
 
     func read() throws {
         try matchBrackets()
-        for index in tokens.indices where tokens[index].kind == .directive {
-            let words = tokens[index].text.dropFirst().split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if let first = words.first, first == "include" || first == "pragma" { blank(index) }
-        }
+        try readDirectives()
         findAttributes()
         // (words first: what the rest blanks or rewrites stays so)
         mapWords()
         try scanTopLevel()
+        try boundExpansion()
         try rewriteSamplers()
         try rewriteTextureCalls()
-        rewriteCasts()
+        try rewriteCasts()
+        try boundLoops()
         for (start, end) in attributes { blankRange(start, end) }
         rewriteStructs()
         for function in functions where function.stage == nil { try rewriteParameters(function) }
+    }
+
+    /// Nothing reaches GLSL that the translator has not read as GLSL will. Comments are blanked. `#include` and
+    /// `#pragma` are dropped; only `#define`, `#undef`, `#line` and `#error` go on (`#extension` would open what GLSL
+    /// otherwise forbids, pointers among it; a condition could hide what was read). A macro's words are said again as
+    /// all others are, so it names nothing of the translator's or GLSL's own; it may not write a loop, whose turns are
+    /// counted where it is written, join words, or leave a bracket open.
+    func readDirectives() throws {
+        for index in tokens.indices {
+            let token = tokens[index]
+            func refuse(_ message: String) -> MetalTranslationError {
+                MetalTranslationError(line: token.line, column: token.column, message: message)
+            }
+            if token.kind == .comment { blank(index) }
+            // (a `#` that starts no line, or a `\`: GLSL may read them as a directive or join the lines about them)
+            if token.kind == .symbol, token.text == "#" || token.text == "\\" {
+                throw refuse("no '\(token.text)' here")
+            }
+            guard token.kind == .directive else { continue }
+            let body = token.text.dropFirst().drop(while: \.isWhitespace)
+            let name = body.prefix(while: \.isLetter)
+            if name == "include" || name == "pragma" {
+                blank(index)
+                continue
+            }
+            guard ["define", "undef", "line", "error"].contains(name) else { throw refuse("no #\(name) here") }
+            var said = "#" + name
+            var open: [String] = []
+            let pairs = [")": "(", "]": "[", "}": "{"]
+            for part in metalTokens(String(body.dropFirst(name.count))) {
+                switch part.kind {
+                case .comment:
+                    said += " "
+                    continue
+                case .word:
+                    if ["for", "while", "do", "goto"].contains(part.text) {
+                        throw refuse("a macro may not write a loop here")
+                    }
+                    said += glslType(part.text) ?? functionNames[part.text] ?? renamed(part.text)
+                    continue
+                case .number:
+                    said += number(part.text)
+                    continue
+                case .symbol, .directive:
+                    if part.text.contains("#") || part.text == "\\" { throw refuse("a macro may not join words here") }
+                    if ["(", "[", "{"].contains(part.text) { open.append(part.text) }
+                    if let opener = pairs[part.text], open.popLast() != opener {
+                        throw refuse("a macro closes its brackets")
+                    }
+                case .space: break
+                }
+                said += part.text
+            }
+            if !open.isEmpty { throw refuse("a macro closes its brackets") }
+            out[index] = said
+        }
+    }
+
+    /// A number as GLSL writes it: no `f` or `h` after one.
+    func number(_ t: String) -> String {
+        guard !t.hasPrefix("0x"), !t.hasPrefix("0X"), let last = t.last else { return t }
+        if t.contains(".") || t.contains("e") || t.contains("E"), "fFhH".contains(last) { return String(t.dropLast()) }
+        if "hH".contains(last) { return String(t.dropLast()) + ".0" }
+        return t
+    }
+
+    /// What a few lines could unfold into is bounded: a function called twice by one that is called twice by another
+    /// runs 2^n times with no loop to count, and a macro naming a macro grows as fast before the driver reads it. A
+    /// macro is short and names no macro or function of the source's, nor is one given a macro to repeat; a function
+    /// makes at most `callLimit` calls, counting those its callees make.
+    func boundExpansion() throws {
+        var macros: [String: Int] = [:]
+        var bodies: [Int: [String]] = [:]
+        for index in tokens.indices where tokens[index].kind == .directive && out[index].hasPrefix("#define") {
+            let words = metalTokens(String(out[index].dropFirst(7))).filter { $0.kind == .word }.map(\.text)
+            if let name = words.first { macros[name] = index }
+            bodies[index] = Array(words.dropFirst())
+        }
+        let defined = Set(functions.map(\.name))
+        for (index, words) in bodies {
+            let token = tokens[index]
+            func refuse(_ message: String) -> MetalTranslationError {
+                MetalTranslationError(line: token.line, column: token.column, message: message)
+            }
+            if out[index].utf8.count > MetalTranslation.macroLimit { throw refuse("a macro is short here") }
+            if words.contains(where: { macros[$0] != nil || defined.contains($0) }) {
+                throw refuse("a macro may not name a macro or a function of the shader's")
+            }
+        }
+        if !macros.isEmpty {
+            for k in sig.indices where isWord(k) && macros[text(k)] != nil && text(k + 1) == "(" {
+                guard let close = match[k + 1] else { continue }
+                if (k + 2..<close).contains(where: { macros[text($0)] != nil && text($0 + 1) == "(" }) {
+                    throw fail(k, "a macro is not given a macro here")
+                }
+            }
+        }
+        // each function's calls of others, and what they come to
+        var called: [String: [String]] = [:]
+        var place: [String: Int] = [:]
+        for function in functions {
+            place[function.name] = function.headStart
+            guard let open = function.bodyOpen else { continue }
+            called[function.name, default: []] += (open..<function.end).compactMap {
+                isWord($0) && text($0 + 1) == "(" && text($0 - 1) != "." && defined.contains(text($0)) ? text($0) : nil
+            }
+        }
+        var costs: [String: Int] = [:]
+        var under: Set<String> = []
+        func cost(_ name: String) throws -> Int {
+            if let known = costs[name] { return known }
+            // (GLSL has no recursion either)
+            guard under.count < 64, under.insert(name).inserted else {
+                throw fail(place[name] ?? 0, "functions here call no deeper than 64, and none itself")
+            }
+            var all = 0
+            for callee in called[name] ?? [] {
+                all += 1 + (try cost(callee))
+                if all > MetalTranslation.callLimit {
+                    throw fail(place[name] ?? 0, "'\(name)' makes more than \(MetalTranslation.callLimit) calls")
+                }
+            }
+            under.remove(name)
+            costs[name] = all
+            return all
+        }
+        for name in defined.sorted() { _ = try cost(name) }
+    }
+
+    /// Every loop's condition also counts a turn against the pixel's budget, on the line it is on.
+    func boundLoops() throws {
+        for k in sig.indices where isWord(k) && ["for", "while", "goto"].contains(text(k)) {
+            if text(k) == "goto" { throw fail(k, "no goto here") }
+            // (one a macro would complete could not be counted)
+            guard text(k + 1) == "(", let close = match[k + 1] else { throw fail(k, "'\(text(k))' is followed by '('") }
+            var from = k + 2
+            var to = close
+            if text(k) == "for" {
+                var semicolons: [Int] = []
+                var j = k + 2
+                while j < close {
+                    if let other = match[j], ["(", "[", "{"].contains(text(j)) { j = other }
+                    if text(j) == ";" { semicolons.append(j) }
+                    j += 1
+                }
+                guard semicolons.count == 2 else { throw fail(k, "a for loop has two ';' here") }
+                (from, to) = (semicolons[0] + 1, semicolons[1])
+            }
+            if from == to {
+                out[sig[to]] = " mtl_turn()" + out[sig[to]]
+            } else {
+                out[sig[from]] = "mtl_turn() && (" + out[sig[from]]
+                out[sig[to - 1]] += ")"
+            }
+        }
     }
 
     func matchBrackets() throws {
@@ -347,6 +542,7 @@ private final class Translator {
         while k + 1 < sig.count {
             if text(k) == "[", text(k + 1) == "[", let close = match[k + 1], text(close + 1) == "]" {
                 attributes.append((k, close + 1))
+                attributeEnds[k] = close + 1
                 k = close + 2
             } else {
                 k += 1
@@ -356,8 +552,8 @@ private final class Translator {
 
     /// The attribute starting at significant `k`, as its words ("buffer(1)", "stage_in"), when one starts there.
     func attribute(at k: Int) -> (text: String, end: Int)? {
-        guard let found = attributes.first(where: { $0.start == k }) else { return nil }
-        return ((found.start + 2..<found.end - 1).map { text($0) }.joined(), found.end)
+        guard let end = attributeEnds[k] else { return nil }
+        return ((k + 2..<end - 1).map { text($0) }.joined(), end)
     }
 
     func scanTopLevel() throws {
@@ -393,8 +589,8 @@ private final class Translator {
             // a declaration: a function's head reaches its "(", a variable's its "=", "[" or ";"
             var j = k
             while j < sig.count {
-                if attribute(at: j) != nil, let found = attributes.first(where: { $0.start == j }) {
-                    j = found.end + 1
+                if let end = attributeEnds[j] {
+                    j = end + 1
                     continue
                 }
                 let t = text(j)
@@ -423,7 +619,7 @@ private final class Translator {
     func templateEnd(_ k: Int) -> Int? {
         var depth = 0
         var j = k
-        while j < sig.count {
+        while j < min(sig.count, k + 32) {
             switch text(j) {
             case "<": depth += 1
             case ">":
@@ -482,7 +678,12 @@ private final class Translator {
                 if t == "=" {
                     // (a default, which GLSL's members cannot have: dropped)
                     var stop = j
-                    while stop + 1 < end, text(stop + 1) != "," { stop += 1 }
+                    var next = j + 1
+                    while next < end, text(next) != "," {
+                        if let close = match[next], ["(", "[", "{"].contains(text(next)) { next = close }
+                        stop = next
+                        next += 1
+                    }
                     blankRange(j, stop)
                     j = stop + 1
                     continue
@@ -493,7 +694,11 @@ private final class Translator {
                     var count: Int?
                     var next = j + 1
                     if following == "[", attribute(at: j + 1) == nil, let close = match[j + 1] {
-                        count = Int(text(j + 2))
+                        guard let length = Int(text(j + 2)), (1...MetalTranslation.arrayLimit).contains(length) else {
+                            throw fail(
+                                j + 2, "an array here holds a number of 1 to \(MetalTranslation.arrayLimit) elements")
+                        }
+                        count = length
                         next = close + 1
                     }
                     declarators.append((j, count, []))
@@ -505,14 +710,34 @@ private final class Translator {
             guard let typeEnd, !declarators.isEmpty else { throw fail(k, "a struct's member has a type and a name") }
             let type = typeName(k, typeEnd)
             for declarator in declarators {
+                var comma = declarator.name
+                while comma < end, text(comma) != "," {
+                    if let other = match[comma], ["(", "[", "{"].contains(text(comma)) { comma = other }
+                    comma += 1
+                }
                 let memberName = text(declarator.name)
                 members.append(
                     Member(
                         metalType: type.metal, type: type.glsl, name: memberName, glslName: renamed(memberName),
-                        count: declarator.count, attributes: declarator.attributes, semicolon: end))
+                        count: declarator.count, attributes: declarator.attributes, semicolon: end,
+                        comma: comma))
             }
             k = end + 1
         }
+        guard structs[name] == nil else { throw fail(open - 1, "two structs named '\(name)'") }
+        // (its size, from those declared before it: a struct holding itself, or one not yet declared, is refused)
+        var offset = 0
+        var alignment = 4
+        for member in members {
+            if member.type == name { throw fail(open - 1, "a struct cannot hold itself") }
+            let part = layout(of: member.type, count: member.count)
+            offset = (offset + part.alignment - 1) / part.alignment * part.alignment + part.size
+            alignment = max(alignment, part.alignment)
+            guard offset <= MetalTranslation.bufferLimit else {
+                throw fail(open - 1, "a struct here holds at most \(MetalTranslation.bufferLimit) bytes")
+            }
+        }
+        structSizes[name] = ((offset + alignment - 1) / alignment * alignment, alignment)
         structs[name] = StructInfo(name: name, members: members)
     }
 
@@ -522,8 +747,8 @@ private final class Translator {
         var typeStart = head
         var k = head
         while k < name {
-            if let found = attributes.first(where: { $0.start == k }) {
-                k = found.end + 1
+            if let end = attributeEnds[k] {
+                k = end + 1
                 typeStart = k
                 continue
             }
@@ -558,7 +783,7 @@ private final class Translator {
             }
         }
         var after = close + 1
-        while let found = attributes.first(where: { $0.start == after }) { after = found.end + 1 }
+        while let end = attributeEnds[after] { after = end + 1 }
         var bodyOpen: Int?
         var end = after
         if text(after) == "{", let bodyClose = match[after] {
@@ -612,7 +837,7 @@ private final class Translator {
 
     func renamed(_ name: String) -> String {
         if reserved.contains(name) { return name + "_" }
-        if name.hasPrefix("gl_") { return "m" + name }
+        if name.hasPrefix("gl_") || name.hasPrefix("mtl_") { return "user_" + name }
         return name
     }
 
@@ -623,15 +848,7 @@ private final class Translator {
             let index = sig[k]
             let token = tokens[index]
             if token.kind == .number {
-                let t = token.text
-                let hex = t.hasPrefix("0x") || t.hasPrefix("0X")
-                if !hex, t.contains(".") || t.contains("e") || t.contains("E"), let last = t.last,
-                    "fFhH".contains(last)
-                {
-                    out[index] = String(t.dropLast())
-                } else if !hex, let last = t.last, "hH".contains(last) {
-                    out[index] = String(t.dropLast()) + ".0"
-                }
+                out[index] = number(token.text)
                 k += 1
                 continue
             }
@@ -750,6 +967,7 @@ private final class Translator {
     /// or one in parentheses.
     func operandEnd(_ start: Int) -> Int? {
         var k = start
+        guard k < sig.count else { return nil }
         if text(k) == "(" {
             guard let close = match[k] else { return nil }
             k = close
@@ -775,6 +993,8 @@ private final class Translator {
         for k in sig.indices where text(k) == "." {
             guard let helper = methods[text(k + 1)], text(k + 2) == "(", let close = match[k + 2] else { continue }
             let start = operandStart(k - 1)
+            // (a texel is not a texture: and each of a chain would be read back over the whole of it)
+            if out[sig[start]].hasPrefix("mtl_") { throw fail(k, "texture calls are not chained") }
             out[sig[start]] = helper + "(" + out[sig[start]]
             blankSig(k)
             blankSig(k + 1)
@@ -790,12 +1010,14 @@ private final class Translator {
     }
 
     /// `(float)x` as `float(x)`.
-    func rewriteCasts() {
+    func rewriteCasts() throws {
         for k in sig.indices where text(k) == "(" && text(k + 2) == ")" {
             let type = text(k + 1)
-            guard glslType(type) != nil, !isWord(k - 1), text(k - 1) != ")", let end = operandEnd(k + 3) else {
-                continue
+            guard glslType(type) != nil, !isWord(k - 1) else { continue }
+            if text(k + 3) == "(", glslType(text(k + 4)) != nil, text(k + 5) == ")" {
+                throw fail(k, "one cast at a time: write float(int(x))")
             }
+            guard text(k - 1) != ")", let end = operandEnd(k + 3) else { continue }
             blankSig(k)
             out[sig[k + 1]] = (glslType(type) ?? type) + "("
             blankSig(k + 2)
@@ -805,11 +1027,17 @@ private final class Translator {
 
     func rewriteStructs() {
         var pads = 0
-        for info in structs.values {
-            for member in info.members where member.count == nil && member.type.hasSuffix("vec3") {
+        for (_, info) in structs.sorted(by: { $0.key < $1.key }) {
+            for (index, member) in info.members.enumerated() where member.count == nil && member.type.hasSuffix("vec3")
+            {
                 // (Metal's float3 takes 16 bytes: the next member starts after the 4 that follow it)
                 pads += 1
-                out[sig[member.semicolon]] += " float mtl_pad\(pads);"
+                let more = index + 1 < info.members.count && info.members[index + 1].semicolon == member.semicolon
+                if more {
+                    out[sig[member.comma]] = "; float mtl_pad\(pads); \(member.type) "
+                } else {
+                    out[sig[member.semicolon]] += " float mtl_pad\(pads);"
+                }
             }
         }
     }
@@ -826,7 +1054,7 @@ private final class Translator {
 
     // MARK: Layout
 
-    func layout(of type: String, count: Int?, nested: Int = 0) -> (size: Int, alignment: Int) {
+    func layout(of type: String, count: Int?) -> (size: Int, alignment: Int) {
         func round(_ value: Int, _ to: Int) -> Int { (value + to - 1) / to * to }
         var one: (size: Int, alignment: Int)
         switch type {
@@ -840,15 +1068,8 @@ private final class Translator {
                 let rows = digits.count > 1 ? digits[1] : columns
                 let stride = rows == 2 ? 8 : 16
                 one = (stride * columns, stride)
-            } else if let info = structs[type], nested < 8 {
-                var offset = 0
-                var alignment = 4
-                for member in info.members {
-                    let part = layout(of: member.type, count: member.count, nested: nested + 1)
-                    offset = round(offset, part.alignment) + part.size
-                    alignment = max(alignment, part.alignment)
-                }
-                one = (round(offset, alignment), alignment)
+            } else if let known = structSizes[type] {
+                one = known
             } else {
                 one = (4, 4)
             }
@@ -901,8 +1122,10 @@ private final class Translator {
             let number = Int(attribute.drop(while: { $0 != "(" }).dropFirst().prefix(while: { $0 != ")" })) ?? 0
             switch attribute.prefix(while: { $0 != "(" }) {
             case "buffer":
+                guard (0..<16).contains(number) else {
+                    throw fail(parameter.first, "buffers are numbered 0 to 15 here")
+                }
                 let binding = base + number
-                guard binding < base + 16 else { throw fail(parameter.first, "buffers are numbered 0 to 15 here") }
                 let readonly = parameter.constant ? "readonly " : ""
                 let member =
                     parameter.pointer
@@ -910,7 +1133,9 @@ private final class Translator {
                 globals += "layout(std430, binding = \(binding)) \(readonly)buffer mtl_buffer\(binding) { \(member) }; "
                 buffers.append(reflection(of: parameter, index: number))
             case "texture":
-                guard number < 16 else { throw fail(parameter.first, "textures are numbered 0 to 15 here") }
+                guard (0..<16).contains(number) else {
+                    throw fail(parameter.first, "textures are numbered 0 to 15 here")
+                }
                 units.append((number, base + number))
                 locals += " const int \(parameter.name) = \(number);"
             case "sampler":
@@ -1055,6 +1280,8 @@ extension MetalTranslation {
             #define HUGE_VALF INFINITY
             #define NAN uintBitsToFloat(0x7FC00000u)
             #define select(a, b, c) mix(a, b, c)
+            int mtl_turns = 0;
+            bool mtl_turn() { return ++mtl_turns <= \(loopLimit); }
             struct mtl_level { float lod; };
             mtl_level level(float lod) { mtl_level l; l.lod = lod; return l; }
             vec4 mtl_sample(int t, int s, vec2 uv);

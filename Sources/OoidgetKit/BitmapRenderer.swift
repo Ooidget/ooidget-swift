@@ -119,7 +119,11 @@
                         let taken = file.withUnsafeBytes {
                             listAsset(handle, name, $0.bindMemory(to: UInt8.self).baseAddress, file.count)
                         }
-                        if taken != 0 { owner.given.insert(name) }
+                        if taken != 0, !_CGPictures.isLive(name) { owner.given.insert(name) }
+                    }
+                    // (a live picture is another by the next drawing: the app does not keep it)
+                    defer {
+                        for name in pictures where _CGPictures.isLive(name) { _ = listAsset?(handle, name, nil, 0) }
                     }
                     return list.withUnsafeBufferPointer {
                         drawPixels(

@@ -1,0 +1,22 @@
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -3435,13 +3435,15 @@
+ {
+     auto it = images.find(k);
+     if (it == images.end()) {
+-        // (over this frame's budget: a later frame's, and the kept picture it would be in made again then)
+-        if (newPicturesThisFrame >= newPictureBudget) {
++        // (over this frame's budget: a later frame's, and the kept picture it would be in made again then. A live
++        //  picture - what a GPU draws into, a new name each frame - is never put off: by a later frame it is gone)
++        const bool live = k.rfind(L"picture|live-", 0) == 0;
++        if (!live && newPicturesThisFrame >= newPictureBudget) {
+             picturesLeftNow = true;
+             spriteLacksPicture |= inSprite;
+             return nullptr;
+         }
+-        ++newPicturesThisFrame;
++        if (!live) ++newPicturesThisFrame;
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> result;
+         if (WicDecode d; d.open(bytes)) target->CreateBitmapFromWicBitmap(d.converter.Get(), nullptr, &result);
+         it = images.emplace(k, result).first;   // failures cached as null

@@ -273,22 +273,23 @@ public import OoidgetKit
             guard let file = _CGPictures.file(named: name), window.setListAsset(name, file) else { continue }
             givenPictures.insert(name)
         }
-        // (a live picture's earlier changes are not shown again: the host lets go of them)
-        for name in givenPictures where _CGPictures.isLive(name) && !named.contains(name) {
-            window.setListAsset(name, nil)
-            givenPictures.remove(name)
-        }
         if let words = hosting.drawn?.title, !words.isEmpty, words != title {
             title = words
             window.title = title
             appKitWindow.title = title
         }
-        serveTimers()
+        // (timers run below may refresh the window again: this frame is the host's whole before they do)
+        defer { serveTimers() }
         guard bytes != shown else { return }
         guard window.setSlotDrawList(Self.slot, bytes) else {
             throw OoidgetError(description: "the host refused the window's draw list")
         }
         shown = bytes
+        // (a live picture's earlier changes are not shown again: let go of once the list that named them is replaced)
+        for name in givenPictures where _CGPictures.isLive(name) && !named.contains(name) {
+            window.setListAsset(name, nil)
+            givenPictures.remove(name)
+        }
         #if OOIDGET_DRIVE
             keepSnapshot()
         #endif

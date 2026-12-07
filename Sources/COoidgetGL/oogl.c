@@ -38,6 +38,7 @@ typedef ptrdiff_t GLintptr;
 #define EGL_CONTEXT_MINOR_VERSION 0x30FB
 #define EGL_CONTEXT_OPENGL_PROFILE_MASK 0x30FD
 #define EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT 0x0001
+#define EGL_CONTEXT_OPENGL_ROBUST_ACCESS 0x31B2
 #define EGL_PLATFORM_DEVICE_EXT 0x313F
 #define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
 #define EGL_EXTENSIONS 0x3055
@@ -179,9 +180,9 @@ static Kept enter(void)
 static void restore(Kept kept)
 {
     if (kept.ours) return;
-    if (kept.context) p_eglMakeCurrent(kept.display, kept.draw, kept.read, kept.context);
-    else p_eglMakeCurrent(display, NULL, NULL, NULL);
+    p_eglMakeCurrent(display, NULL, NULL, NULL);
     p_eglBindAPI(kept.api);
+    if (kept.context) p_eglMakeCurrent(kept.display, kept.draw, kept.read, kept.context);
 }
 
 static void leave(Kept kept)
@@ -207,7 +208,7 @@ static int hasWord(const char* list, const char* word)
 }
 
 // A context of OpenGL 4.5 core or later on `candidate`, made current; 0 (and the display let go) when there is none.
-static int tryDisplay(EGLDisplay candidate)
+static int tryDisplay(EGLDisplay candidate, int isDefault)
 {
     if (!candidate || !p_eglInitialize(candidate, NULL, NULL)) return 0;
     const EGLint want[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, 0, EGL_NONE };
@@ -215,16 +216,24 @@ static int tryDisplay(EGLDisplay candidate)
     EGLint found = 0;
     p_eglBindAPI(EGL_OPENGL_API);
     if (p_eglChooseConfig(candidate, want, &config, 1, &found) && found > 0) {
-        const EGLint attributes[] = { EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 5,
-                                      EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE };
-        EGLContext made = p_eglCreateContext(candidate, config, NULL, attributes);
-        if (made) {
+        // (robust access: a shader reading past a buffer gets zero, not another's memory; without it where refused)
+        const EGLint robust[] = { EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 5,
+                                  EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+                                  EGL_CONTEXT_OPENGL_ROBUST_ACCESS, 1, EGL_NONE };
+        const EGLint plain[] = { EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 5,
+                                 EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE };
+        EGLContext made = p_eglCreateContext(candidate, config, NULL, robust);
+        if (!made) made = p_eglCreateContext(candidate, config, NULL, plain);
+        // (a context that cannot be made current with no surface is no use here)
+        if (made && p_eglMakeCurrent(candidate, NULL, NULL, made)) {
+            p_eglMakeCurrent(candidate, NULL, NULL, NULL);
             display = candidate;
             context = made;
             return 1;
         }
     }
-    p_eglTerminate(candidate);
+    // (the default display may be the host's own: it is not this code's to end)
+    if (!isDefault) p_eglTerminate(candidate);
     return 0;
 }
 
@@ -263,15 +272,15 @@ static void start(void)
     // (a GPU with no window system: Mesa's surfaceless platform, then a device by itself as NVIDIA's offers, then the
     //  default display)
     if (p_eglGetPlatformDisplayEXT && hasWord(platforms, "EGL_MESA_platform_surfaceless"))
-        made = tryDisplay(p_eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, NULL, NULL));
+        made = tryDisplay(p_eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, NULL, NULL), 0);
     if (!made && p_eglGetPlatformDisplayEXT && p_eglQueryDevicesEXT && hasWord(platforms, "EGL_EXT_platform_device")) {
         EGLDeviceEXT devices[8];
         EGLint count = 0;
         if (p_eglQueryDevicesEXT(8, devices, &count))
             for (EGLint i = 0; i < count && !made; ++i)
-                made = tryDisplay(p_eglGetPlatformDisplayEXT(EGL_PLATFORM_DEVICE_EXT, devices[i], NULL));
+                made = tryDisplay(p_eglGetPlatformDisplayEXT(EGL_PLATFORM_DEVICE_EXT, devices[i], NULL), 0);
     }
-    if (!made && p_eglGetDisplay) made = tryDisplay(p_eglGetDisplay(NULL));
+    if (!made && p_eglGetDisplay) made = tryDisplay(p_eglGetDisplay(NULL), 1);
     if (!made) {
         p_eglBindAPI(kept.api);
         fail("no GPU offers OpenGL 4.5 without a window");

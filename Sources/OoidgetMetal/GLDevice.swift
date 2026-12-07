@@ -103,10 +103,11 @@ final class GLTexture: MTLTexture, @unchecked Sendable {
     let usage: MTLTextureUsage
     /// The memory the texture's pictures are read back into after each pass that draws into it.
     let surface: IOSurface?
-    private var rgba: Int32 { pixelFormat == .rgba8Unorm || pixelFormat == .rgba8Unorm_srgb ? 1 : 0 }
+    private var rgba: Int32 { pixelFormat == .rgba8Unorm ? 1 : 0 }
 
     init?(device: GLDevice, descriptor: MTLTextureDescriptor, surface: IOSurface?) {
-        let formats: [MTLPixelFormat] = [.bgra8Unorm, .bgra8Unorm_srgb, .rgba8Unorm, .rgba8Unorm_srgb]
+        // (not the sRGB ones: no conversion is made)
+        let formats: [MTLPixelFormat] = [.bgra8Unorm, .rgba8Unorm]
         guard descriptor.textureType == .type2D, descriptor.sampleCount == 1,
             formats.contains(descriptor.pixelFormat)
         else { return nil }

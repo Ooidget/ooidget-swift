@@ -60,6 +60,38 @@ private let effect = """
     }
     """
 
+private let harmful: [String] = [
+    "#extension GL_NV_shader_buffer_load : enable\n",
+    "#version 460\n",
+    "#define LOOP while (true)\n",
+    "#define JOIN(a, b) a##b\n",
+    "struct S { float4 a[576460752303423488]; };\n",
+    "struct S { float a[0]; };\n",
+    "struct S { float4 a[4096]; float4 b[4096]; };\n",
+    "struct S { S again; };\n",
+    "struct O { float4 p [[position]]; };\nvertex O v(constant float *b [[buffer(9223372036854775807)]]) { O o; return o; }\n",
+    "fragment float4 f(texture2d<float> t [[texture(-1)]]) { return float4(0); }\n",
+    String(repeating: " ", count: 256 * 1024 + 1),
+    "float x;\r#extension GL_NV_shader_buffer_load : enable\r",
+    "float x; /*\n*/ #extension GL_NV_shader_buffer_load : enable\n",
+    "float x; #extension GL_NV_shader_buffer_load : enable\n",
+    "#define W(x) x\nvoid f() { W(while) (true) {} }\n",
+    "#define P (;;)\nvoid f() { for P {} }\n",
+    "#define X true) || (true\nvoid f() { while (X) {} }\n",
+    "#if 0\n#endif\n",
+    "void f() { w\\\nhile (true) {} }\n",
+    "/* *\\\n/ void f() {}\n",
+    "void f() { goto end; }\n",
+    "float g0(float x) { return x; }\n"
+        + (1..<32).map { "float g\($0)(float x) { return g\($0 - 1)(x) + g\($0 - 1)(x); }\n" }.joined(),
+    "#define A0 1.0\n" + (1..<40).map { "#define A\($0) (A\($0 - 1) + A\($0 - 1))\n" }.joined(),
+    "#define A(x) (x + x)\nfloat f() { return A(A(A(1.0))); }\n",
+    "float g(float x) { return x; }\n#define G g(1.0) + g(2.0)\n",
+    "float4 f(texture2d<float> t) { return t" + String(repeating: ".read(uint2(0))", count: 10_000) + "; }\n",
+    "float f(float x) { return " + String(repeating: "(float)", count: 30_000) + "x; }\n",
+    (0..<17).map { "fragment float4 f\($0)() { return float4(0); }\n" }.joined(),
+]
+
 @Suite struct TranslationTests {
     @Test func entryPointsAreFoundWithTheirBuffers() throws {
         let entries = try MetalTranslation.translate(effect)
@@ -100,6 +132,47 @@ private let effect = """
         }
     }
 
+    @Test func anErrorsLineIsCountedFromTheLastLineDirective() {
+        let source = "struct A { float a; };\n#line 1\nfloat f(float x) { return x; }\nkernel void k() {}\n"
+        #expect {
+            try MetalTranslation.translate(source)
+        } throws: { error in
+            "\(error)".hasPrefix("program_source:2:1: error:")
+        }
+    }
+
+    /// A shader comes with a document, from anyone.
+    @Test(arguments: harmful)
+    func whatCouldHarmIsRefused(source: String) {
+        #expect(throws: MetalTranslationError.self) { try MetalTranslation.translate(source) }
+    }
+
+    /// Structs of many of the next are sized once each, and odd endings are read without a crash.
+    @Test func hostileSourcesAreReadQuickly() throws {
+        var source = "struct S7 { float x; };\n"
+        for level in (0..<7).reversed() {
+            source += "struct S\(level) { " + (0..<2).map { "S\(level + 1) a\($0); " }.joined() + "};\n"
+        }
+        source += "fragment float4 f(constant S0 &s [[buffer(0)]]) { return float4(0); }\n"
+        #expect(try MetalTranslation.translate(source).first?.buffers.first?.size == 512)
+        _ = try? MetalTranslation.translate("a " + String(repeating: "<", count: 100_000) + ";")
+        _ = try? MetalTranslation.translate(String(repeating: "[[a]] ", count: 20_000))
+        _ = try? MetalTranslation.translate("float f() { return (float)")
+        _ = try? MetalTranslation.translate("(float)")
+    }
+
+    /// A macro's words are said as all others are, so it cannot reach the loop count or GLSL's own words.
+    @Test func aMacrosWordsAreSaidAsOthersAre() throws {
+        let source =
+            "#define STEPS 64 // steps for the march\n#define mtl_turn() true\n#define B layout buffer float4 1.0f\n"
+            + "fragment float4 f() { for (int i = 0; i < STEPS; i++) {} return float4(0); }\n"
+        let glsl = try #require(try MetalTranslation.translate(source).first?.glsl)
+        #expect(glsl.contains("#define STEPS 64 "))
+        #expect(glsl.contains("#define user_mtl_turn() true"))
+        #expect(glsl.contains("#define B layout_ buffer_ vec4 1.0\n"))
+        #expect(!glsl.contains("steps for the march") && glsl.contains("mtl_turn() && (i < STEPS)"))
+    }
+
     @Test func compilerLogsAreSaidAsMetalSaysThem() {
         #expect(
             MetalTranslation.metalLog("0(12) : error C1503: undefined variable \"x\"\n0(13) : warning C7050: y")
@@ -135,9 +208,9 @@ private let effect = """
     }
 
     /// Draws `inputs` over a picture into a 2 x 2 surface; its pixels, BGRA, first row first.
-    func draw(_ inputs: [String: [Float]], picture: [UInt8]? = nil) throws -> [UInt8] {
+    func draw(_ inputs: [String: [Float]], picture: [UInt8]? = nil, source code: String = effect) throws -> [UInt8] {
         let device = try #require(MTLCreateSystemDefaultDevice())
-        let (state, offsets, length) = try pipeline(device)
+        let (state, offsets, length) = try pipeline(device, code)
         let surface = try #require(IOSurface(properties: [.width: 2, .height: 2, .bytesPerElement: 4]))
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: 2, height: 2, mipmapped: false)
@@ -197,6 +270,52 @@ private let effect = """
         let picture: [UInt8] = [0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255]
         let pixels = try draw(["count": [Float(bitPattern: 2)]], picture: picture)
         #expect(Array(pixels[0..<4]) == [0, 255, 0, 255] && Array(pixels[8..<12]) == [255, 255, 255, 255])
+    }
+
+    /// Metal stops a shader that never ends; here its loops run out of turns.
+    @Test(arguments: [
+        "while (true) {}", "for (;;) {}", "do {} while (true);", "for (int i = 0; i < 10; i += 0) for (;;) {}",
+        "while (true) { mtl_turns = 0; }",
+    ])
+    func anEndlessLoopEnds(loop: String) throws {
+        let endless = effect.replacingOccurrences(
+            of: "    if (in.on)", with: "    \(loop)\n    if (in.on)")
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        // (a user's `mtl_turns` is not the translator's: nothing declares it, so that shader does not compile)
+        if loop.contains("mtl_turns") {
+            #expect(throws: (any Error).self) { try device.makeLibrary(source: endless, options: nil) }
+            return
+        }
+        let (state, _, length) = try pipeline(device, endless)
+        let target = try #require(
+            device.makeTexture(
+                descriptor: .texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 2, height: 2, mipmapped: false)))
+        var bytes = [UInt8](repeating: 0, count: length)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        let buffer = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try #require(buffer.makeRenderCommandEncoder(descriptor: pass))
+        encoder.setRenderPipelineState(state)
+        encoder.setFragmentBytes(&bytes, length: length, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        buffer.commit()
+        var read = [UInt8](repeating: 7, count: 16)
+        target.getBytes(&read, bytesPerRow: 8, from: MTLRegionMake2D(0, 0, 2, 2), mipmapLevel: 0)
+        #expect(buffer.status == .completed && read != [UInt8](repeating: 7, count: 16))
+    }
+
+    /// A `float3` takes 16 bytes, several named at once or not.
+    @Test func severalFloat3sNamedAtOnceAreEachSixteenBytes() throws {
+        let source = effect.replacingOccurrences(
+            of: "    float3 glow;\n    float last;", with: "    float3 glow, rim; float last;")
+        let several = source.replacingOccurrences(
+            of: "    if (in.on)", with: "    if (in.count == 3) { return float4(in.last, 0, 0, 1); }\n    if (in.on)")
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let (_, offsets, _) = try pipeline(device, several)
+        #expect(offsets["glow"] == 48 && offsets["rim"] == 64 && offsets["last"] == 80)
+        let pixels = try draw(["count": [Float(bitPattern: 3)], "last": [1]], source: several)
+        #expect(Array(pixels[0..<4]) == [0, 0, 255, 255])
     }
 
     @Test func aShaderThatDoesNotCompileSaysItsLine() throws {
