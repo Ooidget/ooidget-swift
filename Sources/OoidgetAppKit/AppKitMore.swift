@@ -35,7 +35,7 @@ extension NSWindow {
 }
 
 extension NSEvent {
-    public static var modifierFlags: ModifierFlags { [] }
+    public nonisolated static var modifierFlags: ModifierFlags { [] }
 }
 
 // (the private-use code points of the keys on a keyboard that make no text)

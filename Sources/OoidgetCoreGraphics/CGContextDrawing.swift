@@ -297,3 +297,23 @@ extension CGColorSpace {
     /// The space as a property list for another picture to be made in it: not given here.
     public func copyPropertyList() -> AnyObject? { nil }
 }
+
+extension CGImage {
+    /// A picture of pixels given as they are laid out (`bitmapInfo` says how); nil where the bytes are too few.
+    public convenience init?(
+        width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace,
+        bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool,
+        intent: CGColorRenderingIntent
+    ) {
+        guard bitsPerComponent == 8, bitsPerPixel == 32, width > 0, height > 0, bytesPerRow >= width * 4,
+            provider.data.count >= bytesPerRow * height
+        else { return nil }
+        self.init(
+            width: width, height: height, bytesPerRow: bytesPerRow, bitmapInfo: bitmapInfo, colorSpace: space,
+            pixels: [UInt8](provider.data.prefix(bytesPerRow * height)))
+    }
+}
+public enum CGColorRenderingIntent: Int32, Sendable {
+    case defaultIntent = 0
+    case absoluteColorimetric, relativeColorimetric, perceptual, saturation
+}

@@ -6,6 +6,7 @@ import OoidgetKit
 /// AppKit views the SwiftUI view holds (`NSViewRepresentable`) are its subviews, drawn where SwiftUI puts them.
 @MainActor open class NSHostingView<Content: View>: NSView {
     let host: ViewHost<Content>
+    var _sizing = NSHostingSizingOptions.standardBounds
     /// The frame last drawn.
     private(set) var drawn: RenderedFrame?
     /// The AppKit view that had the keys when a sheet, an alert or a menu came over it.

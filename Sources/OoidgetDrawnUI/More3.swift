@@ -72,11 +72,20 @@ extension ForEach {
 public protocol DynamicViewContent: View {}
 extension ForEach: DynamicViewContent {}
 
-extension List {
+extension View {
     public func contextMenu<I: Hashable, M: View>(
         forSelectionType type: I.Type, @ViewBuilder menu: @escaping (Set<I>) -> M,
         primaryAction: ((Set<I>) -> Void)? = nil
-    ) -> some View { self }
+    ) -> some View { environment(changing: { _ in }) }
+    public func zIndex(_ value: Double) -> some View { environment(changing: { _ in }) }
+}
+
+extension NSHostingView {
+    /// What of the content's size the view reports: kept, the view is sized by whoever places it.
+    public var sizingOptions: NSHostingSizingOptions {
+        get { _sizing }
+        set { _sizing = newValue }
+    }
 }
 
 extension RadialGradient: View {
@@ -103,5 +112,24 @@ extension GraphicsContext.Shading {
 extension DragGesture {
     public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) {
         self.init(minimumDistance: minimumDistance)
+    }
+}
+
+/// What a view says about itself to assistive technology: kept, nothing here reads it yet.
+public struct AccessibilityTraits: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let isButton = AccessibilityTraits(rawValue: 1)
+    public static let isHeader = AccessibilityTraits(rawValue: 2)
+    public static let isSelected = AccessibilityTraits(rawValue: 4)
+    public static let isImage = AccessibilityTraits(rawValue: 8)
+    public static let isLink = AccessibilityTraits(rawValue: 16)
+    public static let isStaticText = AccessibilityTraits(rawValue: 32)
+    public static let updatesFrequently = AccessibilityTraits(rawValue: 64)
+}
+extension View {
+    public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { environment(changing: { _ in }) }
+    public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View {
+        environment(changing: { _ in })
     }
 }

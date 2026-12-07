@@ -36,7 +36,7 @@ public import Foundation
     open var accessibilityDescription: String?
     nonisolated(unsafe) open private(set) var _cgImage: CGImage?
 
-    public init(size: CGSize) {
+    public nonisolated init(size: CGSize) {
         self.size = size
         super.init()
     }
@@ -50,13 +50,13 @@ public import Foundation
         _handlerFlipped = flipped
     }
 
-    public convenience init(cgImage: CGImage, size: CGSize) {
+    public nonisolated convenience init(cgImage: CGImage, size: CGSize) {
         self.init(size: size == .zero ? CGSize(width: cgImage.width, height: cgImage.height) : size)
         _cgImage = cgImage
     }
 
     /// A picture from a file's bytes (PNG, JPEG, GIF...), at its pixel size; nil where none is read.
-    public convenience init?(data: Data) {
+    public nonisolated convenience init?(data: Data) {
         guard let image = CGImage(encoded: data) else { return nil }
         self.init(cgImage: image, size: .zero)
     }

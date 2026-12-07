@@ -121,17 +121,31 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 
 /// A value kept per window, restored with it: here the defaults under a key of its own (there is one window's state).
-@propertyWrapper @MainActor public struct SceneStorage<Value: _AppStorageValue>: DynamicProperty {
+@propertyWrapper @MainActor public struct SceneStorage<Value>: DynamicProperty {
     private var stored: AppStorage<Value>
-    public init(wrappedValue: Value, _ key: String) {
-        stored = AppStorage(wrappedValue: wrappedValue, "scene." + key)
-    }
+    init(stored: AppStorage<Value>) { self.stored = stored }
     public var wrappedValue: Value {
         get { stored.wrappedValue }
         nonmutating set { stored.wrappedValue = newValue }
     }
     public var projectedValue: Binding<Value> { stored.projectedValue }
     func link(_ context: Context, name: String) { stored.link(context, name: name) }
+}
+
+extension SceneStorage where Value: _AppStorageValue {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value: RawRepresentable, Value.RawValue == String {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
 }
 
 // MARK: Gesture state and names

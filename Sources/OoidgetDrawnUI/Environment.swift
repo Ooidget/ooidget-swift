@@ -67,6 +67,19 @@ public struct EnvironmentValues {
     var stackAxis: Axis?
     var place = Place.plain
     var collectsItems = false
+    var custom: [ObjectIdentifier: Any] = [:]
+
+    /// A value of an app's own key, its default where none was set.
+    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {
+        get { custom[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
+        set { custom[ObjectIdentifier(key)] = newValue }
+    }
+}
+
+/// A key an app declares for a value of its own.
+public protocol EnvironmentKey {
+    associatedtype Value
+    static var defaultValue: Value { get }
 }
 
 /// The kind of container a view is in, which decides how some controls look.

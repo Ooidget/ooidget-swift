@@ -10,3 +10,28 @@ extension NSObjectProtocol {
         Just(self[keyPath: keyPath])
     }
 }
+
+extension Publishers {
+    /// What two publishers of the same output send, in the order it comes; it finishes once both have, and fails with the
+    /// first failure (OpenCombine has no merge).
+    public struct Merge<A: Publisher, B: Publisher>: Publisher where A.Output == B.Output, A.Failure == B.Failure {
+        public typealias Output = A.Output
+        public typealias Failure = A.Failure
+        public let a: A
+        public let b: B
+        public init(_ a: A, _ b: B) { (self.a, self.b) = (a, b) }
+        public func receive<S: Subscriber>(subscriber: S) where S.Input == Output, S.Failure == Failure {
+            [a.eraseToAnyPublisher(), b.eraseToAnyPublisher()].publisher
+                .setFailureType(to: Failure.self)
+                .flatMap { $0 }
+                .receive(subscriber: subscriber)
+        }
+    }
+}
+
+extension Publisher {
+    public func merge<P: Publisher>(with other: P) -> Publishers.Merge<Self, P>
+    where P.Output == Output, P.Failure == Failure {
+        Publishers.Merge(self, other)
+    }
+}

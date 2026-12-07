@@ -80,7 +80,7 @@ extension ListStyle where Self == SidebarListStyle {
 }
 
 extension View {
-    public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View { environment(changing: { _ in }) }
+    public func navigationSubtitle(_ subtitle: String) -> some View { environment(changing: { _ in }) }
 }
 
 // MARK: Animations and transactions

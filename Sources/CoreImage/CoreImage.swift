@@ -11,6 +11,14 @@ public final class CIImage: @unchecked Sendable {
     public var extent: CGRect { picture.map { CGRect(x: 0, y: 0, width: $0.width, height: $0.height) } ?? .zero }
     public func clampedToExtent() -> CIImage { self }
     public func cropped(to rect: CGRect) -> CIImage { self }
+    /// Not blurred: no filter runs here.
+    public func applyingGaussianBlur(sigma: Double) -> CIImage { self }
+}
+
+public struct CIFormat: Hashable, Sendable {
+    let name: String
+    public static let RGBA8 = CIFormat(name: "RGBA8")
+    public static let BGRA8 = CIFormat(name: "BGRA8")
 }
 
 public class CIFilter: @unchecked Sendable {
@@ -30,4 +38,9 @@ public final class CIContext: @unchecked Sendable {
     }
     public init(options: [Option: Any]? = nil) {}
     public func createCGImage(_ image: CIImage, from rect: CGRect) -> CGImage? { nil }
+    public func createCGImage(_ image: CIImage, from rect: CGRect, format: CIFormat, colorSpace: CGColorSpace?)
+        -> CGImage?
+    {
+        nil
+    }
 }
