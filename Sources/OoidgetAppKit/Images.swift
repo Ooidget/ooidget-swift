@@ -1,7 +1,8 @@
 public import Foundation
 
 /// A picture of the app's, drawn where an image is: decoded pixels (`CGImage`), at a size in points. Pictures named for
-/// the system (`NSImage(named:)`, a symbol) are not found: there is no table of the Mac's artwork here.
+/// the system (`NSImage(named:)`) are not found: there is no table of the Mac's artwork here. Symbols are drawn with
+/// whatever stand-ins what shows the app has (`_Desktop.symbol`).
 @MainActor open class NSImage: NSObject {
     public struct Name: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
         public let rawValue: String
@@ -9,10 +10,11 @@ public import Foundation
         public init(stringLiteral value: String) { rawValue = value }
     }
 
-    /// Which symbol in a family, at which size: kept, as symbols are not drawn here.
+    /// Which symbol in a family, at which size and in which colours.
     @MainActor public final class SymbolConfiguration: NSObject {
         public let pointSize: CGFloat
         public let weight: NSFont.Weight
+        package var _colors: [NSColor] = []
         public init(pointSize: CGFloat, weight: NSFont.Weight) {
             self.pointSize = pointSize
             self.weight = weight
@@ -34,6 +36,9 @@ public import Foundation
     fileprivate var _handler: (@MainActor (CGRect) -> Bool)?
     fileprivate var _handlerFlipped = false
     open var accessibilityDescription: String?
+    /// A symbol's drawing, in a rect of a space whose y goes down or up, and the colours asked for it.
+    fileprivate var _symbol: (@MainActor (CGContext, CGRect, CGColor) -> Void)?
+    fileprivate var _symbolColors: [NSColor] = []
     nonisolated(unsafe) open private(set) var _cgImage: CGImage?
 
     public nonisolated init(size: CGSize) {
@@ -81,8 +86,19 @@ public import Foundation
 
     /// The system's pictures are not here.
     public convenience init?(named name: NSImage.Name) { return nil }
+    /// A symbol, drawn with its stand-in (a square the size of the text it goes with); nil for a name with none. It has
+    /// no pixels: it shows where it is drawn (`draw(in:)`), not through `cgImage` or SwiftUI's `Image(nsImage:)`.
     public convenience init?(systemSymbolName name: String, accessibilityDescription description: String?) {
-        return nil
+        guard let draw = _Desktop.symbol?(name) else { return nil }
+        self.init(size: Self._symbolSize(13))
+        _symbol = draw
+        isTemplate = true
+        accessibilityDescription = description
+    }
+
+    private static func _symbolSize(_ pointSize: CGFloat) -> CGSize {
+        let side = (pointSize * 1.2).rounded(.up)
+        return CGSize(width: side, height: side)
     }
 
     /// The pixels of a bitmap added to an image that has none (an image made with a size, then given what it shows);
@@ -91,7 +107,16 @@ public import Foundation
         if _cgImage == nil, let bitmap = imageRep as? NSBitmapImageRep { _cgImage = bitmap._image }
     }
 
-    open func withSymbolConfiguration(_ configuration: SymbolConfiguration) -> NSImage? { self }
+    open func withSymbolConfiguration(_ configuration: SymbolConfiguration) -> NSImage? {
+        guard let _symbol else { return self }
+        let made = NSImage(
+            size: configuration.pointSize > 0 ? Self._symbolSize(configuration.pointSize) : size)
+        made._symbol = _symbol
+        made._symbolColors = configuration._colors.isEmpty ? _symbolColors : configuration._colors
+        made.isTemplate = configuration._colors.isEmpty && isTemplate
+        made.accessibilityDescription = accessibilityDescription
+        return made
+    }
 
     /// The pixels, as a picture: the part of the image in `proposedDestRect` (a size in points; the pixels are what there is).
     nonisolated open func cgImage(
@@ -106,6 +131,15 @@ public import Foundation
 
     open func draw(in rect: CGRect, from fromRect: CGRect, operation: NSCompositingOperation, fraction: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if let symbol = _symbol {
+            // (a template takes the text's colour of the appearance it is drawn in)
+            let color = (_symbolColors.first ?? .labelColor).cgColor
+            context.saveGState()
+            context.setAlpha(fraction)
+            symbol(context, rect, color)
+            context.restoreGState()
+            return
+        }
         if let handler = _handler {
             // (drawn into the rect: its own space is scaled to it, turned over where the image and the place differ)
             let outer = NSGraphicsContext.current

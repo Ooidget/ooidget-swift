@@ -14,8 +14,18 @@ public import Foundation
 
     public func saveGraphicsState() { cgContext.saveGState() }
     public func restoreGraphicsState() { cgContext.restoreGState() }
-    public static func saveGraphicsState() { current?.saveGraphicsState() }
-    public static func restoreGraphicsState() { current?.restoreGraphicsState() }
+    /// The contexts that were current at each save, so a restore brings the same one back, as it was, whatever was
+    /// made current meanwhile.
+    private static var saved: [NSGraphicsContext?] = []
+    public static func saveGraphicsState() {
+        saved.append(current)
+        current?.saveGraphicsState()
+    }
+    public static func restoreGraphicsState() {
+        guard let before = saved.popLast() else { return }
+        current = before
+        before?.restoreGraphicsState()
+    }
 }
 
 extension NSColor {

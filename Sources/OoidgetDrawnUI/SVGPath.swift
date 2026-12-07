@@ -35,10 +35,17 @@ enum SVGPath {
             if end < rest.endIndex, rest[end] == "-" || rest[end] == "+" { end = rest.index(after: end) }
             return rest[end...].firstIndex { !$0.isNumber } ?? rest.endIndex
         }
-        mutating func numbers(_ count: Int) -> [Double]? {
+        /// An arc's flag: one digit, which may run into what follows (`a1 1 0 00-1 1`).
+        mutating func flag() -> Double? {
+            skip()
+            guard let first = rest.first, first == "0" || first == "1" else { return nil }
+            rest = rest.dropFirst()
+            return first == "1" ? 1 : 0
+        }
+        mutating func numbers(_ count: Int, arc: Bool = false) -> [Double]? {
             var all: [Double] = []
-            for _ in 0..<count {
-                guard let value = number() else { return nil }
+            for index in 0..<count {
+                guard let value = arc && (index == 3 || index == 4) ? flag() : number() else { return nil }
                 all.append(value)
             }
             return all
@@ -146,7 +153,7 @@ enum SVGPath {
             if reader.rest.isEmpty { break }
             let start = reader.rest
             guard let letter = reader.command() ?? last, let count = counts[Character(letter.uppercased())],
-                let numbers = reader.numbers(count)
+                let numbers = reader.numbers(count, arc: letter == "a" || letter == "A")
             else {
                 reader.rest = start
                 break

@@ -92,6 +92,7 @@ package enum MetalTranslation {
     static let entryLimit = 16
     static let callLimit = 4096
     static let macroLimit = 200
+    static let writtenLimit = 65536
 
     /// Texture units and buffer bindings of the vertex stage start here.
     package static let vertexBase = 16
@@ -367,17 +368,25 @@ private final class Translator {
     }
 
     /// Nothing reaches GLSL that the translator has not read as GLSL will. Comments are blanked. `#include` and
-    /// `#pragma` are dropped; only `#define`, `#undef`, `#line` and `#error` go on (`#extension` would open what GLSL
-    /// otherwise forbids, pointers among it; a condition could hide what was read). A macro's words are said again as
-    /// all others are, so it names nothing of the translator's or GLSL's own; it may not write a loop, whose turns are
-    /// counted where it is written, join words, or leave a bracket open.
+    /// `#pragma` are dropped, `#line` and `#error` go on, and a `#define` only of a constant: a name in capitals (none
+    /// of GLSL's or the translator's own is), no parameters, and a body of numbers, operators, constructors
+    /// (`float3(...)`) and constants defined above it, short once those are written out. Anything else is refused:
+    /// `#extension` would open what GLSL otherwise forbids, pointers among it; a condition could hide what was read;
+    /// and what a macro with parameters unfolds into cannot be bounded by looking at it.
     func readDirectives() throws {
+        /// Each constant's length in words, once the constants it names are written out.
+        var constants: [String: Int] = [:]
+        var written = 0
         for index in tokens.indices {
             let token = tokens[index]
             func refuse(_ message: String) -> MetalTranslationError {
                 MetalTranslationError(line: token.line, column: token.column, message: message)
             }
             if token.kind == .comment { blank(index) }
+            if token.kind == .word, let words = constants[token.text] {
+                written += words
+                if written > MetalTranslation.writtenLimit { throw refuse("the constants used here come to too much") }
+            }
             // (a `#` that starts no line, or a `\`: GLSL may read them as a directive or join the lines about them)
             if token.kind == .symbol, token.text == "#" || token.text == "\\" {
                 throw refuse("no '\(token.text)' here")
@@ -389,36 +398,61 @@ private final class Translator {
                 blank(index)
                 continue
             }
-            guard ["define", "undef", "line", "error"].contains(name) else { throw refuse("no #\(name) here") }
-            var said = "#" + name
-            var open: [String] = []
-            let pairs = [")": "(", "]": "[", "}": "{"]
-            for part in metalTokens(String(body.dropFirst(name.count))) {
-                switch part.kind {
-                case .comment:
-                    said += " "
-                    continue
-                case .word:
-                    if ["for", "while", "do", "goto"].contains(part.text) {
-                        throw refuse("a macro may not write a loop here")
-                    }
-                    said += glslType(part.text) ?? functionNames[part.text] ?? renamed(part.text)
-                    continue
-                case .number:
-                    said += number(part.text)
-                    continue
-                case .symbol, .directive:
-                    if part.text.contains("#") || part.text == "\\" { throw refuse("a macro may not join words here") }
-                    if ["(", "[", "{"].contains(part.text) { open.append(part.text) }
-                    if let opener = pairs[part.text], open.popLast() != opener {
-                        throw refuse("a macro closes its brackets")
-                    }
-                case .space: break
-                }
-                said += part.text
+            let parts = metalTokens(String(body.dropFirst(name.count))).filter {
+                $0.kind != .space && $0.kind != .comment
             }
-            if !open.isEmpty { throw refuse("a macro closes its brackets") }
-            out[index] = said
+            if name == "line" || name == "error" {
+                guard parts.allSatisfy({ $0.kind == .number || ($0.kind == .word && name == "error") }) else {
+                    throw refuse("#\(name) takes numbers\(name == "error" ? " and words" : "") here")
+                }
+                out[index] = "#\(name) " + parts.map(\.text).joined(separator: " ")
+                continue
+            }
+            guard name == "define" else { throw refuse("no #\(name) here") }
+            func isConstant(_ word: String) -> Bool {
+                !word.hasPrefix("GL_") && !word.contains("__") && word.contains(where: \.isUppercase)
+                    && word.allSatisfy { $0.isUppercase || $0.isNumber || $0 == "_" }
+            }
+            guard let macro = parts.first, macro.kind == .word, isConstant(macro.text) else {
+                throw refuse("a #define names a constant in capitals here")
+            }
+            // (`NAME(` with nothing between them is a macro with parameters)
+            let after = body.dropFirst(name.count).drop(while: \.isWhitespace).dropFirst(macro.text.count)
+            if after.first == "(" { throw refuse("no macros with parameters here: write a function") }
+            var said: [String] = []
+            var length = 0
+            var depth = 0
+            for (position, part) in parts.enumerated().dropFirst() {
+                length += 1
+                switch part.kind {
+                case .number: said.append(number(part.text))
+                case .word:
+                    if let words = constants[part.text] {
+                        length += words
+                        said.append(part.text)
+                    } else if let type = glslType(part.text), position + 1 < parts.count,
+                        parts[position + 1].text == "("
+                    {
+                        said.append(type)
+                    } else {
+                        throw refuse(
+                            "a constant is made of numbers, constructors and constants above it, not '\(part.text)'")
+                    }
+                default:
+                    guard
+                        ["+", "-", "*", "/", "%", "(", ")", ",", ".", "<<", ">>", "&", "|", "^", "~"].contains(
+                            part.text)
+                    else { throw refuse("no '\(part.text)' in a constant here") }
+                    if part.text == "(" { depth += 1 }
+                    if part.text == ")" { depth -= 1 }
+                    if depth < 0 { throw refuse("a constant closes its brackets") }
+                    said.append(part.text)
+                }
+                if length > MetalTranslation.macroLimit { throw refuse("a constant is short here") }
+            }
+            if depth != 0 { throw refuse("a constant closes its brackets") }
+            constants[macro.text] = length
+            out[index] = "#define \(macro.text) " + said.joined(separator: " ")
         }
     }
 
@@ -430,67 +464,108 @@ private final class Translator {
         return t
     }
 
-    /// What a few lines could unfold into is bounded: a function called twice by one that is called twice by another
-    /// runs 2^n times with no loop to count, and a macro naming a macro grows as fast before the driver reads it. A
-    /// macro is short and names no macro or function of the source's, nor is one given a macro to repeat; a function
-    /// makes at most `callLimit` calls, counting those its callees make.
+    /// What a few lines could ask for is bounded. A function called twice by one that is called twice by another runs
+    /// 2^n times with no loop to count: a function makes at most `callLimit` calls, counting those its callees make.
+    /// An array is one number long, written out, and a source's arrays come to at most `bufferLimit` bytes.
     func boundExpansion() throws {
-        var macros: [String: Int] = [:]
-        var bodies: [Int: [String]] = [:]
-        for index in tokens.indices where tokens[index].kind == .directive && out[index].hasPrefix("#define") {
-            let words = metalTokens(String(out[index].dropFirst(7))).filter { $0.kind == .word }.map(\.text)
-            if let name = words.first { macros[name] = index }
-            bodies[index] = Array(words.dropFirst())
+        try boundArrays()
+        // (by function, not by name: an overload may call another of its name)
+        var named: [String: [Int]] = [:]
+        for (index, function) in functions.enumerated() where function.bodyOpen != nil {
+            named[function.name, default: []].append(index)
         }
-        let defined = Set(functions.map(\.name))
-        for (index, words) in bodies {
-            let token = tokens[index]
-            func refuse(_ message: String) -> MetalTranslationError {
-                MetalTranslationError(line: token.line, column: token.column, message: message)
-            }
-            if out[index].utf8.count > MetalTranslation.macroLimit { throw refuse("a macro is short here") }
-            if words.contains(where: { macros[$0] != nil || defined.contains($0) }) {
-                throw refuse("a macro may not name a macro or a function of the shader's")
-            }
-        }
-        if !macros.isEmpty {
-            for k in sig.indices where isWord(k) && macros[text(k)] != nil && text(k + 1) == "(" {
-                guard let close = match[k + 1] else { continue }
-                if (k + 2..<close).contains(where: { macros[text($0)] != nil && text($0 + 1) == "(" }) {
-                    throw fail(k, "a macro is not given a macro here")
-                }
-            }
-        }
-        // each function's calls of others, and what they come to
-        var called: [String: [String]] = [:]
-        var place: [String: Int] = [:]
-        for function in functions {
-            place[function.name] = function.headStart
+        var called: [Int: [String]] = [:]
+        for (index, function) in functions.enumerated() {
             guard let open = function.bodyOpen else { continue }
-            called[function.name, default: []] += (open..<function.end).compactMap {
-                isWord($0) && text($0 + 1) == "(" && text($0 - 1) != "." && defined.contains(text($0)) ? text($0) : nil
+            called[index] = (open..<function.end).compactMap {
+                isWord($0) && text($0 + 1) == "(" && text($0 - 1) != "." && named[text($0)] != nil ? text($0) : nil
             }
         }
-        var costs: [String: Int] = [:]
-        var under: Set<String> = []
-        func cost(_ name: String) throws -> Int {
-            if let known = costs[name] { return known }
+        var costs: [Int: Int] = [:]
+        var under: Set<Int> = []
+        func cost(_ index: Int) throws -> Int {
+            if let known = costs[index] { return known }
+            let head = functions[index].headStart
             // (GLSL has no recursion either)
-            guard under.count < 64, under.insert(name).inserted else {
-                throw fail(place[name] ?? 0, "functions here call no deeper than 64, and none itself")
+            guard under.count < 64, under.insert(index).inserted else {
+                throw fail(head, "functions here call no deeper than 64, and none itself")
             }
             var all = 0
-            for callee in called[name] ?? [] {
-                all += 1 + (try cost(callee))
+            for callee in called[index] ?? [] {
+                var most = 0
+                for other in named[callee] ?? [] where !under.contains(other) { most = max(most, try cost(other)) }
+                all += 1 + most
                 if all > MetalTranslation.callLimit {
-                    throw fail(place[name] ?? 0, "'\(name)' makes more than \(MetalTranslation.callLimit) calls")
+                    throw fail(head, "'\(functions[index].name)' makes more than \(MetalTranslation.callLimit) calls")
                 }
             }
-            under.remove(name)
-            costs[name] = all
+            under.remove(index)
+            costs[index] = all
             return all
         }
-        for name in defined.sorted() { _ = try cost(name) }
+        for index in called.keys.sorted() { _ = try cost(index) }
+    }
+
+    func boundArrays() throws {
+        func isType(_ k: Int) -> Bool {
+            isWord(k) && (glslType(text(k)) != nil || structs[text(k)] != nil || textureTypes.contains(text(k)))
+        }
+        // a struct is declared by itself, outside any function: what it declares is then always of a known type
+        var inStruct: Set<Int> = []
+        for k in sig.indices where text(k) == "struct" {
+            guard structs[text(k + 1)] != nil, text(k + 2) == "{", let close = match[k + 2], text(close + 1) == ";",
+                !functions.contains(where: { $0.headStart < k && k < $0.end })
+            else { throw fail(k, "a struct is declared on its own, outside functions: struct Name { ... };") }
+            inStruct.formUnion(k...close)
+        }
+        /// A length, written out: `[8]`, and only one.
+        func length(at k: Int) throws -> Int {
+            guard let length = Int(text(k + 1)), text(k + 2) == "]",
+                (1...MetalTranslation.arrayLimit).contains(length), text(k + 3) != "["
+            else { throw fail(k, "an array here holds a number of 1 to \(MetalTranslation.arrayLimit) elements") }
+            return length
+        }
+        var bytes = 0
+        var k = 0
+        while k < sig.count {
+            guard isType(k) else {
+                k += 1
+                continue
+            }
+            if text(k + 1) == "[", attributeEnds[k + 1] == nil {
+                throw fail(k, "an array's length follows its name here")
+            }
+            var name = k + 1
+            var after = k + 1
+            // each variable this type declares: `float a[2], b = 1.0, c[3];`. Every one is counted, an array or not;
+            // a struct's members are sized with their struct.
+            while isWord(name), text(name + 1) != "(" {
+                var next = name + 1
+                var count: Int?
+                if text(next) == "[", attributeEnds[next] == nil {
+                    count = try length(at: next)
+                    next += 3
+                }
+                if !inStruct.contains(name) {
+                    bytes += layout(of: glslType(text(k)) ?? text(k), count: count).size
+                    if bytes > MetalTranslation.bufferLimit {
+                        throw fail(
+                            name, "a shader's variables here come to at most \(MetalTranslation.bufferLimit) bytes")
+                    }
+                }
+                if text(next) == "=" {
+                    while next < sig.count, ![",", ";", ")", "}"].contains(text(next)) {
+                        if let close = match[next], ["(", "[", "{"].contains(text(next)) { next = close }
+                        next += 1
+                    }
+                }
+                after = next
+                guard text(next) == ",", isWord(next + 1), !isType(next + 1) else { break }
+                name = next + 1
+            }
+            // (on from where this one ended: nothing is read twice)
+            k = max(after, k + 1)
+        }
     }
 
     /// Every loop's condition also counts a turn against the pixel's budget, on the line it is on.

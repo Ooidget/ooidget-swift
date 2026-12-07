@@ -58,8 +58,13 @@ extension NSImage {
     }
 }
 extension NSImage.SymbolConfiguration {
-    /// The configuration with another's added: the later one's wins (here, the other one).
-    public func applying(_ other: NSImage.SymbolConfiguration) -> NSImage.SymbolConfiguration { other }
+    /// The configuration with another's added: what the other says wins, what it leaves unsaid stays.
+    public func applying(_ other: NSImage.SymbolConfiguration) -> NSImage.SymbolConfiguration {
+        let sized = other.pointSize > 0 ? other : self
+        let made = NSImage.SymbolConfiguration(pointSize: sized.pointSize, weight: sized.weight)
+        made._colors = other._colors.isEmpty ? _colors : other._colors
+        return made
+    }
 }
 extension NSImage {
     public func draw(
@@ -125,7 +130,10 @@ extension NSImage {
     }
 }
 extension NSImage.SymbolConfiguration {
-    public convenience init(paletteColors: [NSColor]) { self.init(pointSize: 0, weight: .regular) }
+    public convenience init(paletteColors: [NSColor]) {
+        self.init(pointSize: 0, weight: .regular)
+        _colors = paletteColors
+    }
 }
 extension NSGraphicsContext {
     /// A context that draws into a bitmap of the app's own: none is made here.

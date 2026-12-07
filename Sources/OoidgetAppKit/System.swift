@@ -32,6 +32,8 @@ public import OoidgetKit
     public static var popUp: ((NSMenu, CGPoint, NSView?) -> NSMenuItem?)?
     /// A menu drawn in the view's window, which performs what is chosen; `closed` once it is gone.
     public static var showMenu: ((NSMenu, CGPoint, NSView, _ closed: @escaping @MainActor () -> Void) -> Void)?
+    /// A symbol's stand-in: what draws it in a rect of a context, in a colour; nil for a name with none.
+    public static var symbol: ((String) -> (@MainActor (CGContext, CGRect, CGColor) -> Void)?)?
     /// Asks an alert's question and says how it was answered. Without it, the last button answers.
     public static var runAlert: ((NSAlert) -> NSApplication.ModalResponse)?
     /// Shows a file panel and says what it chose; empty for none. Without it, a panel is cancelled.

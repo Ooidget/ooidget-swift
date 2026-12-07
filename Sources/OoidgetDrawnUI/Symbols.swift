@@ -58,6 +58,52 @@ public struct SymbolDrawing: Sendable {
     ]
     static let missing = "M2.5 2.5H13.5V13.5H2.5ZM2.5 2.5L13.5 13.5M13.5 2.5L2.5 13.5"
 
+    /// AppKit's symbol images (`NSImage(systemSymbolName:)`) drawn with the same stand-ins as SwiftUI's.
+    static func install() {
+        _Desktop.symbol = { name in
+            guard let drawing = drawing(name) else { return nil }
+            return { context, rect, color in draw(drawing, in: context, rect, color) }
+        }
+    }
+
+    private static func draw(_ drawing: SymbolDrawing, in context: CGContext, _ rect: CGRect, _ color: CGColor) {
+        let scale = Double(min(rect.width, rect.height)) / drawing.side
+        // (the stand-in's y goes down: turned over where the context's goes up)
+        let down = context._yGoesDown
+        let left = Double(rect.midX) - drawing.side * scale / 2
+        let top = Double(rect.midY) + (down ? -1 : 1) * drawing.side * scale / 2
+        func path(_ data: String) -> CGPath {
+            let made = CGMutablePath()
+            func at(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: left + x * scale, y: top + (down ? 1 : -1) * y * scale)
+            }
+            for verb in SVGPath.parse(data, scale: 1, origin: .zero).verbs {
+                switch verb {
+                case .move(let x, let y): made.move(to: at(x, y))
+                case .line(let x, let y): made.addLine(to: at(x, y))
+                case .cubic(let ax, let ay, let bx, let by, let x, let y):
+                    made.addCurve(to: at(x, y), control1: at(ax, ay), control2: at(bx, by))
+                case .close: made.closeSubpath()
+                }
+            }
+            return made
+        }
+        if !drawing.filled.isEmpty {
+            context.setFillColor(color)
+            context.addPath(path(drawing.filled))
+            context.fillPath()
+        }
+        if !drawing.stroked.isEmpty {
+            context.setStrokeColor(color)
+            context.setLineWidth(drawing.lineWidth * scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.setLineDash(phase: 0, lengths: [])
+            context.addPath(path(drawing.stroked))
+            context.strokePath()
+        }
+    }
+
     static func drawing(_ name: String) -> SymbolDrawing? {
         provider(name) ?? own[name].map { SymbolDrawing(side: 16, stroked: $0, lineWidth: 1.3) }
     }

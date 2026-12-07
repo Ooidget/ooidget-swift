@@ -120,6 +120,7 @@ public import OoidgetKit
             pace.next()
             return { pace.stop() }
         }
+        Symbols.install()
         _Desktop.showMenu = { menu, location, view, closed in
             // (in the window's own content, so that nothing cuts it off)
             guard let content = view.window?.contentView as? any MenuShowing else {

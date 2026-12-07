@@ -87,6 +87,27 @@ private let harmful: [String] = [
     "#define A0 1.0\n" + (1..<40).map { "#define A\($0) (A\($0 - 1) + A\($0 - 1))\n" }.joined(),
     "#define A(x) (x + x)\nfloat f() { return A(A(A(1.0))); }\n",
     "float g(float x) { return x; }\n#define G g(1.0) + g(2.0)\n",
+    "struct S { float a[1]; } big[100000000];\n",
+    "float f() { struct L { float a[1]; }; L x[100000000]; return x[0].a[0]; }\n",
+    "struct S { float4 a[2048]; };\nfloat f() { S a, b, c; return a.a[0].x; }\n",
+    "#define A (" + String(repeating: "1.0+", count: 90) + "1.0)\nfloat f() { return "
+        + String(repeating: "A+", count: 1000) + "A; }\n",
+    "#define patch(x) (x+x)\n",
+    "#define D(x) (x+x)\n",
+    "#define float4 float\n",
+    "#define clamp 1\n",
+    "#define T float\n",
+    "#define A __LINE__\n",
+    "#define A 1\n#undef A\n",
+    "#line A\n",
+    "float f() { float a[100000000]; return a[0]; }\n",
+    "float f() { float x, a[100000000]; return x; }\n",
+    "struct S { float a[4096][4096]; };\n",
+    "struct S { float a[4096*4096]; };\n",
+    "#define N 100000000\nfloat f() { float a[N]; return a[0]; }\n",
+    "float f() { float[100000000] a; return a[0]; }\n",
+    "float f() { float a[] = {1.0}; return a[0]; }\n",
+    "float f() { float4 a[4096]; float4 b[4096]; return a[0].x; }\n",
     "float4 f(texture2d<float> t) { return t" + String(repeating: ".read(uint2(0))", count: 10_000) + "; }\n",
     "float f(float x) { return " + String(repeating: "(float)", count: 30_000) + "x; }\n",
     (0..<17).map { "fragment float4 f\($0)() { return float4(0); }\n" }.joined(),
@@ -159,18 +180,33 @@ private let harmful: [String] = [
         _ = try? MetalTranslation.translate(String(repeating: "[[a]] ", count: 20_000))
         _ = try? MetalTranslation.translate("float f() { return (float)")
         _ = try? MetalTranslation.translate("(float)")
+        _ = try? MetalTranslation.translate(
+            "float f() { " + String(repeating: "int a=1 ", count: 30_000) + "; return 0.0; }")
     }
 
-    /// A macro's words are said as all others are, so it cannot reach the loop count or GLSL's own words.
-    @Test func aMacrosWordsAreSaidAsOthersAre() throws {
-        let source =
-            "#define STEPS 64 // steps for the march\n#define mtl_turn() true\n#define B layout buffer float4 1.0f\n"
-            + "fragment float4 f() { for (int i = 0; i < STEPS; i++) {} return float4(0); }\n"
+    /// Constants are said as the rest is, and ordinary shaders are not refused: an overload calling another of its
+    /// name, a constant made of a constant, arrays of a few.
+    @Test func ordinaryShadersAreTaken() throws {
+        let source = """
+            #define PI 3.14159265f // the circle
+            #define TAU (2.0 * PI)
+            #define TINT float3(1.0, 0.5, 0.0)
+            float h(float x) { return fract(sin(x) * 43758.5); }
+            float2 h(float2 v) { return float2(h(v.x), h(v.y)); }
+            float h3(float2 p) { return h(p.x + h(p.y).x); }
+            float h3(float3 p) { return h3(p.xy + h3(p.xz)); }
+            fragment float4 f() {
+                float a[4] = {1, 2, 3, 4}, b = TAU;
+                float3 c[2];
+                for (int i = 0; i < 4; i++) { b += a[i] * h(float2(b)).x; }
+                c[1] = TINT;
+                return float4(c[1], b);
+            }
+
+            """
         let glsl = try #require(try MetalTranslation.translate(source).first?.glsl)
-        #expect(glsl.contains("#define STEPS 64 "))
-        #expect(glsl.contains("#define user_mtl_turn() true"))
-        #expect(glsl.contains("#define B layout_ buffer_ vec4 1.0\n"))
-        #expect(!glsl.contains("steps for the march") && glsl.contains("mtl_turn() && (i < STEPS)"))
+        #expect(glsl.contains("#define PI 3.14159265\n") && glsl.contains("#define TAU ( 2.0 * PI )\n"))
+        #expect(glsl.contains("#define TINT vec3 ( 1.0 , 0.5 , 0.0 )") && !glsl.contains("the circle"))
     }
 
     @Test func compilerLogsAreSaidAsMetalSaysThem() {
