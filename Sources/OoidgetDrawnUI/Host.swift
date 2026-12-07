@@ -177,12 +177,17 @@ public struct RenderedFrame {
     /// The size the view asks for when none is proposed to it.
     func idealSize() -> CGSize {
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        var environment = EnvironmentValues()
+        environment.colorScheme = isDark ? .dark : .light
+        let pending = graph.afterRender.count
+        graph.measuring = true
+        defer { graph.measuring = false }
         graph.beginRender()
-        let node = Context(pass: pass, environment: EnvironmentValues()).single(root)
+        let node = Context(pass: pass, environment: environment).single(root)
         let asked = node.size(Proposal(width: nil, height: nil), measure)
         graph.endRender()
-        graph.afterRender = []
-        graph.close()
+        // (what measuring asked to have run after a frame is not run: there was none)
+        graph.afterRender.removeLast(graph.afterRender.count - pending)
         pass.finish()
         return asked
     }

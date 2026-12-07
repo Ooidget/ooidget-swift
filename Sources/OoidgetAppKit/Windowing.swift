@@ -202,25 +202,6 @@ extension NSWindow.StyleMask {
     open var layoutAttribute = LayoutAttribute.right
 }
 
-/// A view that hangs from another's rect in a panel of its own.
-@MainActor open class NSPopover: NSObject {
-    public enum Behavior: Int, Sendable { case applicationDefined, transient, semitransient }
-    open var behavior = Behavior.applicationDefined
-    open var contentViewController: NSViewController?
-    open var contentSize = CGSize.zero
-    open var animates = true
-    open private(set) var isShown = false
-    open weak var delegate: AnyObject?
-
-    /// Shown where the app puts popovers: nothing draws one in the window yet, so it is only marked shown.
-    open func show(relativeTo rect: CGRect, of view: NSView, preferredEdge: NSRectEdge) {
-        isShown = true
-        _Desktop._report("an NSPopover is not drawn: shown only in name")
-    }
-    open func close() { isShown = false }
-    open func performClose(_ sender: Any?) { close() }
-}
-
 public enum NSRectEdge: UInt, Sendable { case minX, minY, maxX, maxY }
 
 /// A relation between sizes: only its constant and whether it is on are kept (no layout solves them).

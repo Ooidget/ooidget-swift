@@ -77,6 +77,32 @@ public import Foundation
     /// The tracking areas the pointer is in.
     private var entered: [Tracked] = []
     private weak var responder: NSResponder?
+    /// The popovers shown over the content, the last on top, and who had the keys before each.
+    private var layers: [(view: PopoverLayer, before: NSResponder?)] = []
+
+    /// Whether a transient popover is over the content: it has the keys, and the window's menus are not for them.
+    public var _hasPopover: Bool {
+        layers.contains { $0.view.popover.map { $0.behavior != .applicationDefined } ?? false }
+    }
+
+    func _present(_ layer: PopoverLayer, focus: NSView) {
+        layers.append((layer, responder))
+        layer.change(window: self) {}
+        makeFirstResponder(focus)
+        _askDisplay()
+    }
+
+    func _dismiss(_ layer: PopoverLayer) {
+        guard let index = layers.firstIndex(where: { $0.view === layer }) else { return }
+        let before = layers[index].before
+        // (the keys go back only from a layer that had them; one above keeps them, and takes over who had them before)
+        let hadKeys = responder == nil || (responder as? NSView)?.isDescendant(of: layer) == true
+        layers.remove(at: index)
+        if index < layers.count { layers[index].before = before }
+        layer.change(window: nil) {}
+        if hadKeys, (before as? NSView)?.window === self { makeFirstResponder(before) }
+        _askDisplay()
+    }
 
     public init(
         contentRect: CGRect, styleMask: StyleMask = [.titled, .closable, .resizable],
@@ -104,6 +130,10 @@ public import Foundation
         guard size != _contentSize else { return }
         _contentSize = size
         contentView?.frame = _contentBounds
+        // (a popover was placed for the old size: a transient one is closed, as a window's resizing closes it)
+        for layer in layers where layer.view.popover?.behavior != .applicationDefined {
+            layer.view.popover?.performClose(nil)
+        }
         _askDisplay()
     }
 
@@ -132,6 +162,10 @@ public import Foundation
         NSAppearance.$_drawing.withValue(effectiveAppearance) {
             contentView?.layoutSubtreeIfNeeded()
             contentView?.render(into: context)
+            for layer in layers {
+                layer.view.layoutSubtreeIfNeeded()
+                layer.view.render(into: context)
+            }
         }
         context.finish()
         drawing = false
@@ -164,6 +198,8 @@ public import Foundation
         isVisible = false
         // (its views are told they have no window: a hosted SwiftUI view ends its tasks)
         contentView?.change(window: nil) {}
+        for layer in layers.reversed() { layer.view.popover?.close() }
+        layers = []
         NSApplication.shared.closed(self)
     }
 
@@ -203,7 +239,12 @@ public import Foundation
 
     private var keyTarget: NSResponder { responder ?? contentView ?? self }
 
-    private func hit(_ event: NSEvent) -> NSView? { contentView?.hitTest(event.locationInWindow) }
+    private func hit(_ event: NSEvent) -> NSView? {
+        for layer in layers.reversed() {
+            if let hit = layer.view.hitTest(event.locationInWindow) { return hit }
+        }
+        return contentView?.hitTest(event.locationInWindow)
+    }
 
     public func sendEvent(_ event: NSEvent) {
         contentView?.layoutSubtreeIfNeeded()
@@ -231,7 +272,16 @@ public import Foundation
         case .scrollWheel: hit(event)?.scrollWheel(with: event)
         // (with no view holding the keys, the content sees them all the same, and passes them on to the window: what
         //  a Mac finds as key equivalents in its views)
-        case .keyDown: keyTarget.keyDown(with: event)
+        case .keyDown:
+            // Escape goes to what has the keys first, and comes up to the popover if unused; where the keys are not
+            // in the popover at all, it closes it.
+            if event.keyCode == 53, let top = layers.last?.view, top.popover?.behavior != .applicationDefined,
+                (responder as? NSView)?.isDescendant(of: top) != true
+            {
+                top.popover?.performClose(nil)
+                return
+            }
+            keyTarget.keyDown(with: event)
         case .keyUp: keyTarget.keyUp(with: event)
         case .flagsChanged: keyTarget.flagsChanged(with: event)
         case .mouseEntered: break
@@ -262,7 +312,13 @@ public import Foundation
         // (an area taken away is forgotten)
         entered.removeAll { held in !held.view.trackingAreas.contains { $0 === held.area } }
         var now: [Tracked] = []
-        if let point { contentView?.tracked(at: point, into: &now) }
+        if let point {
+            if let layer = layers.last(where: { $0.view.hitTest(point) != nil }) {
+                layer.view.tracked(at: point, into: &now)
+            } else {
+                contentView?.tracked(at: point, into: &now)
+            }
+        }
         now.removeAll { !follows($0) }
         let left = entered.filter { held in follows(held) && !now.contains { $0.isSame(held) } }
         let came = now.filter { here in !entered.contains { $0.isSame(here) } }

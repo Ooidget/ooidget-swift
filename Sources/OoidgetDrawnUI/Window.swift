@@ -310,7 +310,7 @@ public import OoidgetKit
 
     /// A slot's input, to the window as AppKit's events.
     func heard(_ event: SlotEvent) {
-        if case .key(let code, let held) = event,
+        if case .key(let code, let held) = event, !appKitWindow._hasPopover,
             view.performShortcut(
                 code, ctrl: held.ctrl, shift: held.shift, alt: held.alt,
                 editingText: appKitWindow.firstResponder is NSTextView)

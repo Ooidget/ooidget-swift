@@ -96,6 +96,11 @@ struct MenuBar: Primitive {
         let undo = context.environment.undoManager
         var titles = [app, "File", "Edit", "View"]
         var items: [String: [MenuItem]] = [:]
+        // (a Mac's app menu has this for an app with a Settings scene)
+        if _Scenes.scenes.contains(where: { $0.kind == .settings }) {
+            let open = context.environment.openSettings
+            items[app] = [MenuItem(title: "Settings…", action: { open() }, shortcut: shortcut(","))]
+        }
         items["File"] = [
             MenuItem(title: "New", action: { NSDocumentController.shared.newDocument(nil) }, shortcut: shortcut("n")),
             MenuItem(

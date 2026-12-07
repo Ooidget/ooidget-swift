@@ -19,6 +19,9 @@ import OoidgetAppKit
 
     func invalidate() { changes += 1 }
 
+    /// Set while a view is only measured: nothing appears, starts, changes or is forgotten for it.
+    var measuring = false
+
     func storage<Value>(_ key: String, initial: @autoclosure () -> Value) -> Storage<Value> {
         visited.insert(key)
         if let kept = states[key] as? Storage<Value> { return kept }
@@ -29,7 +32,7 @@ import OoidgetAppKit
 
     func startOnce(_ key: String, _ action: @escaping @MainActor () async -> Void) {
         visited.insert(key)
-        guard running[key] == nil else { return }
+        guard !measuring, running[key] == nil else { return }
         let id = UUID()
         // (it runs on this actor, so not before it is noted below)
         let task = Task { @MainActor [weak self] in
@@ -43,6 +46,7 @@ import OoidgetAppKit
     /// `appeared` once when `key` first shows; `disappeared`, as last given, when a render no longer finds it.
     func presence(_ key: String, appeared: (@MainActor () -> Void)?, disappeared: (@MainActor () -> Void)?) {
         visited.insert(key)
+        guard !measuring else { return }
         if present[key] == nil, let appeared { afterRender.append(appeared) }
         present[key] = disappeared ?? {}
     }
@@ -50,7 +54,7 @@ import OoidgetAppKit
     /// The value `key` had at the render before, now `value`.
     func replace<Value>(_ key: String, with value: Value) -> Value? {
         visited.insert(key)
-        defer { seen[key] = value }
+        defer { if !measuring { seen[key] = value } }
         // (nothing kept is not a kept nil: an optional's cast would make it one)
         guard let kept = seen[key] else { return nil }
         return kept as? Value
@@ -60,6 +64,7 @@ import OoidgetAppKit
 
     /// What the last render did not ask for is forgotten, its task cancelled: a view that comes back starts afresh.
     func endRender() {
+        guard !measuring else { return }
         for (key, task) in running where !visited.contains(key) {
             task.cancel()
             running[key] = nil

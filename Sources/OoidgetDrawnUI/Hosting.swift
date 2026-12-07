@@ -53,6 +53,8 @@ import OoidgetKit
 
     open override var isFlipped: Bool { true }
     open override var acceptsFirstResponder: Bool { true }
+    /// The size the SwiftUI view asks for when none is proposed.
+    open override var fittingSize: CGSize { host.idealSize() }
 
     /// A view that leaves its window ends what the SwiftUI view started (its tasks, its `onDisappear`s); one that
     /// comes back starts them afresh.
