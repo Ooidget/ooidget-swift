@@ -177,7 +177,7 @@ sight. A screen keeps a `KitList` for it:
 
 ## Components in Swift
 
-`OoidgetViews` says components in Swift, made into the bundle as the app starts:
+`OoidgetViews` lets you write components in Swift; they are added to the bundle as the app starts:
 
 ```swift
 import OoidgetViews
