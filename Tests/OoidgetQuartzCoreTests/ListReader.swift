@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetCoreGraphics
 
 /// A draw list read back (host/patches/01's format): what the tests compare.
 enum Drawn: Equatable, CustomStringConvertible {
@@ -12,6 +13,9 @@ enum Drawn: Equatable, CustomStringConvertible {
     case stroke(Shape, width: Float, cap: UInt8, join: UInt8, Paint)
     case shadow(Shape, sigma: Float, dx: Float, dy: Float, colour: UInt32)
     case text(x: Float, baseline: Float, size: Float, colour: UInt32, family: String, words: String)
+    /// A picture: its rect in the list's own space after every transform pushed round it, the y its first row is drawn
+    /// at there (the list draws a picture's first row at its rect's smaller y), and its name.
+    case image(CGRect, firstRow: CGFloat, name: String)
 
     struct Shape: Equatable {
         var evenOdd: Bool
@@ -98,10 +102,19 @@ enum Drawn: Equatable, CustomStringConvertible {
             }
         }
         var found: [Drawn] = []
+        var transforms: [CGAffineTransform] = [.identity]
         while at < bytes.count {
             switch byte() {
-            case 1: found.append(.pushTransform((0..<6).map { _ in number() }))
-            case 2: found.append(.popTransform)
+            case 1:
+                let m = (0..<6).map { _ in number() }
+                found.append(.pushTransform(m))
+                let pushed = CGAffineTransform(
+                    a: CGFloat(m[0]), b: CGFloat(m[1]), c: CGFloat(m[2]), d: CGFloat(m[3]), tx: CGFloat(m[4]),
+                    ty: CGFloat(m[5]))
+                transforms.append(pushed.concatenating(transforms.last!))
+            case 2:
+                found.append(.popTransform)
+                transforms.removeLast()
             case 3: found.append(.pushOpacity(number()))
             case 4: found.append(.popOpacity)
             case 5: found.append(.clip(shape()))
@@ -122,6 +135,13 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let family = string()
                 found.append(
                     .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
+            case 11:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                _ = (byte(), number())
+                let name = string()
+                let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                let first = CGPoint(x: rect.minX, y: rect.minY).applying(transforms.last!).y
+                found.append(.image(rect.applying(transforms.last!), firstRow: first, name: name))
             default: fatalError("not a command")
             }
         }
@@ -130,6 +150,9 @@ enum Drawn: Equatable, CustomStringConvertible {
 }
 
 extension Array where Element == Drawn {
+    var images: [(box: CGRect, firstRow: CGFloat, name: String)] {
+        compactMap { if case .image(let box, let first, let name) = $0 { (box, first, name) } else { nil } }
+    }
     var fills: [(CGRect, Drawn.Paint)] {
         compactMap { if case .fill(let s, let p) = $0 { (s.box, p) } else { nil } }
     }

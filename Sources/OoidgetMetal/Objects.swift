@@ -1,8 +1,9 @@
 // swift-format-ignore-file: AlwaysUseLowerCamelCase
 
 // Metal's objects: the descriptors an app fills in (real classes, which keep what they are given) and the protocols
-// of what a device makes (declared; nothing conforms, as no device is found).
+// of what a device makes, which the OpenGL device (GLDevice.swift) conforms to where there is a GPU.
 public import Foundation
+public import IOSurface
 public import OoidgetSIMD
 
 // MARK: Descriptors
@@ -443,9 +444,10 @@ public enum MTLGPUFamily: Int, Sendable {
     case metal3 = 5001
 }
 
-/// The device the app asks for: none on this system, so what draws with Metal says it cannot.
-public func MTLCreateSystemDefaultDevice() -> (any MTLDevice)? { nil }
-public func MTLCopyAllDevices() -> [any MTLDevice] { [] }
+/// The device the app asks for: OpenGL on the GPU, as far as GLDevice draws (nil where there is none, or with
+/// `OOIDGET_METAL=0`), so what draws with Metal and finds none says it cannot.
+public func MTLCreateSystemDefaultDevice() -> (any MTLDevice)? { GLDevice.shared }
+public func MTLCopyAllDevices() -> [any MTLDevice] { GLDevice.shared.map { [$0] } ?? [] }
 
 extension MTLDevice {
     public func makeBuffer(bytes pointer: UnsafeRawPointer, length: Int) -> (any MTLBuffer)? {
@@ -456,9 +458,11 @@ extension MTLDevice {
     public func makeDefaultLibrary(bundle: Bundle) throws -> any MTLLibrary {
         throw CocoaError(.featureUnsupported)
     }
-    /// A texture over an IOSurface's memory: none is made here.
-    public func makeTexture(descriptor: MTLTextureDescriptor, iosurface: AnyObject, plane: Int) -> (any MTLTexture)? {
-        nil
+    /// A texture over an IOSurface's memory, which what is drawn into it is read back into.
+    public func makeTexture(descriptor: MTLTextureDescriptor, iosurface: IOSurfaceRef, plane: Int) -> (any MTLTexture)?
+    {
+        guard plane == 0, let device = self as? GLDevice else { return nil }
+        return device.texture(descriptor, over: iosurface)
     }
 }
 extension MTLRenderCommandEncoder {

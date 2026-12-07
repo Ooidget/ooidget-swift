@@ -268,9 +268,15 @@ public import OoidgetKit
         appKitWindow.appearance = view.isDark ? ._dark : ._light
         let bytes = appKitWindow._display()
         // (a picture the list names that the window has not had: its file goes first)
-        for name in appKitWindow._pictureNames where !givenPictures.contains(name) {
+        let named = appKitWindow._pictureNames
+        for name in named where !givenPictures.contains(name) {
             guard let file = _CGPictures.file(named: name), window.setListAsset(name, file) else { continue }
             givenPictures.insert(name)
+        }
+        // (a live picture's earlier changes are not shown again: the host lets go of them)
+        for name in givenPictures where _CGPictures.isLive(name) && !named.contains(name) {
+            window.setListAsset(name, nil)
+            givenPictures.remove(name)
         }
         if let words = hosting.drawn?.title, !words.isEmpty, words != title {
             title = words

@@ -31,7 +31,7 @@ public struct CACornerMask: OptionSet, Sendable {
     public static let layerMaxXMaxYCorner = CACornerMask(rawValue: 8)
 }
 
-/// How a layer's contents fill its bounds (contents are drawn from step 3c-3).
+/// How a layer's contents fill its bounds.
 public struct CALayerContentsGravity: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -272,8 +272,10 @@ open class CALayer {
     open var actions: [String: any CAAction]?
     open var needsDisplayOnBoundsChange = false
     open var contentsScale: CGFloat = 1 { didSet { changed() } }
-    /// Kept; drawn from step 3c-3.
+    /// A `CGImage` or an `IOSurface`, drawn in the bounds (`_drawContents`).
     open var contents: Any? { didSet { changed() } }
+    /// The picture last made of an `IOSurface` in `contents`, and of which change of it.
+    package var _surfaceImage: (id: UInt32, seed: UInt32, image: CGImage)?
     open var contentsGravity = CALayerContentsGravity.resize { didSet { changed() } }
     open var contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1) { didSet { changed() } }
 
@@ -442,6 +444,7 @@ open class CALayer {
             own(ctx)
             ctx.restoreGState()
         }
+        _drawContents(in: ctx)
         _drawContent(in: ctx)
         for sublayer in drawingOrder {
             ctx.saveGState()

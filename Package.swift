@@ -66,7 +66,14 @@ if appleNamedModules {
         .systemLibrary(name: "CZlib", pkgConfig: "zlib"),
         .target(name: "OoidgetCF", dependencies: ["CZlib"]),
         .target(name: "Compression", dependencies: ["OoidgetCF", "CZlib"]),
-        .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD"]),
+        // (OpenGL on a context of its own, libEGL loaded at run time: what the Metal adapter draws with)
+        .target(
+            name: "COoidgetGL",
+            linkerSettings: [
+                .linkedLibrary("dl", .when(platforms: [.linux])), .linkedLibrary("pthread", .when(platforms: [.linux])),
+            ]),
+        .target(name: "OoidgetMetal", dependencies: ["OoidgetSIMD", "COoidgetGL", "IOSurface"]),
+        .testTarget(name: "OoidgetMetalTests", dependencies: ["OoidgetMetal", "IOSurface"]),
         .target(name: "Metal", dependencies: ["OoidgetMetal"]),
         .target(name: "CoreLocation"),
         .target(name: "FoundationModels", dependencies: ["CoreGraphics"]),
@@ -96,7 +103,7 @@ if appleNamedModules {
         .testTarget(name: "OoidgetCoreGraphicsTests", dependencies: ["OoidgetCoreGraphics", "OoidgetSIMD"]),
         .target(name: "OoidgetSIMD"),
         .target(name: "simd", dependencies: ["OoidgetSIMD"]),
-        .target(name: "OoidgetQuartzCore", dependencies: ["OoidgetCoreGraphics", "OoidgetMetal"]),
+        .target(name: "OoidgetQuartzCore", dependencies: ["OoidgetCoreGraphics", "OoidgetMetal", "IOSurface"]),
         .target(name: "QuartzCore", dependencies: ["OoidgetQuartzCore"]),
         .testTarget(
             name: "OoidgetQuartzCoreTests", dependencies: ["OoidgetQuartzCore", "OoidgetCoreGraphics", "OoidgetMetal"]),

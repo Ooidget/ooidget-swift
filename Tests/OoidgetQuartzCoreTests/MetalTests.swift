@@ -5,8 +5,9 @@ import Testing
 @testable import OoidgetQuartzCore
 
 @Suite struct MetalTests {
-    @Test func noDeviceIsFoundSoNothingHasADrawable() {
-        #expect(MTLCreateSystemDefaultDevice() == nil && MTLCopyAllDevices().isEmpty)
+    /// A device is the GPU's where there is one (OoidgetMetalTests); a Metal layer has no drawable either way.
+    @Test func aMetalLayerHasNoDrawable() {
+        #expect((MTLCreateSystemDefaultDevice() == nil) == MTLCopyAllDevices().isEmpty)
         let layer = CAMetalLayer()
         layer.drawableSize = CGSize(width: 64, height: 32)
         #expect(layer.nextDrawable() == nil && layer.device == nil && layer.pixelFormat == .bgra8Unorm)

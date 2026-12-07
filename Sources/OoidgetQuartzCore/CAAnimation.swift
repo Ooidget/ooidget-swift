@@ -50,16 +50,74 @@ open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
 public let kCARendererColorSpace = "kCARendererColorSpace"
 public let kCARendererMetalCommandQueue = "kCARendererMetalCommandQueue"
 
-/// A layer tree drawn into a Metal texture: with no device there is no texture, so nothing is drawn.
+/// A layer tree drawn into a Metal texture: on the CPU, as a window's layers are, then given to the texture. As Core
+/// Animation's y goes up, the texture's first row is the bottom of `bounds`. The texture is left as it was when the
+/// tree draws nothing (no colours, contents, borders or drawing layers in it), as an app clears it first.
 open class CARenderer: NSObject, @unchecked Sendable {
     open var layer: CALayer?
     open var bounds = CGRect.zero
-    public init(mtlTexture: any MTLTexture, options: [String: Any]? = nil) { super.init() }
+    private let texture: any MTLTexture
+    private var pixels: [UInt8] = []
+    private var rows: [UInt8] = []
+
+    public init(mtlTexture: any MTLTexture, options: [String: Any]? = nil) {
+        texture = mtlTexture
+        super.init()
+    }
     open func beginFrame(atTime timeInterval: CFTimeInterval, timeStamp: UnsafeMutablePointer<CVTimeStampPlaceholder>?)
     {}
     open func addUpdate(_ updateRect: CGRect) {}
-    open func render() {}
+
+    open func render() {
+        guard let layer, !Self.drawsNothing(layer) else { return }
+        let width = texture.width
+        let height = texture.height
+        let row = width * 4
+        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return }
+        if pixels.count != row * height {
+            pixels = [UInt8](repeating: 0, count: row * height)
+            rows = pixels
+        } else {
+            pixels.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) }
+        }
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        let drawn = pixels.withUnsafeMutableBytes { memory -> Bool in
+            guard
+                let context = CGContext(
+                    data: memory.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row,
+                    space: space, bitmapInfo: info)
+            else { return false }
+            context.translateBy(x: -bounds.minX, y: -bounds.minY)
+            layer.render(in: context)
+            return context.data != nil
+        }
+        guard drawn else { return }
+        // (a bitmap's first row is its top; the texture's, the bottom)
+        pixels.withUnsafeBytes { from in
+            rows.withUnsafeMutableBytes { to in
+                for y in 0..<height {
+                    to.baseAddress!.advanced(by: (height - 1 - y) * row).copyMemory(
+                        from: from.baseAddress!.advanced(by: y * row), byteCount: row)
+                }
+            }
+        }
+        rows.withUnsafeBytes {
+            texture.replace(
+                region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!,
+                bytesPerRow: row)
+        }
+    }
     open func endFrame() {}
     open func nextFrameTime() -> CFTimeInterval { .infinity }
+
+    /// Whether a tree has nothing to draw: plain layers with no colour, contents or border, all the way down.
+    static func drawsNothing(_ layer: CALayer) -> Bool {
+        if layer.isHidden || layer.opacity <= 0 { return true }
+        guard type(of: layer) == CALayer.self, layer.backgroundColor == nil, layer.contents == nil,
+            layer.borderWidth <= 0 || layer.borderColor == nil, layer.shadowOpacity <= 0 || layer.shadowColor == nil,
+            layer.delegate == nil
+        else { return false }
+        return (layer.sublayers ?? []).allSatisfy(drawsNothing)
+    }
 }
 public struct CVTimeStampPlaceholder: Sendable {}
