@@ -4,6 +4,8 @@ public enum ButtonRole: Sendable { case destructive, cancel }
 
 public struct KeyboardShortcut: Sendable, Equatable {
     let key: Int
+    /// What is held with it; none for Return and Escape as dialogs have them.
+    var modifiers = EventModifiers()
     public static let defaultAction = KeyboardShortcut(key: VirtualKey.enter)
     public static let cancelAction = KeyboardShortcut(key: VirtualKey.escape)
 }

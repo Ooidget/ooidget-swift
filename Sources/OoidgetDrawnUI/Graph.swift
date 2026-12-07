@@ -105,6 +105,15 @@ import OoidgetAppKit
         self.interaction = interaction
         self.surface = surface
     }
+
+    /// The frame is made: the parts the pass held are let go. Some of them hold their context, and so the pass, which
+    /// would keep every frame's tree.
+    func finish() {
+        presentations = []
+        toolbar = []
+        sidebarSearch = nil
+        menuItems = []
+    }
 }
 
 /// Where a view is being resolved: its identity, its environment and the pass.

@@ -86,3 +86,30 @@ private struct MenuLogCommands: Commands {
         #expect(log.done.isEmpty)
     }
 }
+
+@Suite(.serialized) @MainActor struct ButtonShortcutTests {
+    /// A sheet's own Ctrl+S is its button's, not the window's Save behind it.
+    @Test func aSheetsButtonHasItsShortcut() throws {
+        let log = MenuLog()
+        let view = try Driven(
+            VStack {
+                MenuBar(app: "Thing", commands: [], save: { log.done.append("document") })
+                Text("x").sheet(isPresented: .constant(true)) {
+                    Button("Save") { log.done.append("script") }.keyboardShortcut("s", modifiers: .command)
+                }
+            }, size: CGSize(width: 400, height: 300))
+        view.host.render()
+        view.host.render()
+        #expect(view.host.performShortcut(83, ctrl: true, shift: false, alt: false))
+        #expect(log.done == ["script"])
+    }
+}
+
+@Suite struct EditingKeyTests {
+    @Test @MainActor func theEditingKeysAreKnown() {
+        #expect(MenuShortcut(key: 65, modifiers: .command).edits)
+        #expect(MenuShortcut(key: 90, modifiers: [.command, .shift]).edits)
+        #expect(!MenuShortcut(key: 65, modifiers: [.command, .option]).edits)
+        #expect(!MenuShortcut(key: 83, modifiers: .command).edits)
+    }
+}

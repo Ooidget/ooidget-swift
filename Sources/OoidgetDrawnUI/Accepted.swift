@@ -140,8 +140,10 @@ extension View {
             content: self,
             wrap: { node, _ in
                 node.find(ItemNode.self)?.item.shortcut = MenuShortcut(key: key.code, modifiers: modifiers)
-                if modifiers.isEmpty, [VirtualKey.enter, VirtualKey.escape].contains(key.code) {
-                    node.find(ButtonNode.self)?.shortcut = KeyboardShortcut(key: key.code)
+                // (a button's own: Return and Escape alone, or a key with Command or Option)
+                let plain = modifiers.isEmpty && [VirtualKey.enter, VirtualKey.escape].contains(key.code)
+                if plain || !modifiers.intersection([.command, .control, .option]).isEmpty {
+                    node.find(ButtonNode.self)?.shortcut = KeyboardShortcut(key: key.code, modifiers: modifiers)
                 }
                 return node
             }, items: true)

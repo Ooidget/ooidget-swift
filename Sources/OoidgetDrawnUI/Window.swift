@@ -229,7 +229,8 @@ public import OoidgetKit
                         let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
                         guard let code = Int(exactly: numbers[0]) else { continue }
                         target.sendInput(.key(key: code, modifiers: held))
-                        target.sendInput(.keyup(key: code, modifiers: held))
+                        // (released with nothing held, as the modifiers are let go on a keyboard: the host keeps what it last heard)
+                        target.sendInput(.keyup(key: code, modifiers: .init()))
                     default: _Desktop._report("script: not understood: \(line)")
                     }
                 }

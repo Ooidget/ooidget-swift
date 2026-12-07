@@ -5,6 +5,7 @@ import OoidgetAppKit
 /// words shown.
 @MainActor struct PaintCanvas {
     var painter = Painter()
+    var natives: [NativeSpan] = []
     /// The pictures the list names: their files go to what shows it.
     var pictures: Set<String> = []
     let measure: TextMeasuring

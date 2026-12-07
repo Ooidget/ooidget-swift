@@ -7,8 +7,16 @@ import OoidgetKit
 @MainActor open class NSHostingView<Content: View>: NSView {
     let host: ViewHost<Content>
     var _sizing = NSHostingSizingOptions.standardBounds
-    /// The frame last drawn.
+    /// The frame last drawn, the size and appearance it was made at, and whether anything of it has changed since.
     private(set) var drawn: RenderedFrame?
+    private var drawnAt: (size: CGSize, dark: Bool)?
+    private var stale = true
+
+    /// Set by whatever changes what the view shows. The window is drawn again for other views' sakes too (an animation
+    /// beside this one); then the frame made is drawn again, with the AppKit views in it drawn afresh.
+    open override var needsDisplay: Bool {
+        didSet { if needsDisplay { stale = true } }
+    }
     /// The AppKit view that had the keys when a sheet, an alert or a menu came over it.
     private weak var covered: NSView?
 
@@ -49,6 +57,8 @@ import OoidgetKit
     /// A view that leaves its window ends what the SwiftUI view started (its tasks, its `onDisappear`s); one that
     /// comes back starts them afresh.
     open override func viewDidMoveToWindow() {
+        // (what was kept was made for tasks and appearances that have ended, or have not started)
+        stale = true
         if window == nil { host.close() }
     }
 
@@ -59,11 +69,38 @@ import OoidgetKit
 
     open override func draw(_ dirtyRect: CGRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let frame = host.render(size: bounds.size, isDark: window?.appearance?._isDark ?? host.isDark)
+        let dark = window?.appearance?._isDark ?? host.isDark
+        if !stale, let frame = drawn, let at = drawnAt, at.size == bounds.size, at.dark == dark,
+            frame.natives.allSatisfy({ NativeNode.intrinsic(of: $0.view) == $0.intrinsic })
+        {
+            context.pictureNames.formUnion(frame.pictures)
+            context.draw(list: replayed(frame, into: context))
+            return
+        }
+        stale = false
+        let frame = host.render(size: bounds.size, isDark: dark)
         drawn = frame
+        drawnAt = (bounds.size, dark)
         context.pictureNames.formUnion(frame.pictures)
         context.draw(list: frame.bytes)
         passKeys()
+    }
+
+    /// The last frame's bytes with each AppKit view in it as it is now.
+    private func replayed(_ frame: RenderedFrame, into context: CGContext) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(frame.bytes.count)
+        var done = 0
+        for span in frame.natives {
+            bytes += frame.bytes[done..<span.bytes.lowerBound]
+            span.view.layoutSubtreeIfNeeded()
+            let drawing = NativeNode.drawing(span.view, on: self)
+            context.pictureNames.formUnion(drawing.pictures)
+            bytes += drawing.bytes
+            done = span.bytes.upperBound
+        }
+        bytes += frame.bytes[done...]
+        return bytes
     }
 
     /// A sheet, an alert or a menu takes the keys from an AppKit view under it, which has them back once it is gone (on

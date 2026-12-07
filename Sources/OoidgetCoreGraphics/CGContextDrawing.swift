@@ -268,10 +268,45 @@ public enum _CGText {
 
     private static let installed = Mutex<(width: Width?, line: Line?)>((nil, nil))
 
-    public static func install(width: Width?, line: Line?) { installed.withLock { $0 = (width, line) } }
+    public static func install(width: Width?, line: Line?) {
+        installed.withLock { $0 = (width, line) }
+        forget()
+    }
+
+    /// The faces there are have changed (a font was added): what was measured may have been set in another.
+    public static func forget() {
+        known.withLock {
+            $0.widths = [:]
+            $0.generation += 1
+        }
+    }
+
+    private struct Measured: Hashable {
+        let text: String
+        let family: String
+        let size: Double
+        let weight: Int
+        let italic: Bool
+    }
+    /// Widths already asked of the host: what is drawn at every frame measures the same words at every frame.
+    private static let known = Mutex<(widths: [Measured: Double], generation: Int)>(([:], 0))
+    private static let kept = 20_000
+    /// Longer strings are measured each time, so that what is kept stays small.
+    private static let longest = 256
 
     public static func width(_ text: String, family: String, size: Double, weight: Int, italic: Bool) -> Double? {
-        installed.withLock { $0.width }?(text, family, size, weight, italic)
+        let key = Measured(text: text, family: family, size: size, weight: weight, italic: italic)
+        let (cached, generation) = known.withLock { ($0.widths[key], $0.generation) }
+        if let cached { return cached }
+        guard let width = installed.withLock({ $0.width })?(text, family, size, weight, italic) else { return nil }
+        guard text.utf8.count <= longest else { return width }
+        known.withLock {
+            // (measured before the faces changed: not kept)
+            guard $0.generation == generation else { return }
+            if $0.widths.count >= kept { $0.widths = [:] }
+            $0.widths[key] = width
+        }
+        return width
     }
 
     public static func line(family: String, size: Double, weight: Int, italic: Bool) -> (

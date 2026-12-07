@@ -1,6 +1,10 @@
 import COoidgetApp
 import Foundation
 
+#if canImport(OoidgetCoreGraphics)
+    import OoidgetCoreGraphics
+#endif
+
 /// A failure the host library reported: what was being done, and the reason the host gave (`oo_last_error`). Thrown by
 /// the calls that can fail, on whatever thread they were made.
 public struct OoidgetError: Error, CustomStringConvertible {
@@ -47,6 +51,7 @@ public final class Application: @unchecked Sendable {
     /// Another face windows may name (a text's serif).
     public func addFont(file: String) throws {
         guard oo_app_add_font_file(handle, file) != 0 else { throw OoidgetError.last("font \(file)") }
+        forgetMeasures()
     }
 
     /// Register a TTF/OTF under a family name, which may differ from its embedded name: for the windows open and those
@@ -55,6 +60,13 @@ public final class Application: @unchecked Sendable {
         guard oo_app_add_font_face(handle, family, file) != 0 else {
             throw OoidgetError.last("font \(family) at \(file)")
         }
+        forgetMeasures()
+    }
+
+    private func forgetMeasures() {
+        #if canImport(OoidgetCoreGraphics)
+            _CGText.forget()
+        #endif
     }
 
     /// Enable local image assets in `directory` for windows and snapshots created from now on.

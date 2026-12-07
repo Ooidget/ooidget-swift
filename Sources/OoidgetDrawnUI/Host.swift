@@ -20,6 +20,7 @@ public struct RenderedFrame {
     public let title: String
     /// The names of the pictures the list draws (`_CGPictures`).
     public var pictures: Set<String> = []
+    var natives: [NativeSpan] = []
 
     /// The last part shown (the one on top) of this role whose words are, or else start with, `label`.
     public func element(_ label: String, role: String? = nil) -> Element? {
@@ -114,14 +115,26 @@ public struct RenderedFrame {
 
     /// The menu item a key is the shortcut of, done; false when there is none, or it is disabled.
     func performShortcut(_ code: Int, ctrl: Bool, shift: Bool, alt: Bool, editingText: Bool = false) -> Bool {
-        // (under a sheet, an alert or a popover the menus' keys are not the window's behind it)
-        guard layers == 0 else { return false }
+        // A button's own comes first: the one on top, under a sheet or not. (Under a sheet, an alert or a popover the
+        // menus' keys are not the window's behind it.)
         let typing =
             editingText || topLayer.contains { $0.id == interaction.focus && $0.keys?.type != nil }
+        let own = topLayer.last {
+            guard let shortcut = $0.shortcut.map({ MenuShortcut(key: $0.key, modifiers: $0.modifiers) }) else {
+                return false
+            }
+            return shortcut.matches(code, ctrl: ctrl, shift: shift, alt: alt) && !(typing && shortcut.edits)
+        }
+        if let press = own?.press {
+            press()
+            changed?()
+            return true
+        }
+        guard layers == 0 else { return false }
         guard
             let item = menuItems.first(where: {
                 $0.shortcut?.matches(code, ctrl: ctrl, shift: shift, alt: alt) == true
-            }), item.enabled, !(typing && item.yieldsToText), let action = item.action
+            }), item.enabled, !(typing && (item.yieldsToText || item.shortcut?.edits == true)), let action = item.action
         else { return false }
         action()
         changed?()
@@ -170,6 +183,7 @@ public struct RenderedFrame {
         graph.endRender()
         graph.afterRender = []
         graph.close()
+        pass.finish()
         return asked
     }
 
@@ -218,10 +232,12 @@ public struct RenderedFrame {
         regions = canvas.regions
         layers = pass.presentations.count
         escapes = pass.presentations.map(\.cancel)
+        let title = pass.title ?? ""
+        pass.finish()
         return RenderedFrame(
             bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,
             lines: canvas.lines,
-            missingSymbols: canvas.missingSymbols, title: pass.title ?? "", pictures: canvas.pictures)
+            missingSymbols: canvas.missingSymbols, title: title, pictures: canvas.pictures, natives: canvas.natives)
     }
 
     private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout PaintCanvas) {
@@ -415,7 +431,7 @@ public struct RenderedFrame {
         {
             return true
         }
-        if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key }) {
+        if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key && $0.shortcut?.modifiers == [] }) {
             shortcut.press?()
             changed?()
             return true

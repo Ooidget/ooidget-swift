@@ -74,7 +74,9 @@ final class NativeNode: Node {
 
     /// The view's own size, a side that is no number being none (a number never equals itself: it would be measured
     /// again at every frame).
-    private var intrinsic: CGSize {
+    private var intrinsic: CGSize { Self.intrinsic(of: view) }
+
+    static func intrinsic(of view: NSView) -> CGSize {
         let size = view.intrinsicContentSize
         let none = NSView.noIntrinsicMetric
         return CGSize(width: size.width.isFinite ? size.width : none, height: size.height.isFinite ? size.height : none)
@@ -95,16 +97,36 @@ final class NativeNode: Node {
         // (the surface is flipped: SwiftUI's places are its own)
         view.frame = rect
         view.layoutSubtreeIfNeeded()
+        let drawn = Self.drawing(view, on: surface)
+        canvas.pictures.formUnion(drawn.pictures)
+        // (a view that learns its own size as it is laid out: another frame gives it that)
+        if let own, intrinsic != own { resized() }
+        canvas.clipped(rect) {
+            let start = $0.painter.bytes.count
+            $0.painter.append(drawn.bytes)
+            $0.natives.append(
+                NativeSpan(bytes: start..<$0.painter.bytes.count, view: view, intrinsic: Self.intrinsic(of: view)))
+        }
+        canvas.region(id, rect) { $0.native = view }
+    }
+
+    /// An AppKit view's own drawing, in the surface's space, and the pictures it names.
+    static func drawing(_ view: NSView, on surface: NSView) -> (bytes: [UInt8], pictures: Set<String>) {
         let context = CGContext()
         let origin = surface.boxFromTop.origin
         context.concatenate((1, 0, 0, 1, -origin.x, -origin.y))
         view.render(into: context)
         context.finish()
-        // (a view that learns its own size as it is laid out: another frame gives it that)
-        if let own, intrinsic != own { resized() }
-        canvas.clipped(rect) { $0.painter.append(context.painter.bytes) }
-        canvas.region(id, rect) { $0.native = view }
+        return (context.painter.bytes, context.pictureNames)
     }
+}
+
+/// Where an AppKit view's drawing sits among a frame's bytes: it can be drawn again there with the rest as it was.
+struct NativeSpan {
+    let bytes: Range<Int>
+    let view: NSView
+    /// The size the view said was its own when the frame was laid out around it.
+    let intrinsic: CGSize
 }
 
 /// What holds the AppKit views of a SwiftUI view that no `NSHostingView` shows.

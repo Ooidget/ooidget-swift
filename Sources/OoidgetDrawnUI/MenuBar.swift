@@ -18,6 +18,12 @@ struct MenuShortcut: Equatable {
     var key: Int
     var modifiers: EventModifiers
 
+    /// One of the keys that edit a text (select all, copy, paste, cut, undo): a text being edited has them first,
+    /// whatever menu item also names them.
+    var edits: Bool {
+        modifiers.subtracting(.shift) == .command && "ACVXZ".unicodeScalars.contains { Int($0.value) == key }
+    }
+
     /// Whether a key pressed with these held is this shortcut. Only ones held with Command or Option are: a plain key
     /// belongs to whatever has the keyboard.
     func matches(_ code: Int, ctrl: Bool, shift: Bool, alt: Bool) -> Bool {
