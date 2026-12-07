@@ -12,4 +12,11 @@ import Testing
             #expect(path.verbs.count >= 3)
         }
     }
+
+    /// `S` starts from the last curve's far control point, mirrored.
+    @Test func aSmoothCurveMirrorsTheControlBeforeIt() {
+        let smooth = SVGPath.parsed("M0 0C1 0 2 1 2 2S3 4 4 4", scale: 1, origin: .zero)
+        let whole = SVGPath.parsed("M0 0C1 0 2 1 2 2C2 3 3 4 4 4", scale: 1, origin: .zero)
+        #expect(smooth.path.verbs == whole.path.verbs)
+    }
 }

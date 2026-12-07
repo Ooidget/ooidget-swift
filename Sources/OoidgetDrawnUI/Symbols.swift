@@ -33,9 +33,11 @@ public struct SymbolDrawing: Sendable {
         let named = ProcessInfo.processInfo.environment["OOIDGET_SYMBOLS"]
         let beside = Bundle.main.executableURL?.deletingLastPathComponent()
             .appendingPathComponent("ooidget-symbols.json").path
-        guard let path = named ?? beside, let data = FileManager.default.contents(atPath: path),
-            let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]]
-        else { return [:] }
+        guard let path = named ?? beside, let data = FileManager.default.contents(atPath: path) else { return [:] }
+        guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else {
+            _Desktop._report("\(path) is not a table of symbols")
+            return [:]
+        }
         return all.compactMapValues { entry in
             guard let side = (entry["side"] as? NSNumber)?.doubleValue, side > 0 else { return nil }
             return SymbolDrawing(

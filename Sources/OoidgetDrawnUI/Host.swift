@@ -150,6 +150,7 @@ public struct RenderedFrame {
         let asked = node.size(Proposal(width: nil, height: nil), measure)
         graph.endRender()
         graph.afterRender = []
+        graph.close()
         return asked
     }
 

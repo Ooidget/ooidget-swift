@@ -247,7 +247,7 @@ extension ReferenceFileDocument {
 
 /// Windows each of a document: a new one opens on a new document of the app's making.
 /// A file wrapper the document group can make from a file on disk: the app's own type says how (Foundation's has `init(url:)`).
-public protocol _FileWrapperReadable { static func _read(contentsOf url: URL) throws -> Self }
+public protocol _FileWrapperReadable { static func _read(contentsOf url: URL) throws -> Any }
 
 public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Scene {
     let newDocument: () -> Document
@@ -491,6 +491,12 @@ extension App {
         do { try open(scene, in: host) } catch { _Desktop._report("could not open \(id): \(error)") }
     }
 
+    /// Holds a window while it is open.
+    private static func keep<V: View>(_ window: SceneWindow<V>, as key: String) {
+        opened[key] = window
+        window.onClosed = { opened[key] = nil }
+    }
+
     /// A window for a document: always a new one.
     public static func openDocumentWindow(title: String, view: AnyView) {
         guard let host = application else { return _Desktop._report("no app is running to open \(title)") }
@@ -500,7 +506,7 @@ extension App {
         })
         do {
             let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
-            opened["document-\(opened.count)-\(title)"] = window
+            keep(window, as: "document-\(UUID().uuidString)")
         } catch { _Desktop._report("could not open \(title): \(error)") }
     }
 
@@ -518,6 +524,6 @@ extension App {
             if asked.width >= 1, asked.height >= 1, asked.width <= 8192, asked.height <= 8192 { size = asked }
         }
         let window = try SceneWindow(host, title: scene.title, view: root, size: size)
-        opened[key] = window
+        keep(window, as: key)
     }
 }

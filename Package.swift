@@ -112,7 +112,10 @@ if appleNamedModules {
             name: "OoidgetSecurityTests",
             dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .target(name: "OoidgetUTType"),
-        .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine"]),
+        // (`OOIDGET_DRIVE=1` while building compiles in the headless snapshot and script hooks; no other build has them)
+        .target(
+            name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine"],
+            swiftSettings: Context.environment["OOIDGET_DRIVE"] == "1" ? [.define("OOIDGET_DRIVE")] : []),
         .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit"]),
         .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO", "CoreText"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
