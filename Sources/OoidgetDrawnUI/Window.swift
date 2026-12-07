@@ -109,6 +109,14 @@ public import OoidgetKit
         appKitWindow._displayAgain = { [weak self] in self?.askRefresh(after: Self.frameMs) }
         view.hoveredTooltip = { [weak self] id in self?.restOn(id) }
         _Desktop.copy = { [weak window] in window?.copy($0) ?? false }
+        // (a display link's frames are ticks of the window's own loop)
+        _Desktop.scheduleFrames = { [weak application] ms, tick in
+            guard let application,
+                let timer = try? application.startTimer(
+                    ms: ms, repeats: true, handler: { MainActor.assumeIsolated { tick() } })
+            else { return {} }
+            return { timer.cancel() }
+        }
         _Desktop.runFilePanel = { [weak application] panel in
             guard let application else { return [] }
             return Self.runFilePanel(application, panel)

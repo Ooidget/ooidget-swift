@@ -113,3 +113,45 @@ import Testing
         #expect(controller.log == ["appear", "disappear"])
     }
 }
+
+@MainActor @Suite(.serialized) struct DisplayLinkTests {
+    private final class Stepper: NSObject, SelectorDispatching {
+        var steps = 0
+        var last: CADisplayLink?
+        func _perform(_ selector: Selector, with argument: Any?) -> Bool {
+            guard selector.name == "step:" else { return false }
+            steps += 1
+            last = argument as? CADisplayLink
+            return true
+        }
+        func _responds(to selector: Selector) -> Bool { selector.name == "step:" }
+    }
+
+    @Test func aLinkTicksWithItsTargetUntilPausedOrInvalidated() {
+        var tick: (@MainActor () -> Void)?
+        var running = 0
+        _Desktop.scheduleFrames = { _, handler in
+            tick = handler
+            running += 1
+            return { running -= 1 }
+        }
+        defer { _Desktop.scheduleFrames = nil }
+        let target = Stepper()
+        let link = NSView(frame: .zero).displayLink(target: target, selector: Selector("step:"))
+        #expect(running == 0)
+        link.add(to: .main, forMode: .common)
+        #expect(running == 1)
+        tick?()
+        tick?()
+        #expect(target.steps == 2 && target.last === link && link.targetTimestamp > link.timestamp)
+        link.isPaused = true
+        #expect(running == 0)
+        link.isPaused = false
+        #expect(running == 1)
+        link.invalidate()
+        #expect(running == 0)
+        link.isPaused = true
+        link.isPaused = false
+        #expect(running == 0)
+    }
+}
