@@ -84,7 +84,11 @@ final class RowsNode: Node {
                 let top = y + (height - Double(size.height)) / 2
                 parts.append(
                     .header(
-                        header, CGRect(x: margin + metrics.inset, y: top, width: inner, height: Double(size.height)))
+                        // (macOS 27 sets a header 2 pt left of a row's text, as wide as its words)
+                        header,
+                        CGRect(
+                            x: margin + metrics.inset - (sidebar ? 2 : 0), y: top, width: Double(size.width),
+                            height: Double(size.height)))
                 )
                 y += height
             }
