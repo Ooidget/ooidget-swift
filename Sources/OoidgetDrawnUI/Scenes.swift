@@ -241,6 +241,9 @@ extension ReferenceFileDocument {
 }
 
 /// Windows each of a document: a new one opens on a new document of the app's making.
+/// A file wrapper the document group can make from a file on disk: the app's own type says how (Foundation's has `init(url:)`).
+public protocol _FileWrapperReadable { static func _read(contentsOf url: URL) throws -> Self }
+
 public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Scene {
     let newDocument: () -> Document
     let editor: (ReferenceFileDocumentConfiguration<Document>) -> Content
@@ -256,6 +259,36 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
     }
     public func _describe(_ into: inout [_SceneInfo]) {
         let (make, editor) = (newDocument, editor)
+        // (the app's New, Open and the gallery's copies make a window each, as a document group does)
+        _Desktop.newDocument = {
+            let document = make()
+            _Scenes.openDocumentWindow(
+                title: "Untitled", view: AnyView(editor(.init(document: document, fileURL: nil))))
+        }
+        if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
+            func read(_ url: URL) throws -> Document {
+                guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                let kind = Document.readableContentTypes.first ?? .data
+                return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
+            }
+            _Desktop.duplicateDocument = { url, _, name in
+                let document = try read(url)
+                _Scenes.openDocumentWindow(
+                    title: name ?? url.deletingPathExtension().lastPathComponent,
+                    view: AnyView(editor(.init(document: document, fileURL: nil))))
+                return document
+            }
+            _Desktop.openDocument = { url, _, done in
+                do {
+                    let document = try read(url)
+                    _Scenes.openDocumentWindow(
+                        title: url.lastPathComponent, view: AnyView(editor(.init(document: document, fileURL: url))))
+                    done(document, false, nil)
+                } catch { done(nil, false, error) }
+            }
+        }
         into.append(
             _SceneInfo(
                 kind: .document, id: nil, title: "Untitled",
@@ -451,6 +484,19 @@ extension App {
             return _Desktop._report("openWindow(id: \(id)): no scene of that name")
         }
         do { try open(scene, in: host) } catch { _Desktop._report("could not open \(id): \(error)") }
+    }
+
+    /// A window for a document: always a new one.
+    public static func openDocumentWindow(title: String, view: AnyView) {
+        guard let host = application else { return _Desktop._report("no app is running to open \(title)") }
+        let root = view.environment(changing: {
+            $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
+            $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+        })
+        do {
+            let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
+            opened["document-\(opened.count)-\(title)"] = window
+        } catch { _Desktop._report("could not open \(title): \(error)") }
     }
 
     private static func open(_ scene: _SceneInfo, in host: Application) throws {
