@@ -1,3 +1,5 @@
+// swift-format-ignore-file: AlwaysUseLowerCamelCase
+
 // What an app writes of Core Foundation's types, as the Foundation types they bridge to there: `x as CFData` is Data
 // made an NSData, and so on. Apple's Core Foundation C types are not those off Apple's systems; these stand in for them.
 @_exported public import Foundation

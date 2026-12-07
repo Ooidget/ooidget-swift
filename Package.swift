@@ -88,7 +88,7 @@ if appleNamedModules {
         .target(name: "OoidgetUTType"),
         .target(name: "OoidgetDrawnUI", dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine"]),
         .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit"]),
-        .target(name: "AppKit", dependencies: ["OoidgetAppKit"]),
+        .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),
         .testTarget(

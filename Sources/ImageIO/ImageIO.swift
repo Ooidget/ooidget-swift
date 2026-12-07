@@ -1,3 +1,5 @@
+// swift-format-ignore-file: AlwaysUseLowerCamelCase
+
 // ImageIO's readers and writers of pictures, over the host's codecs (PNG, JPEG and what stb_image reads). A picture's
 // properties are those of its size; its orientation is not read (EXIF is not), so it is told as not turned.
 @_exported public import CoreGraphics
