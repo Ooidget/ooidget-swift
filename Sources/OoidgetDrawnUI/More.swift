@@ -317,3 +317,28 @@ extension View {
         }
     }
 }
+
+extension View {
+    /// Between a fewest and a most lines: the most is the limit.
+    public func lineLimit(_ limits: ClosedRange<Int>) -> some View { lineLimit(limits.upperBound) }
+    public func lineLimit(_ limits: PartialRangeFrom<Int>) -> some View { lineLimit(nil) }
+    public func lineLimit(_ limits: PartialRangeThrough<Int>) -> some View { lineLimit(limits.upperBound) }
+    public func toolbar(removing item: ToolbarDefaultItemKind?) -> some View { environment(changing: { _ in }) }
+}
+public enum ToolbarDefaultItemKind: Sendable { case title, sidebarToggle }
+
+/// Glass-edged buttons: drawn as the bordered ones.
+public struct GlassButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .bordered }
+}
+public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .prominent }
+}
+extension PrimitiveButtonStyle where Self == GlassButtonStyle {
+    public static var glass: GlassButtonStyle { .init() }
+}
+extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle {
+    public static var glassProminent: GlassProminentButtonStyle { .init() }
+}

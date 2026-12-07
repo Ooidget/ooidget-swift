@@ -32,6 +32,11 @@ public struct TextField<Label: View>: Primitive {
         self.text = text
         self.prompt = prompt
     }
+    /// A field that may take several lines (`axis: .vertical`): drawn as one line here, which scrolls along.
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil, axis: Axis)
+    where Label == Text {
+        self.init(title, text: text, prompt: prompt)
+    }
     func nodes(_ context: Context) -> [Node] {
         [FieldNode(title: title, text: text, prompt: prompt?.string ?? title, secure: false, context: context)]
     }

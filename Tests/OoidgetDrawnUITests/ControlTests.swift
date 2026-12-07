@@ -98,3 +98,28 @@ private struct Panel: View {
         #expect(view.texts.contains("hover none"))
     }
 }
+
+private struct Forms: View {
+    @State private var draft = "text"
+    @State private var pick = 1
+    var body: some View {
+        VStack {
+            TextField("Ask", text: $draft, axis: .vertical).lineLimit(2...10).textFieldStyle(.plain)
+            Button("Go", systemImage: "arrow.right") {}.buttonStyle(.glass)
+            Picker(selection: $pick) {
+                Text("A").tag(1)
+                Text("B").tag(2)
+            } label: {
+                Text("Letter")
+            }
+        }
+    }
+}
+
+@MainActor @Suite struct FormTests {
+    @Test func aFieldAcceptsAnAxisAndARangeOfLinesAndAPickerAViewLabel() throws {
+        let view = try Driven(Forms(), size: CGSize(width: 300, height: 200))
+        #expect(view.texts.contains("Letter") && view.texts.contains("A"))
+        _ = try view.element("Go")
+    }
+}

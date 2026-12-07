@@ -81,6 +81,16 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
     let title: String
     let selection: Binding<SelectionValue>
     let content: Content
+    /// A label made of views, whose words stand for the title.
+    var labelView: AnyView?
+    public init<L: View>(
+        selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> L
+    ) {
+        title = ""
+        self.selection = selection
+        self.content = content()
+        labelView = AnyView(label())
+    }
     public init<S: StringProtocol>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content)
     {
         self.title = String(title)
@@ -90,6 +100,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let parts = context.child("content").with { $0.collectsItems = false }.resolve(content)
         let selection = selection
+        let title = labelView.map { context.child("label").with { $0.collectsItems = false }.single($0).words } ?? title
         let items: [MenuItem] = parts.compactMap { part in
             if part.find(DividerNode.self) != nil { return MenuItem() }
             guard let tagged = part.find(TagNode.self), let value = tagged.tag.base as? SelectionValue else {
