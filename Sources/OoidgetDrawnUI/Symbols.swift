@@ -44,7 +44,7 @@ public struct SymbolDrawing: Sendable {
     }
 }
 
-extension Canvas {
+extension PaintCanvas {
     mutating func symbol(_ name: String, _ rect: CGRect, _ color: _RGBA) {
         guard visible.intersects(rect) else { return }
         let drawing = Symbols.drawing(name) ?? SymbolDrawing(side: 16, stroked: Symbols.missing, lineWidth: 1)

@@ -81,7 +81,7 @@ final class DividerNode: Node {
         let length = proposal.across(stack).map { $0.isFinite ? $0 : .infinity } ?? 10
         return stack == .vertical ? CGSize(width: length, height: 1) : CGSize(width: 1, height: length)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) { canvas.fill(rect, canvas.rgba(.separator)) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { canvas.fill(rect, canvas.rgba(.separator)) }
 }
 
 public struct Image: Primitive {
@@ -175,7 +175,7 @@ final class PictureNode: Node {
         }
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         guard rect.width > 0, rect.height > 0 else { return }
         let name = _CGPictures.register(image)
         canvas.pictures.insert(name)
@@ -207,7 +207,7 @@ final class SymbolNode: Node {
         return CGSize(width: Double(near.value.width) * scale, height: Double(near.value.height) * scale)
     }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { room }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (the drawing keeps its own square, which may reach past a narrow room, and shrinks only with the room)
         let room = room
         let drawn = Self.side(font) * min(1, Double(rect.width / room.width), Double(rect.height / room.height))
@@ -299,7 +299,7 @@ final class SymbolColumnNode: Wrapper {
         let height = column.holdsLine ? max(column.line, Double(size.height)) : taller ? band(size) : 0
         return CGSize(width: column.width ?? column.middle + Double(size.width) / 2, height: height)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let size = symbol(canvas.measure)
         let centre = Double(rect.minY) + band(size) / 2
         content.place(
@@ -317,7 +317,7 @@ final class LabelNode: Wrapper {
         self.title = title
         super.init(content)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (in a column the label starts where its symbol does, not where the row does)
         let column = (content as? StackNode)?.children.first as? SymbolColumnNode
         let lead = column?.lead(canvas.measure) ?? 0

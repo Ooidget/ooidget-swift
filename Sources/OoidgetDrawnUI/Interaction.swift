@@ -60,6 +60,8 @@ struct Region {
     /// The release of a press that began here, wherever the pointer is then.
     var up: (@MainActor (CGPoint) -> Void)?
     var hover: (@MainActor (Bool) -> Void)?
+    /// The pointer at each move while it is over the part, in the window's space.
+    var moved: (@MainActor (CGPoint) -> Void)?
     var context: (@MainActor (CGPoint) -> Void)?
     var scroll: (@MainActor (Double, Double) -> Bool)?
     var keys: KeyTaker?

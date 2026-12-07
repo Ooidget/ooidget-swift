@@ -175,7 +175,7 @@ final class GroupedNode: Node {
         return CGSize(width: width, height: layout(width, measure).height)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let layout = layout(Double(rect.width), canvas.measure)
         for box in layout.boxes {
             let frame = box.frame.offsetBy(dx: rect.minX, dy: rect.minY)
@@ -278,7 +278,7 @@ final class LabeledNode: Node {
         return (Double(size.height) - row.height) / 2 + row.baseline
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let sizes = sizes(Double(rect.width), canvas.measure)
         // (the two share their first baseline, and are centred together)
         let row = aligned(sizes, canvas.measure)

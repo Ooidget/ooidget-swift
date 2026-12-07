@@ -184,7 +184,8 @@ final class ButtonNode: Node {
         return (Double(size.height - inner.height) / 2) + label.baseline(inner, measure)
     }
 
-    private func drawChrome(_ rect: CGRect, prominent: Bool, hovered: Bool, pressed: Bool, _ canvas: inout Canvas) {
+    private func drawChrome(_ rect: CGRect, prominent: Bool, hovered: Bool, pressed: Bool, _ canvas: inout PaintCanvas)
+    {
         switch chrome {
         case .bordered, .prominent:
             let radius = 6.0
@@ -206,7 +207,7 @@ final class ButtonNode: Node {
     }
 
     /// The chrome and the label, as the pointer is on them.
-    private func drawFace(_ rect: CGRect, _ canvas: inout Canvas) {
+    private func drawFace(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let hovered = canvas.interaction.hovered.contains(id)
         let pressed = canvas.interaction.pressed == id && hovered
         let prominent = chrome == .prominent || (chrome == .bordered && shortcut == .defaultAction)
@@ -218,7 +219,7 @@ final class ButtonNode: Node {
         if faded { canvas.painter.popOpacity() }
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (a bordered button's label is words and symbols; a custom one may hold anything)
         if chrome == .bordered || chrome == .prominent, canvas.isOutOfSight(rect) { return }
         let enabled = environment.isEnabled

@@ -3,7 +3,7 @@ import OoidgetAppKit
 
 /// What a frame is made of as its nodes are placed: the draw list, the regions input reaches, and the elements and
 /// words shown.
-@MainActor struct Canvas {
+@MainActor struct PaintCanvas {
     var painter = Painter()
     /// The pictures the list names: their files go to what shows it.
     var pictures: Set<String> = []
@@ -73,7 +73,7 @@ import OoidgetAppKit
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
 
-    mutating func clipped(_ rect: CGRect, radius: Double = 0, _ draw: (inout Canvas) -> Void) {
+    mutating func clipped(_ rect: CGRect, radius: Double = 0, _ draw: (inout PaintCanvas) -> Void) {
         clips.append(visible.intersection(rect))
         painter.clip(.rounded(rect, radius))
         draw(&self)
@@ -82,7 +82,7 @@ import OoidgetAppKit
     }
 
     /// What is drawn is cut to an outline, which lies in `rect`.
-    mutating func clipped(to outline: Path, in rect: CGRect, _ draw: (inout Canvas) -> Void) {
+    mutating func clipped(to outline: Path, in rect: CGRect, _ draw: (inout PaintCanvas) -> Void) {
         clips.append(visible.intersection(rect))
         painter.clip(ListPath(cgPath: outline.cgPath))
         draw(&self)

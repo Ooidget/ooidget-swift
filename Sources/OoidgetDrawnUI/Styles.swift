@@ -189,6 +189,12 @@ extension ShapeStyle where Self == Material {
 }
 
 public struct Gradient: Sendable {
+    public var stops: [Stop] = []
+    public init(stops: [Stop]) { self.stops = stops }
+    public init(colors: [Color]) {
+        let last = CGFloat(max(colors.count - 1, 1))
+        stops = colors.enumerated().map { Stop(color: $1, location: CGFloat($0) / last) }
+    }
     public struct Stop: Sendable {
         public var color: Color
         public var location: CGFloat
@@ -212,6 +218,9 @@ public struct LinearGradient: ShapeStyle {
         self.stops = stops
         start = startPoint
         end = endPoint
+    }
+    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
+        self.init(stops: gradient.stops, startPoint: startPoint, endPoint: endPoint)
     }
     public var _color: Color { stops.first?.color ?? .clear }
     public var _gradient: LinearGradient? { self }

@@ -34,7 +34,7 @@ extension CGSize {
         return size
     }
     func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { .zero }
-    func place(_ rect: CGRect, _ canvas: inout Canvas) {}
+    func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {}
     /// From the node's top to its first text's baseline, at a size; its bottom when it has no text.
     func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }
     /// Higher takes space first in a stack.
@@ -63,7 +63,7 @@ class Wrapper: Node {
     let content: Node
     init(_ content: Node) { self.content = content }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) { content.place(rect, &canvas) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { content.place(rect, &canvas) }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { content.baseline(size, measure) }
     override var priority: Double { content.priority }
     override var children: [Node] { [content] }
@@ -72,16 +72,16 @@ class Wrapper: Node {
 /// A node that draws itself by closures: for the small controls.
 final class DrawnNode: Node {
     let sizing: @MainActor (Proposal, TextMeasuring) -> CGSize
-    let drawing: @MainActor (CGRect, inout Canvas) -> Void
+    let drawing: @MainActor (CGRect, inout PaintCanvas) -> Void
     init(
         _ sizing: @escaping @MainActor (Proposal, TextMeasuring) -> CGSize,
-        _ drawing: @escaping @MainActor (CGRect, inout Canvas) -> Void
+        _ drawing: @escaping @MainActor (CGRect, inout PaintCanvas) -> Void
     ) {
         self.sizing = sizing
         self.drawing = drawing
     }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { sizing(proposal, measure) }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) { drawing(rect, &canvas) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { drawing(rect, &canvas) }
 }
 
 /// A button's like among a menu's contents, or the line between two.
@@ -92,10 +92,10 @@ final class ItemNode: Node {
 
 /// A node with something done around its drawing.
 final class AroundNode: Wrapper {
-    let around: @MainActor (Node, CGRect, inout Canvas) -> Void
-    init(_ content: Node, _ around: @escaping @MainActor (Node, CGRect, inout Canvas) -> Void) {
+    let around: @MainActor (Node, CGRect, inout PaintCanvas) -> Void
+    init(_ content: Node, _ around: @escaping @MainActor (Node, CGRect, inout PaintCanvas) -> Void) {
         self.around = around
         super.init(content)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) { around(content, rect, &canvas) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { around(content, rect, &canvas) }
 }

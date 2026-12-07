@@ -161,7 +161,7 @@ public struct RenderedFrame {
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
         environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
-        var canvas = Canvas(
+        var canvas = PaintCanvas(
             measure: measure, appearance: isDark ? ._dark : ._light, interaction: interaction, size: size)
         // (what the views read of observed objects: a change to any asks for another frame)
         frames.count += 1
@@ -187,7 +187,7 @@ public struct RenderedFrame {
             missingSymbols: canvas.missingSymbols, title: pass.title ?? "", pictures: canvas.pictures)
     }
 
-    private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout Canvas) {
+    private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout PaintCanvas) {
         let node = Context(pass: pass, environment: environment).single(root)
         let all = CGRect(origin: .zero, size: size)
         canvas.fill(all, canvas.pick((0xffffff, 1), (0x1e1e1e, 1)))
@@ -203,7 +203,7 @@ public struct RenderedFrame {
         if let tip = interaction.tooltip { drawTooltip(tip.text, at: tip.at, &canvas) }
     }
 
-    private func drawTooltip(_ text: String, at: CGPoint, _ canvas: inout Canvas) {
+    private func drawTooltip(_ text: String, at: CGPoint, _ canvas: inout PaintCanvas) {
         let font = Font(size: 11)
         let node = TextNode(
             spans: [Span(text: text)],
@@ -252,6 +252,7 @@ public struct RenderedFrame {
         interaction.pointer = point
         let now = under(point)
         let ids = Set(now.map(\.id))
+        for region in now where region.moved != nil { region.moved?(point) }
         guard ids != interaction.hovered else { return }
         let before = interaction.hovered
         interaction.hovered = ids

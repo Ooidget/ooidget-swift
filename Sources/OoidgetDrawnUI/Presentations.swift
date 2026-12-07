@@ -93,7 +93,7 @@ extension Context {
 }
 
 /// The veil, the panel and its content of a presentation.
-@MainActor func drawPresentation(_ presentation: Presentation, _ canvas: inout Canvas) {
+@MainActor func drawPresentation(_ presentation: Presentation, _ canvas: inout PaintCanvas) {
     let all = CGRect(origin: .zero, size: canvas.size)
     if let anchor = presentation.anchor {
         drawPopover(presentation, anchor, all, &canvas)
@@ -113,7 +113,7 @@ extension Context {
 }
 
 /// An open menu: its items under the button, a check before the chosen one.
-@MainActor func drawMenu(_ menu: OpenMenu, _ canvas: inout Canvas) {
+@MainActor func drawMenu(_ menu: OpenMenu, _ canvas: inout PaintCanvas) {
     let all = CGRect(origin: .zero, size: canvas.size)
     let interaction = canvas.interaction
     let close: @MainActor () -> Void = {
@@ -168,7 +168,7 @@ extension Context {
 /// A popover: no veil to see, but a click outside it closes it. It opens on the side of its view the edge names (the edge
 /// its arrow would be on), kept inside the window.
 @MainActor private func drawPopover(
-    _ presentation: Presentation, _ anchor: Presentation.Anchor, _ all: CGRect, _ canvas: inout Canvas
+    _ presentation: Presentation, _ anchor: Presentation.Anchor, _ all: CGRect, _ canvas: inout PaintCanvas
 ) {
     canvas.region("veil \(canvas.layer)", all) {
         $0.blocks = true

@@ -1,8 +1,6 @@
 public import Foundation
 import OoidgetAppKit
 
-public enum ToolbarItemPlacement: Sendable { case automatic, primaryAction, cancellationAction, confirmationAction }
-
 public struct ToolbarItemGroup<Content: View>: Primitive {
     let content: Content
     public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
@@ -28,6 +26,7 @@ final class ColumnWidthNode: Wrapper {
 public struct NavigationSplitView<Sidebar: View, Detail: View>: Primitive {
     let sidebar: Sidebar
     let detail: Detail
+    var visibility: Binding<NavigationSplitViewVisibility>?
     public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
         self.sidebar = sidebar()
         self.detail = detail()
@@ -37,6 +36,7 @@ public struct NavigationSplitView<Sidebar: View, Detail: View>: Primitive {
         side.environment.place = .sidebar
         // (the detail first: its title is the window's, over one the whole view is given)
         let main = context.child("detail").single(detail)
+        if visibility?.wrappedValue == .detailOnly { return [main] }
         return [SplitNode(sidebar: side.single(sidebar), detail: main, pass: context.pass)]
     }
 }
@@ -57,7 +57,7 @@ final class SplitNode: Node {
             width: proposal.width.map { $0.isFinite ? $0 : 900 } ?? 900,
             height: proposal.height.map { $0.isFinite ? $0 : 640 } ?? 640)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let asked = sidebar.find(ColumnWidthNode.self)?.width ?? .init(least: 180, ideal: 220, most: 320)
         let width = min(max(asked.ideal, asked.least), asked.most)
         let side = CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height)
@@ -78,7 +78,7 @@ final class SplitNode: Node {
         canvas.fill(CGRect(x: side.maxX - 0.5, y: rect.minY, width: 0.5, height: rect.height), canvas.rgba(.separator))
     }
 
-    private func toolbar(_ bar: CGRect, _ canvas: inout Canvas) {
+    private func toolbar(_ bar: CGRect, _ canvas: inout PaintCanvas) {
         canvas.fill(CGRect(x: bar.minX, y: bar.maxY - 1, width: bar.width, height: 1), canvas.rgba(.separator))
         let items = pass.toolbar
         let sizes = items.map { $0.size(Proposal(width: nil, height: nil), canvas.measure) }

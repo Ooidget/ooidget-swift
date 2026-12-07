@@ -46,7 +46,7 @@ final class PopupNode: Node {
         let inner = label.size(Proposal(width: nil, height: nil), measure)
         return CGSize(width: Double(inner.width) + (toolbar ? 28 : 34), height: toolbar ? 28 : 24)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let hovered = canvas.interaction.hovered.contains(id)
         if toolbar {
             if hovered { canvas.fill(rect, canvas.pick((0x000000, 0.06), (0xffffff, 0.08)), radius: 14) }

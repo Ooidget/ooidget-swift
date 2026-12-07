@@ -90,7 +90,7 @@ final class NativeNode: Node {
         return CGSize(width: side(own.width, proposal.width), height: side(own.height, proposal.height))
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         if view.superview !== surface { surface.addSubview(view) }
         // (the surface is flipped: SwiftUI's places are its own)
         view.frame = rect

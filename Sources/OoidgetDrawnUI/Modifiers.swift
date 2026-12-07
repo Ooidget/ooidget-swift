@@ -46,7 +46,7 @@ extension View {
     func wrapped(_ wrap: @escaping @MainActor (Node, Context) -> Node) -> Modified<Self> {
         Modified(content: self, wrap: wrap)
     }
-    func around(_ draw: @escaping @MainActor (Node, CGRect, inout Canvas) -> Void) -> Modified<Self> {
+    func around(_ draw: @escaping @MainActor (Node, CGRect, inout PaintCanvas) -> Void) -> Modified<Self> {
         wrapped { node, _ in AroundNode(node, draw) }
     }
     func attached(_ name: String, _ attach: @escaping @MainActor (Context) -> Void) -> Attached<Self> {

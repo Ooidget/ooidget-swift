@@ -23,7 +23,7 @@ final class ScrollNode: Wrapper {
             : CGSize(width: along, height: across)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let inner = inner(Proposal(rect.size), canvas.measure)
         let length = inner.along(axis)
         let furthest = max(0, length - rect.size.along(axis))

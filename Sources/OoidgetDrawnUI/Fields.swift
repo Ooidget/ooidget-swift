@@ -189,7 +189,7 @@ final class FieldNode: Node {
 
     private func shown(_ value: String) -> String { secure ? String(repeating: "•", count: value.count) : value }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let focused = canvas.interaction.focus == id
         drawBox(rect, focused: focused, &canvas)
         let value = shown(text.wrappedValue)
@@ -215,7 +215,7 @@ final class FieldNode: Node {
         canvas.element(secure ? "securefield" : "textfield", title, rect, value: value, enabled: environment.isEnabled)
     }
 
-    private func drawBox(_ rect: CGRect, focused: Bool, _ canvas: inout Canvas) {
+    private func drawBox(_ rect: CGRect, focused: Bool, _ canvas: inout PaintCanvas) {
         if !environment.plainFields {
             let radius = searches ? 14.0 : 6
             canvas.fill(
@@ -238,7 +238,7 @@ final class FieldNode: Node {
     }
 
     private func drawLine(
-        _ value: String, at: CGPoint, focused: Bool, _ offset: @MainActor (Int) -> Double, _ canvas: inout Canvas
+        _ value: String, at: CGPoint, focused: Bool, _ offset: @MainActor (Int) -> Double, _ canvas: inout PaintCanvas
     ) {
         let edit = editor.edit
         let x = Double(at.x)
@@ -265,7 +265,7 @@ final class FieldNode: Node {
     }
 
     /// Presses and drags place the caret and select; the keys are the editor's.
-    private func takeInput(_ rect: CGRect, _ canvas: inout Canvas, index: @escaping @MainActor (CGPoint) -> Int) {
+    private func takeInput(_ rect: CGRect, _ canvas: inout PaintCanvas, index: @escaping @MainActor (CGPoint) -> Int) {
         let interaction = canvas.interaction
         let editor = LineEditor(id: id, text: text, secure: secure, submit: submit, interaction: interaction)
         let id = id

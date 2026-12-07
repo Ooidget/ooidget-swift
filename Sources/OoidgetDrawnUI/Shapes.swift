@@ -185,7 +185,7 @@ final class ShapeNode: Node {
             width: proposal.width.map { $0.isFinite ? $0 : .infinity } ?? 10,
             height: proposal.height.map { $0.isFinite ? $0 : .infinity } ?? 10)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let style = style ?? AnyShapeStyle(Color.primary)
         guard rect.width > 0, rect.height > 0 else { return }
         guard let shape else {
@@ -205,7 +205,7 @@ final class ShapeNode: Node {
     }
 }
 
-extension Canvas {
+extension PaintCanvas {
     mutating func paint(_ rect: CGRect, _ style: AnyShapeStyle, radius: Double, line: Double? = nil, tint: Color? = nil)
     {
         guard rect.width > 0, rect.height > 0 else { return }

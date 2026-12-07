@@ -298,7 +298,7 @@ final class TextNode: Node {
             width: rounded, height: lineHeight * Double(broken.lines.count) - Double(environment.lineSpacing))
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         guard !canvas.isOutOfSight(rect) else { return }
         let lines = lines(Double(rect.width), canvas.measure)
         let base = environment.foreground?._color ?? .primary

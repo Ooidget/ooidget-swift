@@ -66,7 +66,7 @@ final class StackNode: Node {
         return axis == .horizontal ? CGSize(width: along, height: across) : CGSize(width: across, height: along)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let sizes = sizes(Proposal(rect.size), canvas.measure)
         let baselines = zip(parts, sizes).map { $0.baseline($1, canvas.measure) }
         let deepest = baselines.max() ?? 0
@@ -103,14 +103,14 @@ final class ZStackNode: Node {
         let sizes = parts.map { $0.size(proposal, measure) }
         return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         for part in parts { part.placeAligned(in: rect, alignment, &canvas) }
     }
 }
 
 extension Node {
     /// Sized for the rectangle and put in it by an alignment.
-    final func placeAligned(in rect: CGRect, _ alignment: Alignment, _ canvas: inout Canvas) {
+    final func placeAligned(in rect: CGRect, _ alignment: Alignment, _ canvas: inout PaintCanvas) {
         let size = size(Proposal(rect.size), canvas.measure)
         place(
             CGRect(
@@ -163,7 +163,7 @@ final class PaddingNode: Wrapper {
         let size = content.size(inner, measure)
         return CGSize(width: Double(size.width) + leading + trailing, height: Double(size.height) + top + bottom)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         content.place(
             CGRect(origin: CGPoint(x: Double(rect.minX) + leading, y: Double(rect.minY) + top), size: inner(rect.size)),
             &canvas)
@@ -211,7 +211,9 @@ final class FrameNode: Wrapper {
             width: width.result(proposal.width, Double(inner.width)),
             height: height.result(proposal.height, Double(inner.height)))
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) { content.placeAligned(in: rect, alignment, &canvas) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        content.placeAligned(in: rect, alignment, &canvas)
+    }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let inner = content.size(Proposal(size), measure)
         return Double(size.height - inner.height) * alignment.unit.y + content.baseline(inner, measure)
@@ -243,7 +245,7 @@ final class LayeredNode: Wrapper {
         self.alignment = alignment
         super.init(content)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         if !above { layer.placeAligned(in: rect, alignment, &canvas) }
         content.place(rect, &canvas)
         if above { layer.placeAligned(in: rect, alignment, &canvas) }

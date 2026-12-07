@@ -148,7 +148,7 @@ final class ColumnGridNode: Node {
         return CGSize(width: width, height: height)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let (widths, heights) = rows(Proposal(width: Double(rect.width), height: nil), canvas.measure)
         var y = Double(rect.minY)
         var index = 0
@@ -269,7 +269,7 @@ final class GridNode: Node {
         return CGSize(width: width, height: heights.reduce(0, +) + Double(max(heights.count - 1, 0)) * vertical)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let (columns, heights) = metrics(canvas.measure)
         var y = Double(rect.minY)
         for (row, height) in zip(rows, heights) {
@@ -480,7 +480,7 @@ final class FitNode: Node {
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         chosen(proposal, measure)?.size(proposal, measure) ?? .zero
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         chosen(Proposal(width: Double(rect.width), height: Double(rect.height)), canvas.measure)?
             .place(rect, &canvas)
     }

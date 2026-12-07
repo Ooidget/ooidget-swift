@@ -1,6 +1,6 @@
 import OoidgetAppKit
 
-extension Canvas {
+extension PaintCanvas {
     /// The colour of words and symbols: over a selection, the label colours and the tint give way to the selection's
     /// ink, at their strength; a colour the view chose itself stays.
     func ink(_ color: Color, tint: Color?) -> _RGBA {

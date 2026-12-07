@@ -168,7 +168,7 @@ final class GestureNode: Wrapper {
         self.id = id
         super.init(content)
     }
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let target = target
         let origin = rect.origin
         func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }

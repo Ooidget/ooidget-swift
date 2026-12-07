@@ -124,7 +124,7 @@ final class RowsNode: Node {
         return true
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let id = id
         if selection != nil {
             canvas.region(id, canvas.visible) { $0.keys = KeyTaker(key: { key, _, _ in self.key(key) }) }
@@ -140,7 +140,7 @@ final class RowsNode: Node {
         }
     }
 
-    private func place(_ row: Node, _ frame: CGRect, _ number: Int, focused: Bool, _ canvas: inout Canvas) {
+    private func place(_ row: Node, _ frame: CGRect, _ number: Int, focused: Bool, _ canvas: inout PaintCanvas) {
         let selectable = row.find(UnselectableNode.self) == nil
         let tag = selectable ? row.find(TagNode.self)?.tag : nil
         let selected = tag.map { selection?.isSelected($0) ?? false } ?? false

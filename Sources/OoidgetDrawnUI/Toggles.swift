@@ -114,7 +114,7 @@ final class ToggleNode: Node {
         return Double(size.height - inner.height) / 2 + label.baseline(inner, measure)
     }
 
-    private func drawSwitch(_ rect: CGRect, _ canvas: inout Canvas) {
+    private func drawSwitch(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let box = CGRect(
             x: rect.maxX - Self.switchBox.width, y: rect.midY - Self.switchBox.height / 2, width: Self.switchBox.width,
             height: Self.switchBox.height)
@@ -132,7 +132,7 @@ final class ToggleNode: Node {
         canvas.box("switch", label.words, box)
     }
 
-    override func place(_ rect: CGRect, _ canvas: inout Canvas) {
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         if !environment.isEnabled { canvas.painter.pushOpacity(0.4) }
         // (the label has the width it was measured at: the box's, less what the control takes)
         let size = label.size(
