@@ -62,4 +62,11 @@ import Testing
         let turned = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 1, 0))) * SIMD4(1, 0, 0, 1)
         #expect(abs(turned.x) < 1e-6 && abs(turned.z + 1) < 1e-6 && turned.w == 1)
     }
+
+    @Test func aMatrixTimesItsInverseIsTheIdentity() {
+        let m = simd_float4x4(rows: [SIMD4(2, 0, 1, 3), SIMD4(0, 3, 0, -1), SIMD4(1, 0, 4, 2), SIMD4(0, 0, 0, 1)])
+        let product = m * m.inverse
+        for c in 0..<4 { for r in 0..<4 { #expect(abs(product[c][r] - (c == r ? 1 : 0)) < 1e-5) } }
+        #expect(simd_distance_squared(SIMD3(1, 2, 3), SIMD3(4, 6, 3)) == 25)
+    }
 }

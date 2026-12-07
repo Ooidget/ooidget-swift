@@ -82,3 +82,35 @@ public struct simd_float4x4: Sendable, Equatable {
 }
 
 public let matrix_identity_float4x4 = simd_float4x4(diagonal: SIMD4(1, 1, 1, 1))
+
+public func simd_distance_squared(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { simd_dot(a - b, a - b) }
+public func simd_distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { simd_distance_squared(a, b).squareRoot() }
+
+extension simd_float4x4 {
+    public var transpose: simd_float4x4 {
+        simd_float4x4(rows: [columns.0, columns.1, columns.2, columns.3])
+    }
+
+    /// The matrix that undoes this one (Gauss-Jordan); non-finite where there is none, as the system's.
+    public var inverse: simd_float4x4 {
+        var a = [[Float]](repeating: [Float](repeating: 0, count: 8), count: 4)
+        for c in 0..<4 { for row in 0..<4 { a[row][c] = self[c][row] } }
+        for i in 0..<4 { a[i][4 + i] = 1 }
+        for column in 0..<4 {
+            var pivot = column
+            for row in column..<4 where abs(a[row][column]) > abs(a[pivot][column]) { pivot = row }
+            a.swapAt(column, pivot)
+            let divisor = a[column][column]
+            if divisor == 0 {
+                let nan = Float.nan
+                return simd_float4x4(diagonal: SIMD4(nan, nan, nan, nan))
+            }
+            for k in 0..<8 { a[column][k] /= divisor }
+            for row in 0..<4 where row != column {
+                let factor = a[row][column]
+                if factor != 0 { for k in 0..<8 { a[row][k] -= factor * a[column][k] } }
+            }
+        }
+        return simd_float4x4(rows: (0..<4).map { SIMD4(a[$0][4], a[$0][5], a[$0][6], a[$0][7]) })
+    }
+}

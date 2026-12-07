@@ -156,6 +156,7 @@ public final class AVPlayer: NSObject, @unchecked Sendable {
     public init(playerItem: AVPlayerItem?) { super.init() }
     public func currentTime() -> CMTime { .zero }
     public func play() {}
+    public func replaceCurrentItem(with item: AVPlayerItem?) {}
     public func pause() {}
     public func seek(
         to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime,

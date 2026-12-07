@@ -34,7 +34,7 @@ public import Foundation
     fileprivate var _handler: (@MainActor (CGRect) -> Bool)?
     fileprivate var _handlerFlipped = false
     open var accessibilityDescription: String?
-    open private(set) var _cgImage: CGImage?
+    nonisolated(unsafe) open private(set) var _cgImage: CGImage?
 
     public init(size: CGSize) {
         self.size = size
@@ -88,7 +88,7 @@ public import Foundation
     open func withSymbolConfiguration(_ configuration: SymbolConfiguration) -> NSImage? { self }
 
     /// The pixels, as a picture: the part of the image in `proposedDestRect` (a size in points; the pixels are what there is).
-    open func cgImage(
+    nonisolated open func cgImage(
         forProposedRect proposedDestRect: UnsafeMutablePointer<CGRect>?, context: NSGraphicsContext?,
         hints: [NSImageRep.HintKey: Any]?
     ) -> CGImage? {

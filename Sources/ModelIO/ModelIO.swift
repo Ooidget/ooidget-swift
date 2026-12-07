@@ -27,6 +27,9 @@ public enum MDLIndexBitDepth: UInt, Sendable {
     case uInt8 = 8
     case uInt16 = 16
     case uInt32 = 32
+    public static let uint8 = uInt8
+    public static let uint16 = uInt16
+    public static let uint32 = uInt32
 }
 public enum MDLMaterialSemantic: UInt, Sendable {
     case none = 0

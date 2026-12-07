@@ -185,7 +185,21 @@ public enum MTLCommandBufferStatus: UInt, Sendable {
     case notEnqueued = 0
     case enqueued, committed, scheduled, completed, error
 }
-public enum MTLAttributeFormat: UInt, Sendable { case invalid = 0 }
+public enum MTLAttributeFormat: UInt, Sendable {
+    case invalid = 0
+    case float = 28
+    case float2, float3, float4
+}
+public struct MTLRenderStages: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let vertex = MTLRenderStages(rawValue: 1)
+    public static let fragment = MTLRenderStages(rawValue: 2)
+}
+public enum MTLMultisampleDepthResolveFilter: UInt, Sendable {
+    case sample0 = 0
+    case min, max
+}
 
 public struct MTLClearColor: Equatable, Sendable {
     public var red, green, blue, alpha: Double

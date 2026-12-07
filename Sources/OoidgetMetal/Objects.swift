@@ -58,6 +58,7 @@ public final class MTLRenderPassColorAttachmentDescriptor: MTLRenderPassAttachme
 }
 public final class MTLRenderPassDepthAttachmentDescriptor: MTLRenderPassAttachmentDescriptor, @unchecked Sendable {
     public var clearDepth = 1.0
+    public var depthResolveFilter = MTLMultisampleDepthResolveFilter.sample0
 }
 public final class MTLRenderPassStencilAttachmentDescriptor: MTLRenderPassAttachmentDescriptor, @unchecked Sendable {
     public var clearStencil: UInt32 = 0
@@ -165,6 +166,7 @@ public struct MTLPipelineOption: OptionSet, Sendable {
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let argumentInfo = MTLPipelineOption(rawValue: 1)
     public static let bufferTypeInfo = MTLPipelineOption(rawValue: 2)
+    public static let bindingInfo = MTLPipelineOption(rawValue: 1)
 }
 public class MTLRenderPipelineReflection: NSObject, @unchecked Sendable {
     public var vertexBindings: [any MTLBinding] { [] }
@@ -177,6 +179,19 @@ public protocol MTLBinding: AnyObject {
 public protocol MTLBufferBinding: MTLBinding {
     var bufferDataSize: Int { get }
     var bufferAlignment: Int { get }
+    var bufferStructType: MTLStructType? { get }
+}
+public final class MTLStructMember: NSObject, @unchecked Sendable {
+    public let name: String
+    public let offset: Int
+    public init(name: String, offset: Int) { (self.name, self.offset) = (name, offset) }
+}
+public final class MTLStructType: NSObject, @unchecked Sendable {
+    public let members: [MTLStructMember]
+    public init(members: [MTLStructMember]) { self.members = members }
+}
+extension MTLBufferBinding {
+    public var bufferStructType: MTLStructType? { nil }
 }
 
 public final class MTLSamplerDescriptor: NSObject, @unchecked Sendable {
@@ -431,3 +446,24 @@ public enum MTLGPUFamily: Int, Sendable {
 /// The device the app asks for: none on this system, so what draws with Metal says it cannot.
 public func MTLCreateSystemDefaultDevice() -> (any MTLDevice)? { nil }
 public func MTLCopyAllDevices() -> [any MTLDevice] { [] }
+
+extension MTLDevice {
+    public func makeBuffer(bytes pointer: UnsafeRawPointer, length: Int) -> (any MTLBuffer)? {
+        makeBuffer(bytes: pointer, length: length, options: [])
+    }
+    public func makeBuffer(length: Int) -> (any MTLBuffer)? { makeBuffer(length: length, options: []) }
+    /// The library built with the app: none is here.
+    public func makeDefaultLibrary(bundle: Bundle) throws -> any MTLLibrary {
+        throw CocoaError(.featureUnsupported)
+    }
+    /// A texture over an IOSurface's memory: none is made here.
+    public func makeTexture(descriptor: MTLTextureDescriptor, iosurface: AnyObject, plane: Int) -> (any MTLTexture)? {
+        nil
+    }
+}
+extension MTLRenderCommandEncoder {
+    public func setFragmentAccelerationStructure(
+        _ accelerationStructure: (any MTLAccelerationStructure)?, bufferIndex: Int
+    ) {}
+    public func useResources(_ resources: [any MTLResource], usage: MTLResourceUsage, stages: MTLRenderStages) {}
+}
