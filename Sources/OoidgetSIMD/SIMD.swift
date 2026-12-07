@@ -91,7 +91,7 @@ extension simd_float4x4 {
         simd_float4x4(rows: [columns.0, columns.1, columns.2, columns.3])
     }
 
-    /// The matrix that undoes this one (Gauss-Jordan); non-finite where there is none, as the system's.
+    /// The matrix that undoes this one (Gauss-Jordan); all NaN where a pivot is exactly zero. A matrix singular only up to roundoff gives a huge finite one.
     public var inverse: simd_float4x4 {
         var a = [[Float]](repeating: [Float](repeating: 0, count: 8), count: 4)
         for c in 0..<4 { for row in 0..<4 { a[row][c] = self[c][row] } }
@@ -102,8 +102,8 @@ extension simd_float4x4 {
             a.swapAt(column, pivot)
             let divisor = a[column][column]
             if divisor == 0 {
-                let nan = Float.nan
-                return simd_float4x4(diagonal: SIMD4(nan, nan, nan, nan))
+                let nan = SIMD4<Float>(repeating: .nan)
+                return simd_float4x4(columns: (nan, nan, nan, nan))
             }
             for k in 0..<8 { a[column][k] /= divisor }
             for row in 0..<4 where row != column {

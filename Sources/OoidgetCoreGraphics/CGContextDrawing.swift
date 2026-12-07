@@ -306,7 +306,8 @@ extension CGImage {
         intent: CGColorRenderingIntent
     ) {
         guard bitsPerComponent == 8, bitsPerPixel == 32, width > 0, height > 0, bytesPerRow >= width * 4,
-            provider.data.count >= bytesPerRow * height
+            case (let size, let overflow) = bytesPerRow.multipliedReportingOverflow(by: height), !overflow,
+            provider.data.count >= size
         else { return nil }
         self.init(
             width: width, height: height, bytesPerRow: bytesPerRow, bitmapInfo: bitmapInfo, colorSpace: space,
