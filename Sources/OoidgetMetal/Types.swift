@@ -4,7 +4,7 @@
 // (`MTLCreateSystemDefaultDevice` is nil), so what an app makes with them is never run, and an app that asks for a
 // device and says "not available" when it gets none is what these are for.
 @_exported public import Foundation
-public import simd
+public import OoidgetSIMD
 
 public typealias NSUInteger = UInt
 /// (no autorelease pools here: an out parameter is an ordinary pointer)

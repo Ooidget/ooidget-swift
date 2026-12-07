@@ -3,7 +3,7 @@
 // Metal's objects: the descriptors an app fills in (real classes, which keep what they are given) and the protocols
 // of what a device makes (declared; nothing conforms, as no device is found).
 public import Foundation
-public import simd
+public import OoidgetSIMD
 
 // MARK: Descriptors
 

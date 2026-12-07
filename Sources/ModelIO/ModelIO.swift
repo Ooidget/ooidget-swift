@@ -3,7 +3,7 @@
 // Model I/O's readers of 3D files, with no reader: `MDLAsset.canImportFileExtension` says no for every kind, which an app
 // that shows models answers by saying the file cannot be read here.
 public import Foundation
-public import simd
+public import OoidgetSIMD
 
 public let MDLVertexAttributePosition = "position"
 public let MDLVertexAttributeNormal = "normal"
