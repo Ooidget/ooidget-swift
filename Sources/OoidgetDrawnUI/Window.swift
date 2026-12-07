@@ -20,6 +20,8 @@ public import OoidgetKit
     private var refreshAsked = false
     /// What whoever holds the window does once it is closed.
     var onClosed: (() -> Void)?
+    /// A document's window saves on Ctrl+S.
+    var onSave: (() -> Void)?
     /// The wait before a frame that asked for another of itself is shown again.
     private var pacing: Application.Timer?
     private static var frameMs: Int { 16 }
@@ -306,6 +308,8 @@ public import OoidgetKit
 
     /// A slot's input, to the window as AppKit's events.
     func heard(_ event: SlotEvent) {
+        // (83 is the host's code for S)
+        if case .key(83, let held) = event, held.ctrl, !held.alt, !held.shift, let onSave { return onSave() }
         if case .cancel = event {
             appKitWindow._cancelPress()
             view.handle(event)

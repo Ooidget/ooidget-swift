@@ -56,7 +56,28 @@ public struct UTType: Hashable, Sendable {
     public func hash(into hasher: inout Hasher) { hasher.combine(identifier) }
 
     /// The extensions files of this kind have, the first the one a new file gets.
-    public var _extensions: [String] { Self.table[identifier]?.extensions ?? [] }
+    public var _extensions: [String] { Self.table[identifier]?.extensions ?? Self.declared[identifier] ?? [] }
+    /// The app's own kinds, as its `Info.plist` beside the program declares them (`UTExportedTypeDeclarations`).
+    private static let declared: [String: [String]] = {
+        guard
+            let file = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("Info.plist"),
+            let data = try? Data(contentsOf: file)
+        else { return [:] }
+        return _declared(in: data)
+    }()
+    static func _declared(in plist: Data) -> [String: [String]] {
+        let all = (try? PropertyListSerialization.propertyList(from: plist, format: nil)) as? [String: Any]
+        var found: [String: [String]] = [:]
+        for kind in all?["UTExportedTypeDeclarations"] as? [[String: Any]] ?? [] {
+            let tags = kind["UTTypeTagSpecification"] as? [String: Any]
+            if let name = kind["UTTypeIdentifier"] as? String,
+                let endings = tags?["public.filename-extension"] as? [String]
+            {
+                found[name] = endings
+            }
+        }
+        return found
+    }
     /// The extensions of this kind and of every kind in the table that conforms to it: what a panel that allows the kind
     /// shows (`.image` shows png, jpg...).
     public var _allExtensions: [String] {

@@ -306,7 +306,14 @@ public import Foundation
 
 /// What the application tells its delegate.
 /// (`init()`: an app's delegate is made by its type, as `NSApplicationDelegateAdaptor` is given.)
-@MainActor public protocol NSApplicationDelegate: AnyObject { init() }
+@MainActor public protocol NSApplicationDelegate: AnyObject {
+    init()
+    /// Files the app is asked to open.
+    func application(_ application: NSApplication, open urls: [URL])
+}
+extension NSApplicationDelegate {
+    public func application(_ application: NSApplication, open urls: [URL]) {}
+}
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @MainActor public var NSApp: NSApplication { .shared }

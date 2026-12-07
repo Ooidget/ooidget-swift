@@ -265,13 +265,28 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
     public func _describe(_ into: inout [_SceneInfo]) {
         let (make, editor) = (newDocument, editor)
         // (the app's New, Open and the gallery's copies make a window each, as a document group does)
-        _Desktop.newDocument = {
-            let document = make()
-            _Scenes.openDocumentWindow(
-                title: "Untitled", view: AnyView(editor(.init(document: document, fileURL: nil))))
+        @MainActor func show(_ document: Document, url: URL?, title: String) {
+            let session = DocumentSession(document: document, url: url)
+            let view = editor(.init(document: document, fileURL: url))
+                .environment(changing: { $0.undoManager = session.undo })
+            var key = url.map(_OpenFiles.key)
+            session.mayUse = { _OpenFiles.documents[_OpenFiles.key($0)] == nil }
+            session.moved = { _, new in
+                if let key { _OpenFiles.documents[key] = nil }
+                key = _OpenFiles.key(new)
+                _OpenFiles.documents[_OpenFiles.key(new)] = document
+            }
+            let opened = _Scenes.openDocumentWindow(
+                title: title, view: AnyView(view), onSave: { session.save() },
+                onClose: {
+                    session.close()
+                    if let key { _OpenFiles.documents[key] = nil }
+                })
+            if opened, let key { _OpenFiles.documents[key] = document }
         }
+        _Desktop.newDocument = { show(make(), url: nil, title: "Untitled") }
         if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
-            func read(_ url: URL) throws -> Document {
+            @MainActor func read(_ url: URL) throws -> Document {
                 guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {
                     throw CocoaError(.fileReadUnknown)
                 }
@@ -280,16 +295,15 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
             }
             _Desktop.duplicateDocument = { url, _, name in
                 let document = try read(url)
-                _Scenes.openDocumentWindow(
-                    title: name ?? url.deletingPathExtension().lastPathComponent,
-                    view: AnyView(editor(.init(document: document, fileURL: nil))))
+                show(document, url: nil, title: name ?? url.deletingPathExtension().lastPathComponent)
                 return document
             }
             _Desktop.openDocument = { url, _, done in
+                // (a file already open has its one editor: a second would write over it)
+                if let open = _OpenFiles.documents[_OpenFiles.key(url)] { return done(open, true, nil) }
                 do {
                     let document = try read(url)
-                    _Scenes.openDocumentWindow(
-                        title: url.lastPathComponent, view: AnyView(editor(.init(document: document, fileURL: url))))
+                    show(document, url: url, title: url.lastPathComponent)
                     done(document, false, nil)
                 } catch { done(nil, false, error) }
             }
@@ -457,6 +471,13 @@ extension App {
     }
 }
 
+/// The documents open now, by their files.
+@MainActor enum _OpenFiles {
+    static var documents: [String: AnyObject] = [:]
+    /// A file by where it really is, so that a link to it is the same file.
+    static func key(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+}
+
 /// The scenes of the running app, and the windows opened of them.
 @MainActor public enum _Scenes {
     public static let settingsID = "com.apple.SwiftUI.settings"
@@ -480,7 +501,36 @@ extension App {
             ?? all.first { $0.kind == .document || $0.kind == .group || $0.kind == .window && $0.launch != .suppressed }
         guard let first else { throw OoidgetError(description: "the app has no scene to open") }
         try open(first, in: host)
+        // (files named on the command line, as "Open With" does: the app's delegate opens them, as it does the Mac's)
+        let files = _Scenes.documentArguments(Array(CommandLine.arguments.dropFirst()))
+        if !files.isEmpty {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    NSApp.delegate?.application(NSApp, open: files.map { URL(fileURLWithPath: $0) })
+                }
+            }
+        }
         host.run()
+    }
+
+    /// The files among a program's arguments: existing paths with an extension, not a flag nor the value after one.
+    static func documentArguments(_ arguments: [String]) -> [String] {
+        var found: [String] = []
+        var afterFlag = false
+        for argument in arguments {
+            if argument.hasPrefix("-") {
+                afterFlag = !argument.contains("=")
+                continue
+            }
+            let isValue = afterFlag
+            afterFlag = false
+            if !isValue, !URL(fileURLWithPath: argument).pathExtension.isEmpty,
+                FileManager.default.fileExists(atPath: argument)
+            {
+                found.append(argument)
+            }
+        }
+        return found
     }
 
     /// The window of a scene by its id, opened if it is not (a second one of a window group).
@@ -492,22 +542,37 @@ extension App {
     }
 
     /// Holds a window while it is open.
-    private static func keep<V: View>(_ window: SceneWindow<V>, as key: String) {
+    private static func keep<V: View>(
+        _ window: SceneWindow<V>, as key: String, closing: @escaping () -> Void = {}
+    ) {
         opened[key] = window
-        window.onClosed = { opened[key] = nil }
+        window.onClosed = {
+            closing()
+            opened[key] = nil
+        }
     }
 
-    /// A window for a document: always a new one.
-    public static func openDocumentWindow(title: String, view: AnyView) {
-        guard let host = application else { return _Desktop._report("no app is running to open \(title)") }
+    /// A window for a document: always a new one. False when none could be made.
+    @discardableResult static func openDocumentWindow(
+        title: String, view: AnyView, onSave: @escaping () -> Void, onClose: @escaping () -> Void
+    ) -> Bool {
+        guard let host = application else {
+            _Desktop._report("no app is running to open \(title)")
+            return false
+        }
         let root = view.environment(changing: {
             $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
             $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
         })
         do {
             let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
-            keep(window, as: "document-\(UUID().uuidString)")
-        } catch { _Desktop._report("could not open \(title): \(error)") }
+            window.onSave = onSave
+            keep(window, as: "document-\(UUID().uuidString)", closing: onClose)
+            return true
+        } catch {
+            _Desktop._report("could not open \(title): \(error)")
+            return false
+        }
     }
 
     private static func open(_ scene: _SceneInfo, in host: Application) throws {

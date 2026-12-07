@@ -1,0 +1,131 @@
+import Foundation
+import OoidgetAppKit
+import OoidgetTesting
+import OoidgetUTType
+import Testing
+
+@testable import OoidgetDrawnUI
+
+final class TextFile: _FileWrapperWritable {
+    let text: String
+    init(_ text: String) { self.text = text }
+    static func _write(_ wrapper: Any, to url: URL) throws {
+        try (wrapper as? TextFile)?.text.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+nonisolated final class TextDocument: ReferenceFileDocument, @unchecked Sendable {
+    // (named, as another test of this module names a default for every document)
+    typealias Wrapper = TextFile
+    static let readableContentTypes: [UTType] = [.data]
+    var text = "first"
+    init() {}
+    init(configuration: FileDocumentReadConfiguration<TextFile>) throws { text = configuration.file.text }
+    func snapshot(contentType: UTType) throws -> String { text }
+    func fileWrapper(snapshot: String, configuration: FileDocumentWriteConfiguration<TextFile>) throws -> TextFile {
+        TextFile(snapshot)
+    }
+
+    @MainActor func edit(_ new: String, _ undo: UndoManager) {
+        let old = text
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: self) { document in MainActor.assumeIsolated { document.edit(old, undo) } }
+        text = new
+        undo.endUndoGrouping()
+    }
+}
+
+@Suite @MainActor struct DocumentSessionTests {
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func read(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+
+    /// A document with a file is written as it is changed and undone; closing writes what is waiting.
+    @Test func aDocumentWithAFileSavesItsChanges() async throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("a.txt")
+        let document = TextDocument()
+        let session = DocumentSession(document: document, url: file)
+        session.delay = .milliseconds(10)
+        document.edit("second", session.undo)
+        #expect(read(file) == nil)
+        try await wait { read(file) == "second" }
+        #expect(read(file) == "second")
+        session.undo.undo()
+        session.close()
+        #expect(read(file) == "first")
+    }
+
+    /// A new document is written only when asked, to the file chosen.
+    @Test func aNewDocumentAsksWhereOnlyWhenSaved() async throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("b.txt")
+        let document = TextDocument()
+        let session = DocumentSession(document: document, url: nil)
+        var asked = 0
+        session.chooseFile = {
+            asked += 1
+            return file
+        }
+        session.delay = .milliseconds(10)
+        session.draftFolder = folder.url.appendingPathComponent("drafts")
+        document.edit("second", session.undo)
+        try await wait { session.draft != nil }
+        #expect(asked == 0 && read(file) == nil)
+        let draft = try #require(session.draft)
+        #expect(read(draft) == "second")
+        session.save()
+        #expect(asked == 1 && read(file) == "second" && session.url == file)
+        #expect(read(draft) == nil)
+    }
+
+    /// What something else wrote is not written over: our changes go to a draft.
+    @Test func aFileChangedOnDiskIsNotWrittenOver() async throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("c.txt")
+        try "theirs".write(to: file, atomically: true, encoding: .utf8)
+        let document = TextDocument()
+        let session = DocumentSession(document: document, url: file)
+        session.draftFolder = folder.url.appendingPathComponent("drafts")
+        try await Task.sleep(for: .milliseconds(20))
+        try "theirs, newer".write(to: file, atomically: true, encoding: .utf8)
+        document.edit("ours", session.undo)
+        session.close()
+        #expect(read(file) == "theirs, newer")
+        #expect(read(try #require(session.draft)) == "ours")
+    }
+
+    /// An edit and a close in one turn: the group not yet closed is saved. A turn's group ended and begun again by hand
+    /// still closes with the turn, or nothing after it would ever be told.
+    @Test func aTurnsGroupIsSavedAtCloseAndClosesWhenBegunAgain() async throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("d.txt")
+        let document = TextDocument()
+        try "first".write(to: file, atomically: true, encoding: .utf8)
+        let session = DocumentSession(document: document, url: file)
+        session.undo.registerUndo(withTarget: document) { _ in }
+        document.text = "at close"
+        session.close()
+        #expect(read(file) == "at close")
+
+        let undo = UndoManager()
+        var told = 0
+        undo._onChange = { told += 1 }
+        undo.registerUndo(withTarget: document) { _ in }
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: document) { _ in }
+        try await wait { told == 2 }
+        #expect(told == 2 && undo.groupingLevel == 0)
+    }
+
+    @Test func flagsAndTheirValuesAreNotDocuments() throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("e.txt")
+        try "x".write(to: file, atomically: true, encoding: .utf8)
+        let path = file.path
+        #expect(_Scenes.documentArguments(["--log", path, folder.url.path, "-x=1", path]) == [path])
+    }
+}

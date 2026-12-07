@@ -17,10 +17,14 @@ public import Foundation
     public private(set) var isUndoing = false
     public private(set) var isRedoing = false
     public var groupsByEvent = true
+    /// Told after each step that changed something: made, undone or redone (what saving as one goes needs).
+    public var _onChange: (() -> Void)?
     /// Whether the outermost open level is this turn's, closed when the turn is over.
     private var eventGroupIsOpen = false
     /// Tells this turn's group from one opened after it was closed early.
     private var eventGroups = 0
+    /// This turn's group was ended by hand: one begun in its place is this turn's too, and closes with it.
+    private var endedEventGroup = false
 
     public override init() { super.init() }
 
@@ -34,12 +38,20 @@ public import Foundation
     public func beginUndoGrouping() {
         if groupingLevel == 0 { open = Step() }
         groupingLevel += 1
+        if groupingLevel == 1, endedEventGroup {
+            endedEventGroup = false
+            closeWithTheTurn()
+        }
     }
 
     public func endUndoGrouping() {
         precondition(groupingLevel > 0, "endUndoGrouping without a group")
         groupingLevel -= 1
         guard groupingLevel == 0 else { return }
+        if eventGroupIsOpen {
+            endedEventGroup = true
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.endedEventGroup = false } }
+        }
         eventGroupIsOpen = false
         let closed = open
         open = Step()
@@ -49,6 +61,7 @@ public import Foundation
             if !isRedoing { redoStack.removeAll() }
             if !isRedoing || !closed.actions.isEmpty { undoStack.append(closed) }
         }
+        if !closed.actions.isEmpty { _onChange?() }
     }
 
     public func registerUndo<Target: AnyObject>(withTarget target: Target, handler: @escaping (Target) -> Void) {
@@ -72,6 +85,11 @@ public import Foundation
 
     private func openEventGroup() {
         beginUndoGrouping()
+        // (a group begun in an ended one's place already closes with the turn)
+        if !eventGroupIsOpen { closeWithTheTurn() }
+    }
+
+    private func closeWithTheTurn() {
         eventGroupIsOpen = true
         eventGroups += 1
         let this = eventGroups
@@ -79,6 +97,7 @@ public import Foundation
             MainActor.assumeIsolated {
                 guard let self, self.eventGroupIsOpen, self.eventGroups == this else { return }
                 self.endUndoGrouping()
+                self.endedEventGroup = false
             }
         }
     }
@@ -92,6 +111,12 @@ public import Foundation
         } else if !undoStack.isEmpty {
             undoStack[undoStack.count - 1].name = name
         }
+    }
+
+    /// Ends this turn's group now rather than when the turn is over (a document about to be closed).
+    public func _closeEventGroup() {
+        if eventGroupIsOpen { closeAll() }
+        endedEventGroup = false
     }
 
     private func closeAll() {
