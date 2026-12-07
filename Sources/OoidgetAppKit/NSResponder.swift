@@ -13,6 +13,10 @@ public import Foundation
     open func rightMouseDown(with event: NSEvent) { nextResponder?.rightMouseDown(with: event) }
     open func rightMouseUp(with event: NSEvent) { nextResponder?.rightMouseUp(with: event) }
     open func mouseMoved(with event: NSEvent) { nextResponder?.mouseMoved(with: event) }
+    open func cursorUpdate(with event: NSEvent) { nextResponder?.cursorUpdate(with: event) }
+    open func magnify(with event: NSEvent) { nextResponder?.magnify(with: event) }
+    open func rotate(with event: NSEvent) { nextResponder?.rotate(with: event) }
+    open func swipe(with event: NSEvent) { nextResponder?.swipe(with: event) }
     open func mouseEntered(with event: NSEvent) { nextResponder?.mouseEntered(with: event) }
     open func mouseExited(with event: NSEvent) { nextResponder?.mouseExited(with: event) }
     open func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }

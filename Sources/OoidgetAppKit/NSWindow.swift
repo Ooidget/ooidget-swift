@@ -21,11 +21,36 @@ public import Foundation
     var _actionDelegate: NSObject? { delegate as? NSObject }
     public let styleMask: StyleMask
     public private(set) var isVisible = true
+    package var _origin = CGPoint.zero
+    public var contentMinSize = CGSize.zero
+    public var contentMaxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+    public var minSize = CGSize.zero
+    public var maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+    public var identifier: NSUserInterfaceItemIdentifier?
+    public var isReleasedWhenClosed = true
+    public var collectionBehavior: CollectionBehavior = []
+    public var isMovableByWindowBackground = false
+    public var frameAutosaveName = ""
+    public var inLiveResize = false
+    public var isMiniaturized = false
+    public var occlusionState: OcclusionState = .visible
+    public var initialFirstResponder: NSView?
+    var titlebarAccessories: [NSTitlebarAccessoryViewController] = []
+    func _show() {
+        isVisible = true
+        _askDisplay()
+    }
+    func _hide() { isVisible = false }
     public var isKeyWindow: Bool { isVisible }
     public var appearance: NSAppearance?
     public var effectiveAppearance: NSAppearance { appearance ?? ._light }
     package private(set) var _contentSize: CGSize
-    public var frame: CGRect { CGRect(origin: .zero, size: _contentSize) }
+    public var frame: CGRect {
+        get { CGRect(origin: _origin, size: _contentSize) }
+        set { setFrame(newValue, display: true) }
+    }
+    /// The content view's: the window's size from its own corner.
+    var _contentBounds: CGRect { CGRect(origin: .zero, size: _contentSize) }
     /// Told when the window may show something else now.
     public var _displayWanted: (() -> Void)?
     /// Told when the frame just made wants another of itself, as a view marked again as it was drawn does: at the display's
@@ -65,7 +90,7 @@ public import Foundation
             oldValue?.change(window: nil) {}
             // (a view that is another's subview is taken from it, as AppKit does)
             contentView?.removeFromSuperview()
-            contentView?.frame = frame
+            contentView?.frame = _contentBounds
             contentView?.change(window: self) {}
             _askDisplay()
         }
@@ -74,7 +99,7 @@ public import Foundation
     public func setContentSize(_ size: CGSize) {
         guard size != _contentSize else { return }
         _contentSize = size
-        contentView?.frame = frame
+        contentView?.frame = _contentBounds
         _askDisplay()
     }
 

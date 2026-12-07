@@ -163,6 +163,7 @@ extension NSURL: NSPasteboardWriting {
 
 @MainActor public final class NSWorkspace {
     public static let shared = NSWorkspace()
+    static let center = NotificationCenter()
     /// The first of the files shown in the file manager.
     public func activateFileViewerSelecting(_ urls: [URL]) {
         guard let first = urls.first else { return }

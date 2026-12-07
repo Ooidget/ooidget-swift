@@ -134,3 +134,47 @@ public import Foundation
         return current
     }
 }
+
+extension NSEvent {
+    /// Gestures of a trackpad are not sent: their amounts are none.
+    public var magnification: CGFloat { 0 }
+    public var rotation: Float { 0 }
+    /// Where the pointer is on the desktop: not told by the host.
+    public static var mouseLocation: CGPoint { .zero }
+}
+
+extension NSAppearance {
+    /// `body` with this appearance as the one drawing.
+    public func performAsCurrentDrawingAppearance(_ body: () -> Void) {
+        NSAppearance.$_drawing.withValue(self, operation: body)
+    }
+}
+
+extension NSApplication {
+    public static let didBecomeActiveNotification = Notification.Name("NSApplicationDidBecomeActiveNotification")
+    public static let didResignActiveNotification = Notification.Name("NSApplicationDidResignActiveNotification")
+    public static let didHideNotification = Notification.Name("NSApplicationDidHideNotification")
+    public static let didUnhideNotification = Notification.Name("NSApplicationDidUnhideNotification")
+    public static let willTerminateNotification = Notification.Name("NSApplicationWillTerminateNotification")
+    public var isHidden: Bool { false }
+    public var mainWindow: NSWindow? { keyWindow }
+    public var effectiveAppearance: NSAppearance { ._light }
+    public var applicationIconImage: NSImage? {
+        get { nil }
+        set {}
+    }
+    public func activate() {}
+    public func activate(ignoringOtherApps flag: Bool) {}
+    /// Told where the app can, and answered as declined: no dialog is drawn.
+    @discardableResult public func presentError(_ error: Error) -> Bool {
+        _Desktop._report("an error is not shown: \(error.localizedDescription)")
+        return false
+    }
+}
+
+extension NSWorkspace {
+    public static let accessibilityDisplayOptionsDidChangeNotification = Notification.Name(
+        "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification")
+    public var notificationCenter: NotificationCenter { Self.center }
+    public var accessibilityDisplayShouldReduceMotion: Bool { false }
+}

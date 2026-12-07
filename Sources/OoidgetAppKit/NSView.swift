@@ -8,6 +8,7 @@ import Synchronization
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let mouseEnteredAndExited = Options(rawValue: 0x01)
         public static let mouseMoved = Options(rawValue: 0x02)
+        public static let cursorUpdate = Options(rawValue: 0x04)
         public static let activeInKeyWindow = Options(rawValue: 0x20)
         public static let activeAlways = Options(rawValue: 0x80)
         public static let inVisibleRect = Options(rawValue: 0x200)
@@ -50,6 +51,8 @@ import Synchronization
     public private(set) weak var superview: NSView?
     public private(set) weak var window: NSWindow?
     public var autoresizingMask: AutoresizingMask = []
+    /// Whether what is drawn by its subviews stops at its edge.
+    open var clipsToBounds = false
     open var isHidden = false { didSet { if isHidden != oldValue { superview?.needsDisplay = true } } }
     public private(set) var trackingAreas: [NSTrackingArea] = []
 
@@ -133,6 +136,29 @@ import Synchronization
     open func viewWillMove(toWindow newWindow: NSWindow?) {}
     open func viewDidMoveToWindow() {}
     open func viewDidMoveToSuperview() {}
+    open func viewDidChangeEffectiveAppearance() {}
+    open func viewDidChangeBackingProperties() {}
+    open func viewWillStartLiveResize() {}
+    open func viewDidEndLiveResize() {}
+    open var inLiveResize: Bool { window?.inLiveResize ?? false }
+    open func setFrameSize(_ size: CGSize) { frame.size = size }
+    open func setFrameOrigin(_ origin: CGPoint) { frame.origin = origin }
+    open func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    open func resetCursorRects() {}
+    open func addCursorRect(_ rect: CGRect, cursor: NSCursor) {}
+    open func discardCursorRects() {}
+    open var menu: NSMenu?
+    open func menu(for event: NSEvent) -> NSMenu? { menu }
+    /// The size its content asks for: its own where it has one, else what it is.
+    open var fittingSize: CGSize {
+        let own = intrinsicContentSize
+        return CGSize(
+            width: own.width == Self.noIntrinsicMetric ? frame.width : own.width,
+            height: own.height == Self.noIntrinsicMetric ? frame.height : own.height)
+    }
+    /// Not drawn into a bitmap here: see `NSBitmapImageRep` for pictures from files.
+    open func cacheDisplay(in rect: CGRect, to rep: NSBitmapImageRep) {}
+    open func bitmapImageRepForCachingDisplay(in rect: CGRect) -> NSBitmapImageRep? { nil }
 
     public func isDescendant(of view: NSView) -> Bool {
         self === view || superview?.isDescendant(of: view) == true
@@ -299,7 +325,12 @@ import Synchronization
             context.restoreGState()
         }
         guard rendersSubviews else { return }
+        if clipsToBounds {
+            context.saveGState()
+            context.clip(to: box)
+        }
         for subview in subviews { subview.render(into: context) }
+        if clipsToBounds { context.restoreGState() }
     }
 
     /// `draw(_:)` into the context, in the view's space.
