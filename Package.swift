@@ -44,6 +44,7 @@ if appleNamedModules {
     package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies.append("OoidgetCoreGraphics")
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
+        "Sparkle",
     ] {
         package.products.append(.library(name: name, targets: [name]))
     }
@@ -54,6 +55,8 @@ if appleNamedModules {
             url: "https://github.com/OpenCombine/OpenCombine.git", revision: "1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b")
     )
     package.targets += [
+        .target(
+            name: "Sparkle"),
         .target(
             name: "Combine",
             dependencies: [
