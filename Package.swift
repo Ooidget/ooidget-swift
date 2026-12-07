@@ -86,8 +86,19 @@ if appleNamedModules {
         .target(name: "IOSurface"),
         .target(name: "CoreVideo", dependencies: ["IOSurface"]),
         .target(name: "CoreMedia", dependencies: ["CoreVideo"]),
+        // (video files' pictures, through the system's FFmpeg on Linux)
         .target(
-            name: "AVFoundation", dependencies: ["AppKit", "CoreMedia", "CoreVideo", "CoreGraphics", "QuartzCore"]),
+            name: "COoidgetMedia",
+            linkerSettings: ["avformat", "avcodec", "swscale", "avutil", "pthread", "m"].map {
+                .linkedLibrary($0, .when(platforms: [.linux]))
+            }),
+        .target(
+            name: "AVFoundation",
+            dependencies: [
+                "AppKit", "CoreMedia", "CoreVideo", "CoreGraphics", "OoidgetCoreGraphics", "QuartzCore", "IOSurface",
+                "COoidgetMedia",
+            ]),
+        .testTarget(name: "OoidgetMediaTests", dependencies: ["AVFoundation", "CoreVideo", "IOSurface"]),
         .target(name: "ModelIO", dependencies: ["OoidgetSIMD"]),
         .target(name: "MetalKit", dependencies: ["Metal", "ModelIO"]),
         .target(name: "ImageIO", dependencies: ["OoidgetCF", "CoreGraphics", "OoidgetCoreGraphics"]),

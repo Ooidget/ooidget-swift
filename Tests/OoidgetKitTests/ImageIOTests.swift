@@ -48,9 +48,10 @@
             }
             #expect(throws: AVUnavailable.self) { try AVAudioPlayer(data: Data()) }
             let asset = AVURLAsset(url: URL(fileURLWithPath: "/tmp/none.mov"))
-            await #expect(throws: AVUnavailable.self) { try await asset.load(.duration) }
+            await #expect(throws: AVUnavailable.self) { try await asset.load(.duration) }  // (no such file)
             #expect(AVCaptureDevice.default(for: .video) == nil && AVSpeechSynthesisVoice.speechVoices().isEmpty)
-            #expect(AVPlayerItem(url: URL(fileURLWithPath: "/tmp/none.mov")).status == .failed)
+            // (whether a file can be played is found out off the main thread: OoidgetMediaTests)
+            #expect(AVPlayerItem(url: URL(fileURLWithPath: "/tmp/none.mov")).status == .unknown)
             #expect(IOSurface(properties: [.width: 4]) == nil)
         }
 

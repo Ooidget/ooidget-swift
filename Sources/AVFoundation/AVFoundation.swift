@@ -1,8 +1,9 @@
 // swift-format-ignore-file: AlwaysUseLowerCamelCase
 
-// AVFoundation with no media framework behind it: files cannot be decoded or written, no camera or microphone is found,
-// nothing is spoken or played. Every call that would start something says it could not (a nil, a thrown error, false),
-// which is what the app shows as "not available". The types are the ones the app names, with the members it uses.
+// AVFoundation as far as it goes here: a video file's pictures are read (Media.swift: stills at a time, and a player
+// that gives them as it plays, silently). Nothing else is behind it: no sound, no writing, no camera or microphone,
+// nothing spoken. Every call that would start one of those says it could not (a nil, a thrown error, false), which is
+// what the app shows as "not available". The types are the ones the app names, with the members it uses.
 @_exported public import AppKit
 public import CoreGraphics
 @_exported public import CoreMedia
@@ -68,23 +69,55 @@ public class AVAsset: NSObject, @unchecked Sendable {
 }
 public final class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL
+    private let opened = NSLock()
+    private var reader: MediaReader??
+    /// The reader once open, behind a lock of its own: cancelling must not wait for an open.
+    private let ready = NSLock()
+    private var cancellable: MediaReader?
     public init(url: URL, options: [String: Any]? = nil) {
         self.url = url
         super.init()
+    }
+    /// The file's video, opened when first asked for; nil for no file, or one that is not read.
+    var media: MediaReader? {
+        opened.withLock {
+            if let reader { return reader }
+            let made = MediaReader(url: url)
+            reader = .some(made)
+            ready.withLock { cancellable = made }
+            return made
+        }
+    }
+    /// (not opened for this: with no reader there is nothing under way)
+    func cancel() { ready.withLock { cancellable }?.cancel() }
+    public override func load<T>(_ property: AVAsyncProperty<AVAsset, T>) async throws -> T {
+        guard property.name == "duration", let media, let value = media.duration as? T else { throw AVUnavailable() }
+        return value
     }
 }
 public final class AVAssetTrack: NSObject, @unchecked Sendable {}
 
 public final class AVAssetImageGenerator: NSObject, @unchecked Sendable {
+    /// (a video is always turned as its file says)
     public var appliesPreferredTrackTransform = false
+    /// (the frame given is the one showing at the time asked for, whatever the tolerances)
     public var requestedTimeToleranceBefore = CMTime.positiveInfinity
     public var requestedTimeToleranceAfter = CMTime.positiveInfinity
     public var maximumSize = CGSize.zero
-    public init(asset: AVAsset) { super.init() }
-    public func image(at requestedTime: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
-        throw AVUnavailable()
+    private let asset: AVAsset
+    public init(asset: AVAsset) {
+        self.asset = asset
+        super.init()
     }
-    public func cancelAllCGImageGeneration() {}
+    public func image(at requestedTime: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
+        let seconds = requestedTime.seconds
+        guard let media = (asset as? AVURLAsset)?.media, seconds.isFinite,
+            let made = media.image(at: seconds, within: maximumSize)
+        else { throw AVUnavailable() }
+        return (made.image, CMTime(seconds: made.time, preferredTimescale: 600))
+    }
+    /// Ends the decoding under way for this generator's file.
+    public func cancelAllCGImageGeneration() { (asset as? AVURLAsset)?.cancel() }
 }
 
 public final class AVAssetReaderTrackOutput: NSObject, @unchecked Sendable {
@@ -124,46 +157,6 @@ public final class AVAssetWriter: NSObject, @unchecked Sendable {
 
 // MARK: Playback
 
-public final class AVPlayerItemVideoOutput: NSObject, @unchecked Sendable {
-    public init(pixelBufferAttributes: [String: Any]?) { super.init() }
-    public func itemTime(forHostTime hostTimeInSeconds: CFTimeInterval) -> CMTime { .zero }
-    public func hasNewPixelBuffer(forItemTime itemTime: CMTime) -> Bool { false }
-    public func copyPixelBuffer(forItemTime itemTime: CMTime, itemTimeForDisplay: UnsafeMutablePointer<CMTime>?)
-        -> CVPixelBuffer?
-    { nil }
-}
-public final class AVPlayerItem: NSObject, @unchecked Sendable {
-    public enum Status: Int, Sendable {
-        case unknown = 0
-        case readyToPlay, failed
-    }
-    public private(set) var status = Status.failed
-    public var duration: CMTime { .invalid }
-    public var canPlayReverse: Bool { false }
-    public init(url: URL) { super.init() }
-    public func add(_ output: AVPlayerItemVideoOutput) {}
-}
-public final class AVPlayer: NSObject, @unchecked Sendable {
-    public enum ActionAtItemEnd: Int, Sendable {
-        case advance = 0
-        case pause, none
-    }
-    public var actionAtItemEnd = ActionAtItemEnd.pause
-    public var automaticallyWaitsToMinimizeStalling = true
-    public var isMuted = false
-    public var volume: Float = 1
-    public var rate: Float = 0
-    public init(playerItem: AVPlayerItem?) { super.init() }
-    public func currentTime() -> CMTime { .zero }
-    public func play() {}
-    public func replaceCurrentItem(with item: AVPlayerItem?) {}
-    public func pause() {}
-    public func seek(
-        to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime,
-        completionHandler: @escaping @Sendable (Bool) -> Void
-    ) { completionHandler(false) }
-    public func seek(to time: CMTime) {}
-}
 public final class AVPlayerLayer: CALayer {
     public var player: AVPlayer?
     public var videoGravity = AVLayerVideoGravity.resizeAspect

@@ -42,6 +42,10 @@ Linux (Wayland) or macOS; there is no script for Windows yet. The host is built 
   newer one built first: ooidget-native's README says how;
 - for the adapters on Linux, libsecret (`libsecret-1`), which `Security` keeps passwords in. The Apple-named adapters
   are built on Linux only; on macOS they are left to Apple's own unless `OOIDGET_APPLE_ADAPTERS=1`;
+- also for the adapters on Linux, FFmpeg's libraries and headers (`libavformat`, `libavcodec`, `libswscale`,
+  `libavutil`), with which `AVFoundation` reads video files' pictures (stills and silent playback; common containers and
+  codecs only, from plain files). `Metal` draws with OpenGL 4.5 through libEGL, found at run time; without one it says
+  there is no GPU. The `ffmpeg` program is used by the video tests, which are skipped without it;
 - to run the keychain's own test, `dbus-run-session` and Python 3 with `gi` (`test.sh` says when it skips it);
 - for text as the adapters are fitted to, the Inter and JetBrains Mono fonts, from `OOIDGET_ADAPTER_FONTS` or the
   system's; without them the host's own face is used and said once on standard error.
