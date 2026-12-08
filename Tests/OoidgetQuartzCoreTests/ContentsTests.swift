@@ -32,7 +32,12 @@ private func drawn(_ layer: CALayer) -> [Drawn] {
             layer.anchorPoint = .zero
             layer.isGeometryFlipped = flipped
             layer.contents = picture(4, 2) { _, y in y == 0 ? [0, 0, 255, 255] : [255, 0, 0, 255] }
-            let image = try #require(drawn(layer).images.first)
+            // (in a plain layer, as on screen: `render(in:)` of a flipped layer itself is the screen turned over)
+            let screen = CALayer()
+            screen.bounds = layer.bounds
+            screen.anchorPoint = .zero
+            screen.addSublayer(layer)
+            let image = try #require(drawn(screen).images.first)
             #expect(image.box == CGRect(x: 0, y: 0, width: 40, height: 20), "flipped: \(flipped)")
             // (the first row, red, at the top of the screen: the smaller y of a list, whose y goes down)
             #expect(image.firstRow == 0, "flipped: \(flipped)")

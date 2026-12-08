@@ -207,10 +207,20 @@ extension View {
         wrapped { node, context in
             let shape = context.mover("shadow").value([Double(radius), Double(x), Double(y)])
             let tint = context.mover("shadow color")
+            // (glass is seen through: its shadow is cast around its shape only, and is of that shape)
+            let glass = node.find(GlassNode.self)
             return AroundNode(node) { node, rect, canvas in
-                // (the shadow of the view's box, not of its outline)
-                canvas.painter.shadow(
-                    .rounded(rect, 8), tint.color(canvas.rgba(color)), sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
+                let cast = tint.color(canvas.rgba(color))
+                if let glass {
+                    let outline = Outline(glass.shape, in: rect)
+                    // (fitted around the glass of the Welcome window: the radius is the Gaussian's standard deviation)
+                    canvas.outside(outline) {
+                        $0.painter.shadow(outline.path, cast, sigma: shape[0], dx: shape[1], dy: shape[2])
+                    }
+                } else {
+                    // (the shadow of the view's box, not of its outline)
+                    canvas.painter.shadow(.rounded(rect, 8), cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
+                }
                 node.place(rect, &canvas)
             }
         }
@@ -231,9 +241,9 @@ extension View {
     public func mask<V: View>(_ mask: V) -> some View { environment(changing: { _ in }) }
     /// Accepted: input goes to what is under the pointer.
     public func allowsHitTesting(_ allows: Bool) -> some View { environment(changing: { _ in }) }
-    /// A veil in place of glass: nothing under it is blurred or refracted.
+    /// Glass under the view, in the shape: what is behind shows through, softened and bent at the edge.
     public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
-        background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: shape)
+        wrapped { node, _ in GlassNode(node, glass: glass, shape: shape) }
     }
     public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
     /// Accepted: no scroll bars are drawn.
@@ -479,7 +489,11 @@ public struct SearchFieldPlacement: Sendable {
     public static let sidebar = SearchFieldPlacement()
 }
 public struct Glass: Sendable {
+    var isClear = false
+    var isIdentity = false
     public static let regular = Glass()
+    public static let clear = Glass(isClear: true)
+    public static let identity = Glass(isIdentity: true)
 }
 
 public struct ContentTransition: Sendable {

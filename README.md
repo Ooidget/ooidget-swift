@@ -275,6 +275,12 @@ the host has it.
   focus and an edit under way: what has the same place among its siblings goes on (while the button is down the
   replacement waits; an open menu keeps its old choices, and picks by value). It is for apps that make their interface
   as they run, and the adapters do not use it.
+- **`08-draw-list-glass`**: draw commands for glass and materials (`glass`: two blurs, levels and a bend at the edge,
+  applied to what shows under an outline, open groups and layers included) and for a group blurred as one (`pushBlur`,
+  `popBlur`). Under a card frame only the pixels under the outline are read back, what is still queued there first.
+  `OOIDGET_UI_FRAME_DUMP` writes each frame of a window to a file, for `tools/gl_glass.sh`, the test of that path.
+  Reading through groups and layers is written for Linux only. Like every draw list, none of it is drawn on a Skia
+  frame, which refuses the list.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -354,7 +360,39 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   standard error, at anything else; `scaleEffect` scales what is painted, not what is hit, clipped or an AppKit view
   placed; `fileImporter`'s content types only choose between folders and files. Not tried on Apple platforms, where some
   of its stand-ins for Foundation's types are likely to clash.
-- **Stands in:** the spinner is still; `glassEffect` and materials are flat veils; corners are circular; no scroll bars;
+- **Glass and materials:** `glassEffect` (`.regular`, `.clear`), the `Material` styles, menu and popover panels and the
+  toolbar's capsule blur and recolor what the window drew under them, and glass bends it near the edge. `.blur(radius:)`
+  and `RadialGradient` are real. **They are not yet within any limit that holds everywhere** (below). The pictures and
+  scripts behind every number here are in tango's `tasks/mac/glass-probe/` and `tasks/linux/glass-timing/`.
+  - **Cost:** the filtering is on the CPU, also where the window is drawn on the graphics card (the pixels under each
+    surface are read back), and is done again each time the window is drawn. On a CPU bitmap at 1x: 0.15 ms for a 44 pt
+    round button, 1.9 ms for a 700 by 36 pt bar, 4 ms for 600 by 90 pt, 15 ms for a 660 by 690 pt menu. One frame of
+    Tango's Welcome window (1000 by 578) with its carousel moving, 4 glass surfaces: 40 ms on the CPU (9 ms of it
+    glass, 19 ms `.blur`), 57 to 65 ms on an RTX 5080 (9 ms glass, 45 to 53 ms `.blur`), 72 to 74 ms on a Ryzen's
+    graphics (12, 58 to 60) and 99 to 108 ms on llvmpipe (12, 70 to 76). `.blur` is slow on the card because the host
+    reads a whole window-sized surface back for each blurred group.
+  - **A blur's radius** is its Gaussian's standard deviation in macOS 27.2's own renders for `.blur(radius:)` (10 fits
+    10.0 pt), a shadow (10 fits 10.0), the materials (60 fits 54 to 62 pt; ultra thick in light is too faint to fit)
+    and the sharp part of `.regular` glass (5 fits 5.5 to 6). `.clear` does not follow it: SwiftUI asks 5.56 and the
+    pictures need about 10 and 20 pt, so its blurs are only fitted. Shadows of views that are not glass are still drawn
+    with half their radius, which is too tight.
+  - **Fit.** The recipe was fitted to the Mac's offscreen renders over flat, checkered, striped and edged backdrops. A
+    limit of 99.5% within 8/255 was set afterwards, from those same pictures, on each surface's face only (inside the
+    bent rim: a quarter of a 44 pt circle, 44% of an 80 pt capsule, 97% of a material) and without the striped
+    backdrops. Even so a 24 pt capsule (10/255), a 44 pt circle (15) and a 140 pt pane (22) miss it. Whole surfaces,
+    rim included, reach 83/255 over stripes.
+  - **Held out.** Pictures of the Mac's screen, taken afterwards. Glass over gray content comes out pixel for pixel as
+    offscreen, so there they test nothing new. Over saturated colors they differ by up to 95/255: the screen does the
+    color math in Display P3, the adapters in sRGB. Materials carry a tint from the desktop (7 to 11/255 over neutral
+    backdrops, 19 for `.bar` in dark). **The real popover and menu are glass on macOS 27 and match nothing here:** face
+    differences of 41 to 142/255.
+  - **Not drawn:** the bleed (tried, it did not bring the edge closer), the highlight around the edge, `.clear`'s inner
+    shadow, the vibrancy of words on glass, `Glass.tint` and `interactive`, merging in a `GlassEffectContainer`, and
+    adapting to how bright the backdrop is. The bend is weaker than the amount macOS gives its filter, which at the rim
+    of `.regular` matches the pictures worse (6.1 to 8.2 against 4.6 to 6.4 of 255); for `.clear` the two are alike.
+  - A Mac's window, sidebar and title bar materials show the desktop behind the window, which a Wayland client cannot
+    see, so they are opaque colors here.
+- **Stands in:** the spinner is still; corners are circular; no scroll bars;
   a security-scoped URL grants nothing (`false`); `openWindow` only says on stderr that it cannot;
   the clipboard is written to the system's but read only for what this process wrote; fonts are Inter and JetBrains
   Mono (from `OOIDGET_ADAPTER_FONTS` or the system's); a symbol with no drawing is a crossed box.
@@ -369,8 +407,8 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
   bordered buttons, switches and empty views. A symbol takes the room its `SymbolDrawing.sizes` give at the nearest
   point size (the app measures them where the real symbol is; numbers only), else a square of the font's size; a label's
-  symbol stands in a column of a form or sidebar as a Mac sets it. Everything else (toolbar, sidebar material, selection,
-  menus, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing.
+  symbol stands in a column of a form or sidebar as a Mac sets it. Everything else (the toolbar's layout, selection,
+  menus' measures, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing.
 - **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
   some tens of controls; about 3 ms with 500 flat buttons in a scroll view; about 1 ms with 500 AppKit views drawing a
   box each. Every change resolves the whole SwiftUI view and draws every AppKit view.

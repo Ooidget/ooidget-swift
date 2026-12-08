@@ -35,5 +35,11 @@ if command -v dbus-run-session >/dev/null && python3 -c 'from gi.repository impo
 else
     echo "test.sh: libsecret is not tried: it needs dbus-run-session and python3's gi" >&2
 fi
+# glass in a real window, on the CPU and by OpenGL ES, under a headless compositor
+if command -v cage >/dev/null; then
+    with_timeout tools/gl_glass.sh
+else
+    echo "test.sh: glass in a window (on the graphics card's path too) is not tried: it needs cage" >&2
+fi
 with_timeout Examples/Hello/build.sh snapshot "$shots" </dev/null
 [ "$(find "$shots" -name "*.png" | wc -l)" -eq 4 ] || { echo "test.sh: Hello drew not its 4 pictures" >&2; exit 1; }

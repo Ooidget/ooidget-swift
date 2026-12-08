@@ -97,6 +97,7 @@ import OoidgetKit
             return
         }
         stale = false
+        host.paintsBackground = !sequence(first: self as NSView, next: \.superview).contains { $0 is _MaterialBacked }
         let frame = host.render(size: bounds.size, isDark: dark)
         drawn = frame
         drawnAt = (bounds.size, dark)

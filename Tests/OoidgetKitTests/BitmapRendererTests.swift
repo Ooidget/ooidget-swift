@@ -1,6 +1,7 @@
 #if canImport(OoidgetCoreGraphics)
     import Foundation
     import OoidgetCoreGraphics
+    import OoidgetQuartzCore
     import Testing
 
     @testable import OoidgetKit
@@ -16,6 +17,104 @@
         private func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
             let at = y * image.bytesPerRow + x * 4
             return Array(image.pixels[at..<at + 4])
+        }
+
+        /// The luma of what it sees, so that what that is shows in one number.
+        private var gray: Backdrop {
+            var made = Backdrop()
+            made.saturation = 0
+            return made
+        }
+
+        private func half(_ x: Int) -> CGPath {
+            CGPath(rect: CGRect(x: x, y: 0, width: 16, height: 32), transform: nil)
+        }
+
+        /// A white bitmap with a red band across its middle, which `draw` goes on from.
+        private func onRed(_ draw: (CGContext) -> Void) throws -> CGImage {
+            let context = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue, size: 32))
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+            draw(context)
+            return try #require(context.makeImage())
+        }
+
+        private func red(_ context: CGContext) {
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 8, width: 32, height: 16))
+        }
+
+        @Test func aBackdropRecolorsWhatIsUnderItsOutlineOnly() throws {
+            try host.with { _, _ in
+                var darkened = Backdrop()
+                darkened.sigma = 4
+                darkened.black = 0.2
+                darkened.slope = 0.6
+                let image = try onRed { context in
+                    context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+                    context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+                    // (drawn into the pixels before the backdrop is asked for)
+                    _ = context.makeImage()
+                    context._backdrop(half(0), darkened)
+                }
+                // (black taken to a fifth of white, as opaque and as bright in a corner as in the middle: nothing past
+                //  the outline's box is blurred in)
+                for (x, y) in [(0, 0), (8, 16)] {
+                    let p = pixel(image, x, y)
+                    #expect(abs(Int(p[0]) - 51) <= 1 && p[1] == p[0] && p[2] == p[0] && p[3] == 255)
+                }
+                #expect(pixel(image, 24, 16) == [0, 0, 0, 255])
+            }
+        }
+
+        @Test func aBackdropInAFadedLayerSeesTheLayerAndWhatIsUnderIt() throws {
+            try host.with { _, _ in
+                let image = try onRed { context in
+                    context.setAlpha(0.5)
+                    context.beginTransparencyLayer(auxiliaryInfo: nil)
+                    context.setAlpha(1)
+                    red(context)
+                    context._backdrop(half(0), gray)
+                    context.endTransparencyLayer()
+                }
+                // (on the left the gray of red, 54, half over the white; on the right the red half over it; above the
+                //  red the white seen through both)
+                for channel in 0..<3 { #expect(abs(Int(pixel(image, 8, 16)[channel]) - 155) <= 2) }
+                #expect(pixel(image, 24, 16)[0] == 255 && abs(Int(pixel(image, 24, 16)[1]) - 127) <= 1)
+                #expect(pixel(image, 8, 2) == [255, 255, 255, 255])
+            }
+        }
+
+        @Test func aBackdropInABlurredGroupSeesWhatIsUnderTheGroup() throws {
+            try host.with { _, _ in
+                let image = try onRed { context in
+                    red(context)
+                    context.painter.pushBlur(sigma: 0.5)
+                    context.painter.glass(ListPath.rounded(CGRect(x: 0, y: 0, width: 16, height: 32), 0), gray)
+                    context.painter.popBlur()
+                }
+                // (the band was drawn before the group: seen from inside it)
+                let p = pixel(image, 7, 16)
+                #expect(abs(Int(p[0]) - 54) <= 2 && p[1] == p[0] && p[2] == p[0])
+            }
+        }
+
+        @Test func aBlurredGroupShowsADrawingAppendedToItWhole() throws {
+            try host.with { _, _ in
+                // (as an AppKit view's drawing is: another context's list)
+                let other = CGContext()
+                other.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+                other.fill(CGRect(x: 8, y: 8, width: 16, height: 16))
+                other.finish()
+                let image = try onRed { context in
+                    context.painter.pushBlur(sigma: 1)
+                    context.painter.append(other.painter.bytes, reaching: CGRect(x: 8, y: 8, width: 16, height: 16))
+                    context.painter.popBlur()
+                }
+                #expect(pixel(image, 16, 16) == [0, 0, 255, 255])
+                // (softened across its edge)
+                #expect(pixel(image, 7, 16)[0] > 40 && pixel(image, 7, 16)[0] < 215)
+            }
         }
 
         @Test func aFilledRectIsDrawnWhereCoreGraphicsPutsIt() throws {
@@ -179,6 +278,55 @@
                 other.draw(picture, in: CGRect(x: 0, y: 0, width: 4, height: 4))
                 let turned = try #require(other.makeImage())
                 #expect(pixel(turned, 2, 0)[2] > 200 && pixel(turned, 2, 3)[0] > 200)
+            }
+        }
+
+        /// A flipped root's picture is the screen's turned over whole, a layer's contents with it.
+        @Test func theContentsOfAFlippedLayersPictureTurnWithIt() throws {
+            try host.with { _, _ in
+                // (red above blue)
+                let picture = try #require(
+                    CGImage(straightRGBA: [255, 0, 0, 255, 0, 0, 255, 255], width: 1, height: 2))
+                let root = CALayer()
+                root.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+                root.isGeometryFlipped = true
+                let shown = CALayer()
+                shown.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+                shown.contents = picture
+                root.addSublayer(shown)
+                let context = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue))
+                root.render(in: context)
+                let image = try #require(context.makeImage())
+                #expect(pixel(image, 4, 0)[2] > 200 && pixel(image, 4, 0)[0] < 60)
+                #expect(pixel(image, 4, 7)[0] > 200 && pixel(image, 4, 7)[2] < 60)
+            }
+        }
+
+        /// As Core Animation: `render(in:)` draws a layer in its own space, its own `isGeometryFlipped` not applied, so
+        /// a flipped root with a part at its top comes out at the bitmap bottom. (Upstream reads what is behind a view
+        /// that way.) A flip inside the tree is applied.
+        @Test func aFlippedLayerRendersInItsOwnSpace() throws {
+            try host.with { _, _ in
+                let root = CALayer()
+                root.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+                root.isGeometryFlipped = true
+                let top = CALayer()
+                top.frame = CGRect(x: 0, y: 0, width: 8, height: 2)
+                top.backgroundColor = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+                root.addSublayer(top)
+                let direct = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue))
+                root.render(in: direct)
+                let own = try #require(direct.makeImage())
+                #expect(pixel(own, 4, 7) == [255, 0, 0, 255])
+                #expect(pixel(own, 4, 0) == [0, 0, 0, 0])
+                let outer = CALayer()
+                outer.frame = root.frame
+                outer.addSublayer(root)
+                let held = try #require(bitmap(CGImageAlphaInfo.premultipliedLast.rawValue))
+                outer.render(in: held)
+                let shown = try #require(held.makeImage())
+                #expect(pixel(shown, 4, 0) == [255, 0, 0, 255])
+                #expect(pixel(shown, 4, 7) == [0, 0, 0, 0])
             }
         }
 

@@ -173,10 +173,23 @@ extension CGContext {
 
     /// Whether y goes down where this context is shown (or in its bitmap, as it is read from the top): the transform
     /// keeps the list's turn (y down), rotated or not.
-    package var _yGoesDown: Bool { device.a * device.d - device.b * device.c > 0 }
+    package var _yGoesDown: Bool { (device.a * device.d - device.b * device.c > 0) != state.mirrored }
+
+    /// From here until the state is restored, what is drawn is the screen turned top for bottom: what keeps itself
+    /// upright on screen (a layer's contents and text) turns with it.
+    package func _mirrorScreen() { state.mirrored.toggle() }
 
     /// What fills and lines are multiplied by now (`setAlpha`).
     package var _alpha: Double { state.alpha }
+
+    /// `_backdrop`, once the outline is in the draw list's space. (The bend and blur are not scaled by the context's
+    /// transform: what draws popovers has none.)
+    func _show(_ outline: ListPath, _ backdrop: Backdrop) {
+        painter.glass(outline, backdrop)
+        // (a bitmap redraws what is reached)
+        reaches(outline, pad: 1)
+        drawn()
+    }
 
     /// A picture in a rect, upright where y goes up (the transform turns the space over; one that does not shows it
     /// upside down, as Core Graphics' does). The window or bitmap that shows the list is given the picture's file under the

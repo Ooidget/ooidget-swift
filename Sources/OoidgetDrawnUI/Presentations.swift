@@ -146,9 +146,7 @@ extension Context {
     let left = max(4, min(Double(menu.origin.x), Double(all.width) - whole - 4))
     let y = max(4, min(Double(menu.origin.y), Double(all.height) - height - 4))
     let panel = CGRect(x: left, y: y, width: whole, height: height)
-    canvas.shadow(panel, radius: 10, alpha: 0.25, blur: 20, y: 6)
-    canvas.fill(panel, canvas.pick((0xf4f4f4, 0.98), (0x2f2f31, 0.98)), radius: 10)
-    canvas.border(panel, canvas.pick((0x000000, 0.1), (0xffffff, 0.14)), radius: 10, width: 0.5)
+    canvas.floatingPanel(panel, .menu, radius: 10, shadow: (alpha: 0.25, blur: 20, y: 6))
     canvas.region("menu", panel) { $0.blocks = true }
     for (index, item) in menu.items.enumerated() {
         let x = left + width * Double(places[index].column)
@@ -211,8 +209,6 @@ extension Context {
     let panel = CGRect(
         x: min(max(x, 8), max(8, all.width - width - 8)).rounded(),
         y: min(max(y, 8), max(8, all.height - height - 8)).rounded(), width: width, height: height)
-    canvas.shadow(panel, radius: 10, alpha: 0.3, blur: 24, y: 8)
-    canvas.fill(panel, canvas.pick((0xf6f6f6, 1), (0x2c2c2e, 1)), radius: 10)
+    canvas.floatingPanel(panel, .popover, radius: 10, shadow: (alpha: 0.3, blur: 24, y: 8))
     canvas.clipped(panel, radius: 10) { canvas in presentation.node.place(panel, &canvas) }
-    canvas.border(panel, canvas.pick((0x000000, 0.12), (0xffffff, 0.16)), radius: 10, width: 0.5)
 }

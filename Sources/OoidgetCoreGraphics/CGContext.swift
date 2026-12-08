@@ -11,6 +11,8 @@ public final class CGContext {
 
     struct State {
         var matrix: Matrix = (1, 0, 0, 1, 0, 0)
+        /// Whether what is drawn is a mirror image of the screen, top for bottom (`_mirrorScreen`).
+        var mirrored = false
         /// What fills, lines and shadows are multiplied by (`setAlpha`).
         var alpha = 1.0
         var dash: (phase: CGFloat, lengths: [CGFloat])?

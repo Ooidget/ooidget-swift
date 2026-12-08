@@ -95,14 +95,11 @@ extension Text {
 // MARK: Materials and styles
 
 extension ShapeStyle where Self == Material {
-    private static func material(_ opacity: Double) -> Material {
-        Material(_color: Color(nsColor: .windowBackgroundColor).opacity(opacity))
-    }
-    public static var ultraThinMaterial: Material { material(0.5) }
-    public static var thinMaterial: Material { material(0.65) }
-    public static var regularMaterial: Material { material(0.8) }
-    public static var thickMaterial: Material { material(0.9) }
-    public static var ultraThickMaterial: Material { material(0.96) }
+    public static var ultraThinMaterial: Material { .init(.ultraThin) }
+    public static var thinMaterial: Material { .init(.thin) }
+    public static var regularMaterial: Material { .init(.regular) }
+    public static var thickMaterial: Material { .init(.thick) }
+    public static var ultraThickMaterial: Material { .init(.ultraThick) }
 }
 extension ShapeStyle where Self == HierarchicalShapeStyle {
     public static var separator: HierarchicalShapeStyle { .init(_color: .separator) }
@@ -112,17 +109,22 @@ extension ShapeStyle where Self == Color {
     public static var background: Color { Color(nsColor: .windowBackgroundColor) }
 }
 
-/// A gradient out from a point: drawn as one down the box from the centre's colour to the edge's.
+/// A gradient out from a point, from `startRadius` to `endRadius`.
 public struct RadialGradient: ShapeStyle {
-    let gradient: LinearGradient
+    let stops: [Gradient.Stop]
+    let center: UnitPoint
+    let startRadius, endRadius: CGFloat
     public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {
-        gradient = LinearGradient(colors: colors, startPoint: center, endPoint: .bottom)
+        self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius)
     }
     public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {
-        self.gradient = LinearGradient(stops: gradient.stops, startPoint: center, endPoint: .bottom)
+        stops = gradient.stops
+        self.center = center
+        self.startRadius = startRadius
+        self.endRadius = endRadius
     }
-    public var _color: Color { gradient._color }
-    public var _gradient: LinearGradient? { gradient }
+    public var _color: Color { stops.first?.color ?? .clear }
+    public var _radial: RadialGradient? { self }
 }
 
 extension Alignment {

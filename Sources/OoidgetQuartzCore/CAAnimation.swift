@@ -78,10 +78,11 @@ open class CARenderer: NSObject, @unchecked Sendable {
         let height = texture.height
         let row = width * 4
         guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return }
+        // (`_render`: a renderer applies the root's own `isGeometryFlipped`, which `render(in:)` does not)
         // (what the tree draws, said first: it costs little beside rasterizing it, shadows and all)
         let recording = CGContext()
         recording.translateBy(x: -bounds.minX, y: -bounds.minY)
-        layer.render(in: recording)
+        layer._render(in: recording, own: nil)
         recording.finish()
         let list = recording.painter.bytes
         let state = _CGRasterizer.generation
@@ -101,7 +102,7 @@ open class CARenderer: NSObject, @unchecked Sendable {
                     space: space, bitmapInfo: info)
             else { return false }
             context.translateBy(x: -bounds.minX, y: -bounds.minY)
-            layer.render(in: context)
+            layer._render(in: context, own: nil)
             return context.data != nil && !context._drawFailed
         }
         guard drawn else { return }

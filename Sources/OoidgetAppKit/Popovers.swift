@@ -3,8 +3,11 @@ public import Foundation
 // A popover is a window of its own on a Mac. Here it is a layer of the window it hangs from: drawn over the content,
 // given the pointer first, and, for a transient one, closed by a press outside it or by Escape.
 
+/// A view that draws a material under what it holds, which must then not paint over all of it.
+package protocol _MaterialBacked: NSView {}
+
 /// The layer a popover is drawn in: the window's whole content, with the panel and its view somewhere on it.
-final class PopoverLayer: NSView {
+final class PopoverLayer: NSView, _MaterialBacked {
     /// Held until it is closed: a popover that is shown stays, though whoever made it lets go, as on a Mac.
     var popover: NSPopover?
     /// The panel's box, from the layer's top left.
@@ -16,13 +19,18 @@ final class PopoverLayer: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let dark = effectiveAppearance._isDark
         let box = CGPath(roundedRect: panel, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        // (the shadow outside the panel only: the material lets what is under it through)
         context.saveGState()
+        context.addPath(CGPath(rect: panel.insetBy(dx: -60, dy: -60), transform: nil))
+        context.addPath(box)
+        context.clip(using: .evenOdd)
         context.setShadow(
             offset: CGSize(width: 0, height: 6), blur: 20, color: NSColor(white: 0, alpha: 0.28).cgColor)
-        context.setFillColor(NSColor(white: dark ? 0.17 : 0.97, alpha: 1).cgColor)
+        context.setFillColor(NSColor(white: 0, alpha: 1).cgColor)
         context.addPath(box)
         context.fillPath()
         context.restoreGState()
+        context._backdrop(box, .material(.popover, dark: dark))
         context.setStrokeColor(NSColor(white: dark ? 1 : 0, alpha: 0.14).cgColor)
         context.setLineWidth(0.5)
         context.addPath(box)

@@ -12,6 +12,11 @@ enum Drawn: Equatable, CustomStringConvertible {
     case stroke(Shape, width: Float, cap: UInt8, join: UInt8, Paint)
     case shadow(Shape, sigma: Float, dx: Float, dy: Float, colour: UInt32)
     case text(x: Float, baseline: Float, size: Float, colour: UInt32, family: String, words: String)
+    case backdrop(Shape, sigma: Float)
+    /// A glass or material: `Backdrop.numbers`.
+    case glass(Shape, [Float])
+    case pushBlur(CGRect, sigma: Float)
+    case popBlur
 
     struct Shape: Equatable {
         var evenOdd: Bool
@@ -122,6 +127,13 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let family = string()
                 found.append(
                     .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
+            case 12: found.append(.backdrop(shape(), sigma: number()))
+            case 13: found.append(.glass(shape(), (0..<13).map { _ in number() }))
+            case 14:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                found.append(.pushBlur(area, sigma: number()))
+            case 15: found.append(.popBlur)
             default: fatalError("not a command")
             }
         }

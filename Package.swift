@@ -43,7 +43,7 @@ if appleNamedModules {
     package.targets.first { $0.name == "OoidgetKit" }!.dependencies.append("OoidgetCoreGraphics")
     package.targets.first { $0.name == "OoidgetKitTests" }!.dependencies += [
         "OoidgetCoreGraphics", "ImageIO", "CryptoKit", "CoreLocation", "ModelIO", "MetalKit", "AVFoundation",
-        "IOSurface", "CoreMedia",
+        "IOSurface", "CoreMedia", "OoidgetQuartzCore",
     ]
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",

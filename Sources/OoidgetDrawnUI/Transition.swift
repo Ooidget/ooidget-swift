@@ -157,7 +157,7 @@ extension PaintCanvas {
             pictures.formUnion(likeness.pictures)
             clipped(likeness.visible) { canvas in
                 let look = TransitionLook(transition.removal, presence: presence, in: likeness.rect)
-                canvas.transitioned(look) { $0.painter.append(likeness.bytes) }
+                canvas.transitioned(look) { $0.painter.append(likeness.bytes, reaching: likeness.rect) }
             }
         }
     }

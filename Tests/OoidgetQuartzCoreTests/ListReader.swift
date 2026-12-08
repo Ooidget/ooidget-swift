@@ -13,6 +13,11 @@ enum Drawn: Equatable, CustomStringConvertible {
     case stroke(Shape, width: Float, cap: UInt8, join: UInt8, Paint)
     case shadow(Shape, sigma: Float, dx: Float, dy: Float, colour: UInt32)
     case text(x: Float, baseline: Float, size: Float, colour: UInt32, family: String, words: String)
+    case backdrop(Shape, sigma: Float)
+    /// A glass or material: `Backdrop.numbers`.
+    case glass(Shape, [Float])
+    case pushBlur(CGRect, sigma: Float)
+    case popBlur
     /// A picture: its rect in the list's own space after every transform pushed round it, the y its first row is drawn
     /// at there (the list draws a picture's first row at its rect's smaller y), and its name.
     case image(CGRect, firstRow: CGFloat, name: String)
@@ -142,6 +147,13 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
                 let first = CGPoint(x: rect.minX, y: rect.minY).applying(transforms.last!).y
                 found.append(.image(rect.applying(transforms.last!), firstRow: first, name: name))
+            case 12: found.append(.backdrop(shape(), sigma: number()))
+            case 13: found.append(.glass(shape(), (0..<13).map { _ in number() }))
+            case 14:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                found.append(.pushBlur(area, sigma: number()))
+            case 15: found.append(.popBlur)
             default: fatalError("not a command")
             }
         }

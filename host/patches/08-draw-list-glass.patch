@@ -1,0 +1,399 @@
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -256,6 +256,9 @@
+         case Command::text: return text(in);
+         case Command::image: return image(in);
+         case Command::backdrop: return backdrop(in);
++        case Command::glass: return glass(in);
++        case Command::pushBlur: return pushBlur(in);
++        case Command::popBlur: return pop(Command::pushBlur);
+         }
+         throw std::invalid_argument("a draw list has an unknown command");
+     }
+@@ -265,7 +268,10 @@
+     {
+         if (pushed == Command::pushTransform) c.popTransform();
+         else if (pushed == Command::pushOpacity) c.popOpacity();
+-        else c.unclip();
++        else if (pushed == Command::pushBlur) {
++            if (grouped_.back()) c.popGroup();
++            grouped_.pop_back();
++        } else c.unclip();
+     }
+     void pop(Command pushed)
+     {
+@@ -375,6 +381,33 @@
+         c.backdrop(outline, sigma, unchanged);
+     }
+ 
++    // (a glass or a material: Canvas::glass says what the numbers do)
++    void glass(Reader& in)
++    {
++        const ListPath path = in.path();
++        Canvas::Glass g;
++        g.sigma = in.sigma();
++        g.wide = in.sigma();
++        for (float* value : { &g.lift, &g.mix, &g.black, &g.slope, &g.saturation, &g.curve, &g.floor, &g.cap, &g.bend, &g.width, &g.early })
++            *value = in.number();
++        std::vector<float> outline;
++        for (const auto& v : path.verbs)
++            if (v.kind == 0 || v.kind == 1) outline.insert(outline.end(), { v.p[0], v.p[1] });
++        c.glass(outline, g);
++    }
++
++    // (a canvas that has no groups draws what follows as it is: nothing to pop then)
++    void pushBlur(Reader& in)
++    {
++        const float x = in.number(), y = in.number(), w = in.number(), h = in.number();
++        const float sigma = in.sigma();
++        static constexpr std::array<float, 20> unchanged{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
++        grouped_.push_back(c.pushFilter(sigma, unchanged, {}, { x, y, w, h }));
++        open_.push_back(Command::pushBlur);
++    }
++
++    std::vector<bool> grouped_;
++
+     Canvas& c;
+     ooidget_ui::ShapePainter shapes;
+     const ListAssets& assets_;
+@@ -400,6 +433,9 @@
+     case Command::text: numbers(3), in.take<uint16_t>(), in.take<uint8_t>(), in.take<uint32_t>(), in.string(), in.string(); return;
+     case Command::image: numbers(4), in.take<uint8_t>(), in.number(), in.string(); return;
+     case Command::backdrop: in.path(), in.sigma(); return;
++    case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
++    case Command::pushBlur: numbers(4), in.sigma(); return;
++    case Command::popBlur:
+     case Command::popTransform:
+     case Command::popOpacity:
+     case Command::unclip: return;
+@@ -414,10 +450,14 @@
+     case Command::popTransform: return Command::pushTransform;
+     case Command::popOpacity: return Command::pushOpacity;
+     case Command::unclip: return Command::clip;
++    case Command::popBlur: return Command::pushBlur;
+     default: return std::nullopt;
+     }
+ }
+-bool isPush(Command command) { return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip; }
++bool isPush(Command command)
++{
++    return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur;
++}
+ }
+ 
+ void validateList(const uint8_t* bytes, size_t length)
+diff --git a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -30,6 +30,9 @@
+     text,   // x, baseline, size, u16 weight, u8 italic, colour, string family, string text
+     image,   // x y w h, u8 mode (0 stretch, 1 aspect fill, 2 aspect fit), alpha, string asset
+     backdrop,   // path (lines only), sigma: what is drawn so far under it, blurred
++    glass,   // path (lines only), Canvas::Glass's 13 numbers: what shows under it, blurred, recoloured and bent
++    pushBlur,   // x y w h (all it can reach), sigma: what follows, blurred as one
++    popBlur,
+ };
+ 
+ // The encoded pictures (PNG, JPEG) the lists name.
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -679,7 +679,18 @@
+     unclipTo(0);   // never an unbalanced frame (it would show nothing)
+     if (skFrame && !offscreen) showSkiaFrame();
+     auto result = target->EndDraw();
++    // OOIDGET_UI_FRAME_DUMP: each frame of a window written to the file named, as drawn (on the card, when it is there):
++    // width and height as uint32, then premultiplied BGRA. For tests.
++    static const char* const dump = std::getenv("OOIDGET_UI_FRAME_DUMP");
++    if (dump && !offscreen) captureNext = true;
+     if (SUCCEEDED(result) && captureNext) captureFrame();
++    if (dump && !offscreen && SUCCEEDED(result))
++        if (FILE* out = std::fopen(dump, "wb")) {
++            std::fwrite(&capturedW, sizeof capturedW, 1, out);
++            std::fwrite(&capturedH, sizeof capturedH, 1, out);
++            std::fwrite(captured.data(), 4, captured.size(), out);
++            std::fclose(out);
++        }
+     if (SUCCEEDED(result) && keepFrameNext) keepFrame();
+     result = present(result);
+     if (FAILED(result)) {
+@@ -2807,6 +2818,128 @@
+     clipPath(P);
+     D2D1_MATRIX_3X2_F view;
+     target->GetTransform(&view);
++    target->SetTransform(D2D1::Matrix3x2F::Identity());
++    target->DrawBitmap(made.Get(), D2D1::RectF(x0 / s, y0 / s, x1 / s, y1 / s), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);   // (over what was there: the filtered copy of it)
++    target->SetTransform(view);
++    unclip();
++}
++namespace {
++// (n premultiplied BGRA pixels, w x h, blurred by sigma pixels as floats; past the box's edges counts as nothing, and
++// each pixel's colour is returned over what was found there: straight RGB, three floats a pixel. early: see Glass)
++std::vector<float> normalisedBlur(const std::vector<uint32_t>& px, int w, int h, float sigma, float saturation, float early)
++{
++    std::vector<float> f((size_t)w * h * 4);
++    for (size_t i = 0; i < px.size(); ++i) {
++        for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
++        if (early == 0) continue;
++        float* c = &f[i * 4];   // (B, G, R, A, premultiplied: white is A here)
++        const float luma = .0722f * c[0] + .7152f * c[1] + .2126f * c[2];
++        for (int k = 0; k < 3; ++k) {
++            const float v = luma + saturation * (c[k] - luma);
++            c[k] = early > 0 ? std::min(v, c[3]) : std::max(v, 0.f);
++        }
++    }
++    if (sigma >= .25f) {
++        const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
++        ooidget_ui::backdrop::BoxBlur{ f, w, h, {}, {} }.blur(d);
++    }
++    std::vector<float> rgb(px.size() * 3);
++    for (size_t i = 0; i < px.size(); ++i) {
++        const float a = f[i * 4 + 3];
++        for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = a > 0 ? f[i * 4 + 2 - k] / a : 0;
++    }
++    return rgb;
++}
++// (a glass's colours on those pixels: each keeps its own alpha)
++void recolour(std::vector<uint32_t>& px, int w, int h, float k, const Canvas::Glass& g)
++{
++    const std::vector<float> face = normalisedBlur(px, w, h, g.sigma * k, g.saturation, g.early);
++    const bool two = g.mix != 0 || g.lift != 0;
++    const std::vector<float> soft = two ? normalisedBlur(px, w, h, g.wide * k, g.saturation, g.early) : std::vector<float>();
++    const float saturation = g.early == 0 ? g.saturation : 1;
++    for (size_t i = 0; i < px.size(); ++i) {
++        float c[3];
++        for (int j = 0; j < 3; ++j) {
++            const float x = face[i * 3 + j];
++            if (!two) {
++                c[j] = x;
++                continue;
++            }
++            const float y = soft[i * 3 + j];
++            const float lifted = x + std::abs(g.lift) * ((g.lift > 0 ? std::max(x, y) : std::min(x, y)) - x);
++            c[j] = (1 - g.mix) * lifted + g.mix * y;
++        }
++        const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
++        const float a = (float)(px[i] >> 24) / 255;
++        uint32_t made = px[i] & 0xff000000u;
++        for (int j = 0; j < 3; ++j) {
++            const float v = g.black + g.slope * luma + g.slope * saturation * (c[j] - luma) - g.curve * luma * luma;
++            made |= (uint32_t)std::lround(std::clamp(std::clamp(v, g.floor, std::max(g.floor, g.cap)), 0.f, 1.f) * a * 255) << (16 - 8 * j);
++        }
++        px[i] = made;
++    }
++}
++}
++// What shows in device pixels x0, y0, W x H of the surface drawn on, premultiplied BGRA: under a group, what is in the
++// surfaces it will be laid onto, then its own; each with its open layers. False: none of it can be read.
++bool Canvas::seen(int x0, int y0, UINT W, UINT H, std::vector<uint32_t>& px)
++{
++    px.assign((size_t)W * H, 0);
++#ifdef __linux__
++    for (size_t i = 0; i < groupDepth; ++i)
++        if (!groups[i].skia && groups[i].context) groups[i].context->CopySeen(x0, y0, W, H, px.data());
++    target->CopySeen(x0, y0, W, H, px.data());
++#else
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!targetBitmap(under)) return false;
++    target->Flush();
++    std::vector<uint8_t> bytes;
++    if (!readBack(under.Get(), x0, y0, W, H, bytes)) return false;
++    memcpy(px.data(), bytes.data(), bytes.size());
++#endif
++    return true;
++}
++void Canvas::glass(const std::vector<float>& P, const Glass& g)
++{
++    if (P.size() < 6 || sk()) return;
++    float x0f = P[0], y0f = P[1], x1f = P[0], y1f = P[1];
++    for (size_t i = 0; i + 1 < P.size(); i += 2) {
++        x0f = std::min(x0f, P[i]);
++        x1f = std::max(x1f, P[i]);
++        y0f = std::min(y0f, P[i + 1]);
++        y1f = std::max(y1f, P[i + 1]);
++    }
++    Rect dev;
++    if (!(x1f > x0f) || !deviceRect({ x0f, y0f, x1f - x0f, y1f - y0f }, dev)) return;
++    const float k = dev.w / (x1f - x0f);   // (device pixels per unit, here)
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!targetBitmap(under)) return;
++    const D2D1_SIZE_U size = under->GetPixelSize();
++    const auto [x0, y0, x1, y1] = deviceSpan(dev, size);
++    if (x1 <= x0 || y1 <= y0) return;
++    const UINT W = (UINT)(x1 - x0), H = (UINT)(y1 - y0);
++    std::vector<uint32_t> px;
++    if (!seen(x0, y0, W, H, px)) return;
++    if (under->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE)
++        for (auto& v : px) v |= 0xff000000u;   // (an opaque window: its alpha whatever it holds)
++    recolour(px, (int)W, (int)H, k, g);
++    if (g.bend > 0 && g.width > 0) {   // (refraction: the map on these device pixels, the outline put on them)
++        std::vector<float> dp(P.size());
++        for (size_t i = 0; i + 1 < P.size(); i += 2) {
++            dp[i] = dev.x + (P[i] - x0f) * k;
++            dp[i + 1] = dev.y + (P[i + 1] - y0f) * k;
++        }
++        const auto map = ooidget_ui::backdrop::refractionMap(dp, x0, y0, 1, (int)W, (int)H, g.bend * k, g.width * k);
++        ooidget_ui::backdrop::displace(px, (int)W, (int)H, map, 2 * g.bend * k);
++    }
++    float dx = 96, dy = 96;
++    target->GetDpi(&dx, &dy);
++    const float s = dx / 96;
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> made;
++    if (FAILED(target->CreateBitmap(D2D1::SizeU(W, H), px.data(), W * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, dx, dy), made.GetAddressOf()))) return;
++    clipPath(P);
++    D2D1_MATRIX_3X2_F view;
++    target->GetTransform(&view);
+     target->SetTransform(D2D1::Matrix3x2F::Identity());
+     target->DrawBitmap(made.Get(), D2D1::RectF(x0 / s, y0 / s, x1 / s, y1 / s), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);   // (over what was there: the filtered copy of it)
+     target->SetTransform(view);
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -232,6 +232,18 @@
+     // RGBA, Backdrop.h) and laid back inside the outline. The Skia frame blurs with Skia's own blur, as Chrome does.
+     // refract, refractWidth (layout units, 0 none): refraction's displacement within that width of the outline (BackdropFilter.h)
+     void backdrop(const std::vector<float>& outline, float sigma, const std::array<float, 20>& matrix, float refract = 0, float refractWidth = 0);
++    // What a glass or a material does to what shows under its outline (open groups and layers included), reading only
++    // the outline's own box, its blurs normalised there. Lengths in layout units; colours on straight sRGB 0..1:
++    // face = blur(sigma), soft = blur(wide); face is lifted towards max(face, soft) (lift > 0) or min (lift < 0) by
++    // |lift|, then mixed with soft by mix; with Y its luma, out = black + slope Y + slope saturation (c - Y) - curve Y^2,
++    // held between floor and cap; then taken from up to bend further in, within width of the outline. early: 0, the
++    // saturation is part of that; else it is done before the blurs, each channel then held under white (1) or over
++    // black (-1).
++    struct Glass {
++        float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0;
++    };
++    // (Not on a Skia frame, where a draw list is refused as a whole before it gets here.)
++    void glass(const std::vector<float>& outline, const Glass& g);
+     void popOpacity();
+     // An SVG sprite font: each glyph a filled outline (SVG path data) in units where the cap height is 100 and the
+     // baseline y = 100 (y down), with its advance. Each glyph is drawn once per colour and pixel size into a sprite.
+@@ -778,6 +790,7 @@
+     bool liveClearType() const;
+     void skiaParagraph(IDWriteTextLayout* lay, const skf::Font& f, std::wstring_view s, Rect r, uint32_t c);   // (paragraph's)
+     Group& groupAt(uint8_t mode, Rect r, bool skia, bool filter);   // (pushGroup's and popGroup's)
++    bool seen(int x0, int y0, UINT W, UINT H, std::vector<uint32_t>& px);
+     bool groupSurface(Group& g, D2D1_SIZE_U size, float dx, float dy);
+     void popFiltered(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+     void popBlended(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+diff --git a/ooidget-native/compat/d2dshim_cairo.cpp b/ooidget-native/compat/d2dshim_cairo.cpp
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -2613,6 +2613,36 @@
+         impl->surfaces.push_back(std::move(s));
+     }
+ }
++// (premultiplied BGRA `from`, over `into`)
++static UINT32 laidOver(UINT32 from, UINT32 into)
++{
++    const UINT32 left = 255 - (from >> 24);
++    UINT32 made = 0;
++    for (int shift = 0; shift < 32; shift += 8) made |= std::min(255u, ((from >> shift) & 255) + (((into >> shift) & 255) * left + 127) / 255) << shift;
++    return made;
++}
++// the pixels x, y, w x h of the target's out of a picture of bw x bh lying at ox, oy in it, laid over `into`
++static void layOver(const UINT32* px, int bw, int bh, int ox, int oy, int x, int y, unsigned w, unsigned h, UINT32* into)
++{
++    for (int row = std::max(y, oy); row < std::min(y + (int)h, oy + bh); ++row)
++        for (int col = std::max(x, ox); col < std::min(x + (int)w, ox + bw); ++col) {
++            UINT32& under = into[(size_t)(row - y) * w + (col - x)];
++            under = laidOver(px[(size_t)(row - oy) * bw + (col - ox)], under);
++        }
++}
++void ID2D1DeviceContext::CopySeen(int x, int y, unsigned w, unsigned h, UINT32* into)
++{
++    if (impl->surfaces.empty() || !impl->surfaces.front().bmp) return;
++    if (gpu::Target* g = gpuOf(*this)) {
++        g->readSeen(x, y, (int)w, (int)h, (uint32_t*)into);
++        return;
++    }
++    for (Surface& s : impl->surfaces) {
++        if (!s.bmp) continue;
++        finished(s.bmp.Get());
++        layOver((const UINT32*)s.bmp->px.data(), (int)s.bmp->w, (int)s.bmp->h, s.ox, s.oy, x, y, w, h, into);
++    }
++}
+ void ID2D1DeviceContext::GetTarget(ID2D1Image** t) const
+ {
+     *t = target.Get();
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -483,6 +483,7 @@
+     void endFrame() override;
+     bool present() override;
+     void read(uint32_t* out) override;
++    void readSeen(int x, int y, int w, int h, uint32_t* into) override;
+     void clear(const D2D1_COLOR_F& c) override;
+     void fill(const Shape& s, const Brush& b, Xf xf, bool aa, int blend) override;
+     void stroke(const Shape& s, const Stroke& st, const Brush& b, Xf xf, bool aa, int blend) override;
+@@ -832,6 +833,42 @@
+     glReadPixels(0, 0, fw, fh, GL_RGBA, GL_UNSIGNED_BYTE, into.data());
+     glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
+ }
++void GlTarget::readSeen(int bx, int by, int bw, int bh, uint32_t* into)
++{
++    if (!vg || !frame) return;
++    if (dev.active == this && inFrame) {   // (what is queued, drawn first)
++        const int previous = queued;
++        flush();
++        segment();
++        queued = previous;
++    }
++    std::vector<uint8_t> in;
++    // (fb: lying at fx, fy in the target, fw x fh of its pixels; supersampled, each pixel the mean of its ss x ss)
++    const auto over = [&](const Fb& fb, int fx, int fy, int fw, int fh) {
++        const int x0 = std::max(bx, fx), y0 = std::max(by, fy), x1 = std::min(bx + bw, fx + fw), y1 = std::min(by + bh, fy + fh);
++        if (x1 <= x0 || y1 <= y0) return;
++        const int tw = (x1 - x0) * ss, th = (y1 - y0) * ss;
++        in.resize((size_t)tw * th * 4);
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
++        glPixelStorei(GL_PACK_ALIGNMENT, 4);
++        glReadPixels((x0 - fx) * ss, (y0 - fy) * ss, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, in.data());
++        const unsigned n = (unsigned)(ss * ss);
++        for (int y = y0; y < y1; ++y)
++            for (int x = x0; x < x1; ++x) {
++                unsigned sum[4] = { 0, 0, 0, 0 };
++                for (int j = 0; j < ss; ++j)
++                    for (int i = 0; i < ss; ++i)
++                        for (int c = 0; c < 4; ++c) sum[c] += in[((size_t)((y - y0) * ss + j) * tw + (x - x0) * ss + i) * 4 + c];
++                const unsigned a = sum[3] / n;
++                uint32_t& under = into[(size_t)(y - by) * bw + (x - bx)];
++                const auto part = [&](unsigned c, int shift) { return std::min(255u, c / n + (((under >> shift) & 255) * (255 - a) + 127) / 255) << shift; };
++                under = part(sum[3], 24) | part(sum[0], 16) | part(sum[1], 8) | part(sum[2], 0);
++            }
++    };
++    over(frame, 0, 0, (int)w, (int)h);
++    for (const Layer& l : layers) over(l.fb, l.x, l.y, l.w, l.h);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
++}
+ void GlTarget::read(uint32_t* out)
+ {
+     if (!vg || !frame || !out) return;
+diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -84,6 +84,9 @@
+     virtual void endFrame() = 0;
+     virtual bool present() = 0;   // the frame to the window (false: it cannot be shown - the window's frames go to the CPU)
+     virtual void read(uint32_t* bgraPremultiplied) = 0;   // the frame's pixels, back from the card
++    // What shows in the pixels x, y, w x h now, premultiplied BGRA, laid over `into`: the frame, then each layer still
++    // open where it lies. Only those pixels are read back.
++    virtual void readSeen(int x, int y, int w, int h, uint32_t* into) = 0;
+     virtual void clear(const D2D1_COLOR_F& c) = 0;
+     virtual void fill(const Shape& s, const Brush& b, Xf xf, bool aa, int blend) = 0;   // (as fill and stroke a path: no path made)
+     virtual void stroke(const Shape& s, const Stroke& st, const Brush& b, Xf xf, bool aa, int blend) = 0;
+diff --git a/ooidget-native/compat/win32/d2dshim.h b/ooidget-native/compat/win32/d2dshim.h
+--- a/ooidget-native/compat/win32/d2dshim.h
++++ b/ooidget-native/compat/win32/d2dshim.h
+@@ -961,6 +961,9 @@
+     // the target, and the frame
+     void SetTarget(ID2D1Image* t);
+     void GetTarget(ID2D1Image** t) const;
++    // (Linux) What shows in its target's pixels x, y, w x h now, premultiplied BGRA, laid over `into`: the target and,
++    // over it, every layer still open, each as drawn (its opacity is for when it is popped).
++    void CopySeen(int x, int y, unsigned w, unsigned h, UINT32* into);
+     void BeginDraw();
+     HRESULT EndDraw(void* = nullptr, void* = nullptr);
+     HRESULT Flush(void* = nullptr, void* = nullptr)

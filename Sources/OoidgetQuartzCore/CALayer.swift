@@ -346,8 +346,18 @@ open class CALayer {
 
     // MARK: Drawing
 
-    /// The layer and what it holds, in its own space at `ctx`'s current transform.
-    open func render(in ctx: CGContext) { _render(in: ctx, own: nil) }
+    /// The layer and what it holds, in its own space at `ctx`'s current transform. As Core Animation's, the layer's
+    /// own `isGeometryFlipped` is not applied (those of the layers in it are).
+    open func render(in ctx: CGContext) {
+        ctx.saveGState()
+        // (undoes the turn `_render` makes for the layer's own flag, which turns the whole picture over: contents too)
+        if isGeometryFlipped {
+            ctx.concatenate(flip)
+            ctx._mirrorScreen()
+        }
+        _render(in: ctx, own: nil)
+        ctx.restoreGState()
+    }
 
     /// The layer's rounded bounds, as an outline in its space: the corners `maskedCorners` names rounded (min y is the
     /// side y starts from in the layer's space).

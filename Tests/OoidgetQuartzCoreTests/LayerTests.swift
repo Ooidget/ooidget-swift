@@ -17,6 +17,16 @@ private func drawn(_ layer: CALayer) -> [Drawn] {
     return Drawn.read(context.painter.bytes)
 }
 
+/// A layer inside a plain one: a flip of the layer drawn itself means nothing to `render(in:)`, as on a Mac
+/// (tango tasks/mac/ca-probe).
+private func held(_ layer: CALayer) -> CALayer {
+    let wrapper = CALayer()
+    wrapper.bounds = layer.bounds
+    layer.position = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+    wrapper.addSublayer(layer)
+    return wrapper
+}
+
 private func near(_ a: CGRect, _ b: CGRect) -> Bool {
     abs(a.minX - b.minX) < 1e-3 && abs(a.minY - b.minY) < 1e-3 && abs(a.width - b.width) < 1e-3
         && abs(a.height - b.height) < 1e-3
@@ -128,7 +138,8 @@ private func near(_ a: CGRect, _ b: CGRect) -> Bool {
         #expect(near(drawn(root).fills[0].0, CGRect(x: 10, y: 10, width: 20, height: 20)))
         #expect(drawn(root).fills[0].1 == .solid(redBits))
         root.isGeometryFlipped = true
-        #expect(near(drawn(root).fills[0].0, CGRect(x: 10, y: 20, width: 20, height: 20)))
+        #expect(near(drawn(root).fills[0].0, CGRect(x: 10, y: 10, width: 20, height: 20)))
+        #expect(near(drawn(held(root)).fills[0].0, CGRect(x: 10, y: 20, width: 20, height: 20)))
         child.isHidden = true
         #expect(drawn(root).isEmpty)
         child.isHidden = false
@@ -233,7 +244,7 @@ private func near(_ a: CGRect, _ b: CGRect) -> Bool {
         shape.bounds = CGRect(x: 0, y: 0, width: 40, height: 40)
         shape.path = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil)
         shape.isGeometryFlipped = true
-        #expect(near(drawn(shape).fills[0].0, CGRect(x: 0, y: 30, width: 10, height: 10)))
+        #expect(near(drawn(held(shape)).fills[0].0, CGRect(x: 0, y: 30, width: 10, height: 10)))
     }
 
     @Test func aMaskClipsToItsShape() {

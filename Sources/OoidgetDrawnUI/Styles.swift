@@ -77,19 +77,29 @@ public protocol ShapeStyle: Sendable {
     /// The colour it comes to (a gradient's first).
     var _color: Color { get }
     var _gradient: LinearGradient? { get }
+    /// Which material; nil for a style that paints.
+    var _material: _MaterialKind? { get }
+    /// A gradient out from a point.
+    var _radial: RadialGradient? { get }
 }
 
 extension ShapeStyle {
     public var _gradient: LinearGradient? { nil }
+    public var _material: _MaterialKind? { nil }
+    public var _radial: RadialGradient? { nil }
     public func opacity(_ value: Double) -> AnyShapeStyle { AnyShapeStyle(_color.opacity(value)) }
 }
 
 public struct AnyShapeStyle: ShapeStyle {
     public let _color: Color
     public let _gradient: LinearGradient?
+    public let _material: _MaterialKind?
+    public let _radial: RadialGradient?
     public init<S: ShapeStyle>(_ style: S) {
         _color = style._color
         _gradient = style._gradient
+        _material = style._material
+        _radial = style._radial
     }
 }
 
@@ -181,12 +191,18 @@ extension ShapeStyle where Self == TintShapeStyle {
     public static var tint: TintShapeStyle { .init() }
 }
 
-/// A bar's material: here a veil of the window's colour, nothing behind it blurred.
+/// A material: what is under a shape filled with it shows through, blurred and tinted. Where only a color can go
+/// (words, a line) it is the window's, as much of it as the material hides.
 public struct Material: ShapeStyle {
-    public let _color: Color
+    let kind: _MaterialKind
+    init(_ kind: _MaterialKind) { self.kind = kind }
+    public var _color: Color {
+        Color(nsColor: .windowBackgroundColor).opacity(1 - Backdrop.material(kind, dark: false).slope)
+    }
+    public var _material: _MaterialKind? { kind }
 }
 extension ShapeStyle where Self == Material {
-    public static var bar: Material { .init(_color: Color(nsColor: .windowBackgroundColor).opacity(0.85)) }
+    public static var bar: Material { .init(.bar) }
 }
 
 public struct Gradient: Sendable {

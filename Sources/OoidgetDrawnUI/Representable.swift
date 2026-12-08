@@ -103,7 +103,7 @@ final class NativeNode: Node {
         if let own, intrinsic != own { resized() }
         canvas.clipped(rect) {
             let start = $0.painter.bytes.count
-            $0.painter.append(drawn.bytes)
+            $0.painter.append(drawn.bytes, reaching: rect)
             $0.natives.append(
                 NativeSpan(bytes: start..<$0.painter.bytes.count, view: view, intrinsic: Self.intrinsic(of: view)))
         }

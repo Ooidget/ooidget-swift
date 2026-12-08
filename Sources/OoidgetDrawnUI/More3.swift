@@ -20,7 +20,19 @@ extension View {
     public func onDeleteCommand(perform action: (@MainActor () -> Void)?) -> some View {
         environment(changing: { _ in })
     }
-    public func blur(radius: CGFloat, opaque: Bool = false) -> some View { environment(changing: { _ in }) }
+    /// What the view draws, blurred as one picture. The radius is the Gaussian's standard deviation, as measured on the
+    /// Mac (tango tasks/mac/glass-probe/radius.py).
+    public func blur(radius: CGFloat, opaque: Bool = false) -> some View {
+        wrapped { node, context in
+            let radius = context.mover("blur").value(Double(radius))
+            return AroundNode(node) { node, rect, canvas in
+                guard radius > 0 else { return node.place(rect, &canvas) }
+                canvas.painter.pushBlur(sigma: radius)
+                node.place(rect, &canvas)
+                canvas.painter.popBlur()
+            }
+        }
+    }
     /// The view can have the keyboard focus, for `onKeyPress`: by `focused`, or a press on it.
     public func focusable(_ isFocusable: Bool = true) -> some View {
         wrapped { node, context in

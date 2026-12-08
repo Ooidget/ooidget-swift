@@ -62,7 +62,8 @@ final class SplitNode: Node {
         let width = min(max(asked.ideal, asked.least), asked.most)
         let side = CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height)
         let main = CGRect(x: side.maxX, y: rect.minY, width: rect.width - width, height: rect.height)
-        canvas.fill(side, canvas.pick((0xf0f0f1, 1), (0x2a2a2c, 1)))
+        // (the sidebar's material, behind the window: as the window's own fill, in `ViewHost`)
+        canvas.fill(side, canvas.pick((0xf2f2f3, 1), (0x232930, 1)))
         var below = CGRect(x: side.minX, y: side.minY + Self.bar, width: side.width, height: side.height - Self.bar)
         if let search = pass.sidebarSearch {
             let height = search.size(Proposal(width: Double(below.width), height: nil), canvas.measure).height
@@ -79,6 +80,8 @@ final class SplitNode: Node {
     }
 
     private func toolbar(_ bar: CGRect, _ canvas: inout PaintCanvas) {
+        // (the title bar's material, behind the window: as the window's own fill, in `ViewHost`)
+        canvas.fill(bar, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
         canvas.fill(CGRect(x: bar.minX, y: bar.maxY - 1, width: bar.width, height: 1), canvas.rgba(.separator))
         let items = pass.toolbar
         let sizes = items.map { $0.size(Proposal(width: nil, height: nil), canvas.measure) }
@@ -86,9 +89,9 @@ final class SplitNode: Node {
         var x = Double(bar.maxX) - 12 - total
         if !items.isEmpty {
             let capsule = CGRect(x: x - 4, y: Double(bar.midY) - 18, width: total + 8, height: 36)
-            canvas.shadow(capsule, radius: 18, alpha: 0.1, blur: 8, y: 1)
-            canvas.fill(capsule, canvas.pick((0xffffff, 0.9), (0xffffff, 0.07)), radius: 18)
-            canvas.border(capsule, canvas.pick((0x000000, 0.06), (0xffffff, 0.1)), radius: 18, width: 0.5)
+            let outline = Outline(capsule, radius: 18)
+            canvas.outside(outline) { $0.shadow(capsule, radius: 18, alpha: 0.1, blur: 8, y: 1) }
+            canvas.backdrop(outline, .glass(.regular, dark: canvas.appearance._isDark, size: capsule.size))
         }
         for (item, size) in zip(items, sizes) {
             item.place(

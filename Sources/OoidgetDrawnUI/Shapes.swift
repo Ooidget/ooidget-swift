@@ -191,7 +191,7 @@ final class ShapeNode: Node {
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         var style = style ?? AnyShapeStyle(Color.primary)
         guard rect.width > 0, rect.height > 0 else { return }
-        if let mover, style._gradient == nil {
+        if let mover, style._gradient == nil, style._material == nil, style._radial == nil {
             style = AnyShapeStyle(Color(mover.color(canvas.rgba(style._color, tint: tint))))
         }
         guard let shape else {
@@ -216,6 +216,10 @@ extension PaintCanvas {
     {
         guard rect.width > 0, rect.height > 0 else { return }
         if let line { return border(rect, rgba(style._color, tint: tint), radius: radius, width: line) }
+        if let material = style._material {
+            return backdrop(Outline(rect, radius: radius), .material(material, dark: appearance._isDark))
+        }
+        if let radial = style._radial { return paintRadial(.rounded(rect, radius), radial, in: rect, tint: tint) }
         guard let gradient = style._gradient else { return fill(rect, rgba(style._color, tint: tint), radius: radius) }
         func point(_ unit: UnitPoint) -> CGPoint {
             CGPoint(
@@ -224,6 +228,21 @@ extension PaintCanvas {
         painter.fill(
             .rounded(rect, radius), from: point(gradient.start), to: point(gradient.end),
             stops: gradient.stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
+    }
+
+    /// A gradient out from a point over an outline: the host's runs from the point, so the stops are moved out to
+    /// start at `startRadius`.
+    mutating func paintRadial(_ shape: ListPath, _ gradient: RadialGradient, in area: CGRect, tint: Color?) {
+        let end = max(Double(gradient.endRadius), 0.001)
+        let start = min(max(Double(gradient.startRadius), 0), end)
+        let center = CGPoint(
+            x: Double(area.minX) + gradient.center.x * Double(area.width),
+            y: Double(area.minY) + gradient.center.y * Double(area.height))
+        painter.fill(
+            shape, centre: center, radius: end,
+            stops: gradient.stops.map {
+                ((start + Double($0.location) * (end - start)) / end, rgba($0.color, tint: tint))
+            })
     }
 
     /// Any outline, filled or lined: a line is dashed, ended and joined as asked; a gradient fills along its box (`area`).
@@ -245,6 +264,12 @@ extension PaintCanvas {
         }
         var shape = ListPath(cgPath: outline.cgPath)
         shape.evenOdd = eoFill
+        if let material = style._material {
+            var made = Outline(area, radius: 0)
+            (made.radius, made.path) = (-1, shape)
+            return backdrop(made, .material(material, dark: appearance._isDark))
+        }
+        if let radial = style._radial { return paintRadial(shape, radial, in: area, tint: tint) }
         guard let gradient = style._gradient else {
             let color = rgba(style._color, tint: tint)
             if color.alpha > 0 { painter.fill(shape, color) }

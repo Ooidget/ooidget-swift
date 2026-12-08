@@ -188,6 +188,12 @@ final class ButtonNode: Node {
 
     private func drawChrome(_ rect: CGRect, prominent: Bool, hovered: Bool, pressed: Bool, _ canvas: inout PaintCanvas)
     {
+        if chrome == .bordered, environment.buttonStyle is GlassButtonStyle {
+            let outline = Outline(rect, radius: rect.height / 2)
+            canvas.backdrop(outline, .glass(.regular, dark: canvas.appearance._isDark, size: rect.size))
+            if pressed { canvas.fill(rect, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: outline.radius) }
+            return
+        }
         switch chrome {
         case .bordered, .prominent:
             let radius = 6.0

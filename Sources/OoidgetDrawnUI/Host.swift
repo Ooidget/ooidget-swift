@@ -68,6 +68,8 @@ public struct RenderedFrame {
     var moving: (@MainActor (Bool) -> Void)?
     public var size: CGSize { didSet { if size != oldValue { wasChanged() } } }
     public var isDark: Bool { didSet { if isDark != oldValue { wasChanged() } } }
+    /// Whether the view paints the window's color under itself: not where there is a material to show through.
+    var paintsBackground = true
     /// Whether the view asked to be dismissed.
     public private(set) var isDismissed = false
     /// How long the pointer rests before a tooltip shows is the window's to say (`showTooltip`).
@@ -297,7 +299,9 @@ public struct RenderedFrame {
     private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout PaintCanvas) {
         let node = Context(pass: pass, environment: environment).single(root)
         let all = CGRect(origin: .zero, size: size)
-        canvas.fill(all, canvas.pick((0xffffff, 1), (0x1e1e1e, 1)))
+        // (a Mac's window materials take their tint from the desktop behind the window, which a Wayland client cannot
+        //  see: these are the opaque colors the Mac showed, over its own desktop, in tango tasks/mac/windows/r9)
+        if paintsBackground { canvas.fill(all, canvas.pick((0xffffff, 1), (0x232427, 1))) }
         node.placeAligned(in: all, .center, &canvas)
         for (index, presentation) in pass.presentations.enumerated() {
             canvas.layer = index + 1
