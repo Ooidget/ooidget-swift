@@ -1,0 +1,14 @@
+{
+  "originHash" : "d2510001d0c1333c349becabb4f279f6d82d9a410e11c629324775a26f27c98f",
+  "pins" : [
+    {
+      "identity" : "opencombine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/OpenCombine/OpenCombine.git",
+      "state" : {
+        "revision" : "1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b"
+      }
+    }
+  ],
+  "version" : 3
+}

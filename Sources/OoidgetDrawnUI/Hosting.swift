@@ -11,6 +11,8 @@ import OoidgetKit
     private(set) var drawn: RenderedFrame?
     private var drawnAt: (size: CGSize, dark: Bool)?
     private var stale = true
+    /// Ends the frames asked for at the display's pace while something moves.
+    private var stopFrames: (@MainActor () -> Void)?
 
     /// Set by whatever changes what the view shows. The window is drawn again for other views' sakes too (an animation
     /// beside this one); then the frame made is drawn again, with the AppKit views in it drawn afresh.
@@ -43,6 +45,7 @@ import OoidgetKit
         // (the AppKit views among its parts are drawn by SwiftUI, in its own order)
         rendersSubviews = false
         host.changed = { [weak self] in self?.needsDisplay = true }
+        host.moving = { [weak self] in self?.pace($0) }
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
@@ -50,6 +53,20 @@ import OoidgetKit
     }
 
     public required init?(coder: NSCoder) { nil }
+
+    isolated deinit { stopFrames?() }
+
+    /// While something moves the view is drawn again at each of the display's frames; at rest it costs nothing. (A view
+    /// that marks itself as it draws is taken for a loop after a few frames: these come from a timer.)
+    private func pace(_ moving: Bool) {
+        guard moving else {
+            stopFrames?()
+            stopFrames = nil
+            return
+        }
+        guard stopFrames == nil else { return }
+        stopFrames = _Desktop.scheduleFrames?(16) { [weak self] in self?.needsDisplay = true }
+    }
 
     open override var isFlipped: Bool { true }
     open override var acceptsFirstResponder: Bool { true }

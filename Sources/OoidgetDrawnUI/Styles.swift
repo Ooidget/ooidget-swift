@@ -109,6 +109,7 @@ public struct Color: ShapeStyle, Hashable {
         self.init(.system(NSColor(_rgba: _RGBA(red, green, blue, opacity))))
     }
     public var _color: Color { self }
+    init(_ rgba: _RGBA) { self.init(.system(NSColor(_rgba: rgba))) }
     var givesWayToSelection: Bool {
         source == .tint
             || [Color.primary, .secondary, .tertiary, .quaternary, .accentColor].contains { $0.source == source }

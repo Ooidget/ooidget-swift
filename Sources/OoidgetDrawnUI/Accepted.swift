@@ -1,7 +1,7 @@
 public import Foundation
 import OoidgetAppKit
 
-// Modifiers and small types the app's views use that change nothing drawn here (no animation, no hierarchy of materials),
+// Modifiers and small types the app's views use that change nothing drawn here (no hierarchy of materials),
 // or that follow a few simple rules. Each says which.
 
 extension UnitPoint {
@@ -10,21 +10,6 @@ extension UnitPoint {
 }
 
 public enum Visibility: Sendable { case automatic, visible, hidden }
-
-/// A transition is only named: a view that comes or goes appears or disappears at once.
-public struct AnyTransition: Sendable {
-    public static let opacity = AnyTransition()
-    public static let identity = AnyTransition()
-    public static let slide = AnyTransition()
-    public static func move(edge: Edge) -> AnyTransition { AnyTransition() }
-    public static func scale(scale: CGFloat = 0, anchor: UnitPoint = .center) -> AnyTransition { AnyTransition() }
-    public static var scale: AnyTransition { AnyTransition() }
-    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> AnyTransition { AnyTransition() }
-    public static func asymmetric(insertion: AnyTransition, removal: AnyTransition) -> AnyTransition {
-        AnyTransition()
-    }
-    public func combined(with other: AnyTransition) -> AnyTransition { self }
-}
 
 public enum SymbolRenderingMode: Sendable { case monochrome, hierarchical, palette, multicolor }
 
@@ -153,29 +138,33 @@ extension View {
     public func layoutPriority(_ value: Double) -> some View { environment(changing: { _ in }) }
 
     public func rotationEffect(_ angle: Angle) -> some View {
-        around { node, rect, canvas in
-            if angle.radians == 0 { return node.place(rect, &canvas) }
-            let (c, s) = (cos(angle.radians), sin(angle.radians))
-            let (x, y) = (Double(rect.midX), Double(rect.midY))
-            canvas.painter.pushTransform((c, s, -s, c, x - c * x + s * y, y - s * x - c * y))
-            node.place(rect, &canvas)
-            canvas.painter.popTransform()
+        wrapped { node, context in
+            let radians = context.mover("rotation").value(angle.radians)
+            return AroundNode(node) { node, rect, canvas in
+                if radians == 0 { return node.place(rect, &canvas) }
+                let (c, s) = (cos(radians), sin(radians))
+                let (x, y) = (Double(rect.midX), Double(rect.midY))
+                canvas.painter.pushTransform((c, s, -s, c, x - c * x + s * y, y - s * x - c * y))
+                node.place(rect, &canvas)
+                canvas.painter.popTransform()
+            }
         }
     }
 
     /// The view takes the space it is offered and is placed with its middle at the point.
     public func position(x: CGFloat, y: CGFloat) -> some View {
-        around { node, rect, canvas in
-            let size = node.size(Proposal(width: nil, height: nil), canvas.measure)
-            node.place(
-                CGRect(
-                    x: rect.minX + x - size.width / 2, y: rect.minY + y - size.height / 2, width: size.width,
-                    height: size.height), &canvas)
+        wrapped { node, context in
+            let at = context.mover("position").value([Double(x), Double(y)])
+            return AroundNode(node) { node, rect, canvas in
+                let size = node.size(Proposal(width: nil, height: nil), canvas.measure)
+                node.place(
+                    CGRect(
+                        x: rect.minX + at[0] - size.width / 2, y: rect.minY + at[1] - size.height / 2,
+                        width: size.width, height: size.height), &canvas)
+            }
         }
     }
 
-    /// Accepted: a view that comes or goes appears or disappears at once.
-    public func transition(_ transition: AnyTransition) -> some View { environment(changing: { _ in }) }
     public func symbolEffect(_ effect: SymbolEffect, options: SymbolEffectOptions = .default, isActive: Bool = true)
         -> some View
     { environment(changing: { _ in }) }
@@ -198,7 +187,7 @@ extension View {
     /// Accepted: a picker is drawn as the pop-up it is by default.
     public func pickerStyle<S: PickerStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
 
-    /// Keys a field in the view is given are offered to the action first, as the keys of a focused field are.
+    /// Keys the view, or a part in it, is given while it has the focus are offered to the action first.
     public func onKeyPress(
         _ key: KeyEquivalent, action: @escaping @MainActor () -> KeyPress.Result
     ) -> some View {
@@ -207,15 +196,16 @@ extension View {
     public func onKeyPress(
         keys: Set<KeyEquivalent>, action: @escaping @MainActor (KeyPress) -> KeyPress.Result
     ) -> some View {
-        wrapped { node, _ in
-            node.find(FieldNode.self)?.keyHandlers.append { code, shift, ctrl in
+        around { node, rect, canvas in
+            let before = canvas.regionCount
+            node.place(rect, &canvas)
+            canvas.handleKeys(after: before) { code, shift, ctrl in
                 guard keys.contains(KeyEquivalent(code: code)) else { return false }
                 var modifiers: EventModifiers = []
                 if shift { modifiers.insert(.shift) }
                 if ctrl { modifiers.insert(.control) }
                 return action(KeyPress(key: KeyEquivalent(code: code), modifiers: modifiers)) == .handled
             }
-            return node
         }
     }
 }

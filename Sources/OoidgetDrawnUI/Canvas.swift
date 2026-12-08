@@ -99,6 +99,11 @@ import OoidgetAppKit
         regions.append(region)
     }
 
+    /// Every part placed since `index` that takes keys offers them to `handler` too.
+    mutating func handleKeys(after index: Int, _ handler: @escaping @MainActor (Int, Bool, Bool) -> Bool) {
+        for place in regions.indices.dropFirst(index) { regions[place].keys?.handlers.append(handler) }
+    }
+
     mutating func box(_ role: String, _ label: String, _ frame: CGRect) {
         let shown = visible.intersection(frame)
         guard !shown.isNull, shown.height > 0 else { return }

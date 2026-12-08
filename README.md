@@ -329,12 +329,25 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   text and secure fields with own editing, menus, menu pickers, `List` with selection and arrow keys, `Form` (grouped),
   `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
   toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
-  dialog), Tab, Return and Escape; light and dark.
-- **Does nothing, silently:** `dropDestination` (never called: the host delivers no drags), `withAnimation` and every
-  animation and transition (changes are at once), `mask`, `textSelection`, `listStyle`, `formStyle`, `contentShape`,
-  `contentTransition`, `allowsHitTesting`, `monospacedDigit`, `searchable`'s `placement`, `ToolbarItemPlacement`,
-  `.toolbar` outside a `NavigationSplitView` (its items are not drawn), `keyboardShortcut` on what holds no button and
-  `onSubmit` on what holds no field.
+  dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; light and dark.
+- **Animation:** `withAnimation`, `.animation(_:value:)` and `.transaction`; timing curves, springs and
+  `interpolatingSpring` with `delay`, `speed` and repeats; the transitions `opacity`, `scale`, `move`, `slide`,
+  `offset`, `asymmetric` and `combined`; `matchedGeometryEffect` (with `isSource`). Only what changes inside
+  `withAnimation` takes its animation. For that, a call may make the view up to two more times: before the block, if
+  changes are not drawn yet, and as it ends. A `withAnimation` inside it with another animation adds up to two more. A
+  spring delayed, sped or repeated runs on top of the one running instead of taking it over (SwiftUI merges two springs
+  with the same delay or speed; here they stack). No recording checks these or repeating springs. What changes over
+  time is what a modifier sets (`opacity`, `scaleEffect`, `offset`, `rotationEffect`, `position`, a fixed `frame`,
+  `padding`, `shadow`) and the colors of shapes and text. Curves, changes made while others run, transitions and color
+  mixing are tested against recordings of SwiftUI on macOS 27.2 (`Tests/OoidgetDrawnUITests/Animations`).
+- **Not animated:** a view that moves or resizes only because the layout around it changed jumps; one that comes or
+  goes with no `.transition` appears or disappears at once (SwiftUI fades it); gradients, images, corner radii, fonts
+  and `frame`'s limits change at once; `blendDuration` is ignored; a view on its way out is drawn over any sheet that
+  is up.
+- **Does nothing, silently:** `dropDestination` (never called: the host delivers no drags), `mask`, `textSelection`,
+  `listStyle`, `formStyle`, `contentShape`, `contentTransition`, `symbolEffect`, `allowsHitTesting`, `monospacedDigit`,
+  `searchable`'s `placement`, `ToolbarItemPlacement`, `.toolbar` outside a `NavigationSplitView` (its items are not
+  drawn), `keyboardShortcut` on what holds no button and `onSubmit` on what holds no field.
 - **Limits:** one window at a time (the clipboard, "show in file manager" and appearance hooks are the latest
   window's); one view value placed twice shares its `@State`; a Foundation `Timer` set while nothing else happens waits
   for the next input or change; SVG drawings from the symbol provider read `M L H V C A Z` only and stop, saying so on

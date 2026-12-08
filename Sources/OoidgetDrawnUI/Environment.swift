@@ -51,6 +51,8 @@ public struct EnvironmentValues {
     public var controlSize = ControlSize.regular
     var textAlignment = TextAlignment.leading
     var foreground: AnyShapeStyle?
+    /// Set where `.animation(_:value:)` or `.transaction` say how what is under changes.
+    var transaction: Transaction?
     var tint: Color?
     var buttonStyle: any PrimitiveButtonStyle = DefaultButtonStyle()
     var customButtonStyle: (any ButtonStyle)?

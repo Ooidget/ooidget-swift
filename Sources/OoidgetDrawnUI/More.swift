@@ -83,54 +83,6 @@ extension View {
     public func navigationSubtitle(_ subtitle: String) -> some View { environment(changing: { _ in }) }
 }
 
-// MARK: Animations and transactions
-
-extension Animation {
-    public static var `default`: Animation { Animation() }
-    public static var smooth: Animation { Animation() }
-    public static var bouncy: Animation { Animation() }
-    public static func smooth(duration: Double) -> Animation { Animation() }
-    public static func bouncy(duration: Double) -> Animation { Animation() }
-    public static func spring() -> Animation { Animation() }
-    public static func spring(response: Double, dampingFraction: Double = 0.825, blendDuration: Double = 0) -> Animation
-    {
-        Animation()
-    }
-    public static func spring(duration: Double, bounce: Double = 0) -> Animation { Animation() }
-    public static func interpolatingSpring(stiffness: Double, damping: Double) -> Animation { Animation() }
-    public static func easeIn(duration: Double) -> Animation { Animation() }
-    public static func easeInOut(duration: Double) -> Animation { Animation() }
-    public static var easeIn: Animation { Animation() }
-    public static var easeOut: Animation { Animation() }
-    public static var easeInOut: Animation { Animation() }
-    public static var linear: Animation { Animation() }
-    public func delay(_ delay: Double) -> Animation { self }
-    public func speed(_ speed: Double) -> Animation { self }
-    public func repeatCount(_ count: Int, autoreverses: Bool = true) -> Animation { self }
-}
-
-extension Transaction {
-    /// Nothing is animated: the flag is kept for the app to say it.
-    public var disablesAnimations: Bool {
-        get { false }
-        set {}
-    }
-    public var animation: Animation? {
-        get { nil }
-        set {}
-    }
-}
-@MainActor public func withTransaction<Result>(_ transaction: Transaction, _ body: () throws -> Result) rethrows
-    -> Result
-{
-    try body()
-}
-extension View {
-    public func transaction(_ body: @escaping (inout Transaction) -> Void) -> some View {
-        environment(changing: { _ in })
-    }
-}
-
 public struct LocalizedStringKey: ExpressibleByStringLiteral, Sendable {
     let key: String
     public init(_ key: String) { self.key = key }
@@ -227,9 +179,6 @@ extension View {
     }
     public func coordinateSpace(name: String) -> some View { environment(changing: { _ in }) }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { environment(changing: { _ in }) }
-    public func matchedGeometryEffect<ID: Hashable>(id: ID, in namespace: Namespace.ID, isSource: Bool = true)
-        -> some View
-    { environment(changing: { _ in }) }
     public func scrollContentBackground(_ visibility: Visibility) -> some View { environment(changing: { _ in }) }
     public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
         environment(changing: { _ in })

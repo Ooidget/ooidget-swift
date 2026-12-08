@@ -117,14 +117,17 @@ extension View {
     public func labelsHidden() -> some View { environment(changing: { $0.labelsHidden = true }) }
 
     public func padding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View {
-        wrapped { node, _ in PaddingNode(node, edges: edges, length: Double(length ?? 16)) }
+        wrapped { node, context in
+            PaddingNode(node, edges: edges, length: context.mover("padding").value(Double(length ?? 16)))
+        }
     }
     public func padding(_ length: CGFloat) -> some View { padding(.all, length) }
     public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
-        wrapped { node, _ in
-            FrameNode(
-                node, width: .init(fixed: width.map { Double($0) }), height: .init(fixed: height.map { Double($0) }),
-                alignment: alignment)
+        wrapped { node, context in
+            let fixedWidth = width.map { context.mover("width").value(Double($0)) }
+            let fixedHeight = height.map { context.mover("height").value(Double($0)) }
+            return FrameNode(
+                node, width: .init(fixed: fixedWidth), height: .init(fixed: fixedHeight), alignment: alignment)
         }
     }
     public func frame(
@@ -152,7 +155,8 @@ extension View {
                 node,
                 ShapeNode(
                     shape: shape, radius: radius, style: style, stroke: nil, inset: false, eoFill: false,
-                    tint: context.environment.tint), above: false, alignment: .center)
+                    tint: context.environment.tint, mover: context.mover("background")), above: false,
+                alignment: .center)
         }
     }
     public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
@@ -169,31 +173,46 @@ extension View {
         overlay(alignment: alignment) { layer }
     }
     public func opacity(_ value: Double) -> some View {
-        around { node, rect, canvas in
-            if value <= 0 { return }
-            if value < 1 { canvas.painter.pushOpacity(value) }
-            node.place(rect, &canvas)
-            if value < 1 { canvas.painter.popOpacity() }
+        wrapped { node, context in
+            let shown = context.mover("opacity").value(value)
+            return AroundNode(node) { node, rect, canvas in
+                if value <= 0, shown <= 0 { return }
+                if shown < 1 { canvas.painter.pushOpacity(max(shown, 0)) }
+                node.place(rect, &canvas)
+                if shown < 1 { canvas.painter.popOpacity() }
+            }
         }
     }
     public func scaleEffect(_ scale: CGFloat) -> some View {
-        around { node, rect, canvas in
-            canvas.painter.pushTransform(scale: Double(scale), around: CGPoint(x: rect.midX, y: rect.midY))
-            node.place(rect, &canvas)
-            canvas.painter.popTransform()
+        wrapped { node, context in
+            let scale = context.mover("scale").value(Double(scale))
+            return AroundNode(node) { node, rect, canvas in
+                canvas.painter.pushTransform(scale: scale, around: CGPoint(x: rect.midX, y: rect.midY))
+                node.place(rect, &canvas)
+                canvas.painter.popTransform()
+            }
         }
     }
     public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View {
-        around { node, rect, canvas in node.place(rect.offsetBy(dx: x, dy: y), &canvas) }
+        wrapped { node, context in
+            let by = context.mover("offset").value([Double(x), Double(y)])
+            return AroundNode(node) { node, rect, canvas in
+                node.place(rect.offsetBy(dx: by[0], dy: by[1]), &canvas)
+            }
+        }
     }
     public func shadow(color: Color = Color.black.opacity(0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0)
         -> some View
     {
-        around { node, rect, canvas in
-            // (the shadow of the view's box, not of its outline)
-            canvas.painter.shadow(
-                .rounded(rect, 8), canvas.rgba(color), sigma: Double(radius) / 2, dx: Double(x), dy: Double(y))
-            node.place(rect, &canvas)
+        wrapped { node, context in
+            let shape = context.mover("shadow").value([Double(radius), Double(x), Double(y)])
+            let tint = context.mover("shadow color")
+            return AroundNode(node) { node, rect, canvas in
+                // (the shadow of the view's box, not of its outline)
+                canvas.painter.shadow(
+                    .rounded(rect, 8), tint.color(canvas.rgba(color)), sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
+                node.place(rect, &canvas)
+            }
         }
     }
     public func clipShape<S: Shape>(_ shape: S) -> some View {
@@ -215,10 +234,6 @@ extension View {
     /// A veil in place of glass: nothing under it is blurred or refracted.
     public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
         background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: shape)
-    }
-    /// Nothing is animated: changes show at once.
-    public func animation<V: Equatable>(_ animation: Animation?, value: V) -> some View {
-        environment(changing: { _ in })
     }
     public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
     /// Accepted: no scroll bars are drawn.
@@ -404,8 +419,13 @@ extension View {
     }
 }
 
+/// A view that says who it is.
+protocol IdentityBearing {
+    var identity: String { get }
+}
+
 /// A view that is another one, with its own state, when its id changes.
-struct Identified<Content: View>: Primitive {
+struct Identified<Content: View>: Primitive, IdentityBearing {
     let content: Content
     let identity: String
     func nodes(_ context: Context) -> [Node] {
@@ -460,19 +480,6 @@ public struct SearchFieldPlacement: Sendable {
 }
 public struct Glass: Sendable {
     public static let regular = Glass()
-}
-
-public struct Animation: Sendable {
-    public static func linear(duration: Double) -> Animation { Animation() }
-    public static func easeOut(duration: Double) -> Animation { Animation() }
-    public static func snappy(duration: Double) -> Animation { Animation() }
-    public func repeatForever(autoreverses: Bool = true) -> Animation { self }
-}
-/// The change is made at once: nothing is animated.
-@MainActor public func withAnimation<Result>(_ animation: Animation? = nil, _ body: () throws -> Result) rethrows
-    -> Result
-{
-    try body()
 }
 
 public struct ContentTransition: Sendable {

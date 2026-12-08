@@ -166,8 +166,6 @@ final class FieldNode: Node {
     let environment: EnvironmentValues
     let editor: LineEditor
     var submit: (@MainActor () -> Void)?
-    /// Handlers of `onKeyPress`, offered a key before the editor: true when one used it.
-    var keyHandlers: [@MainActor (Int, Bool, Bool) -> Bool] = []
     /// Set by a search field: a magnifying glass before the text.
     var searches = false
 
@@ -275,7 +273,6 @@ final class FieldNode: Node {
         let editor = LineEditor(id: id, text: text, secure: secure, submit: submit, interaction: interaction)
         let id = id
         let enabled = environment.isEnabled
-        let handlers = keyHandlers
         canvas.region(id, rect) {
             guard enabled else { return }
             $0.down = { point in
@@ -287,9 +284,7 @@ final class FieldNode: Node {
                 interaction.changed()
             }
             $0.keys = KeyTaker(
-                key: { code, shift, ctrl in
-                    handlers.contains { $0(code, shift, ctrl) } || editor.key(code, shift: shift, ctrl: ctrl)
-                }, type: editor.insert)
+                key: { code, shift, ctrl in editor.key(code, shift: shift, ctrl: ctrl) }, type: editor.insert)
         }
     }
 }

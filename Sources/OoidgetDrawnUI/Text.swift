@@ -105,7 +105,7 @@ public struct Text: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let environment = context.environment
         // (among a menu's contents, words are a choice's name)
-        return [TextNode(spans: spans, environment: environment)]
+        return [TextNode(spans: spans, environment: environment, mover: context.mover("text"))]
     }
 }
 
@@ -127,9 +127,13 @@ final class TextNode: Node {
     }
     private var laid: [(width: Double?, broken: Broken)] = []
 
-    init(spans: [Span], environment: EnvironmentValues) {
+    /// What a change of its colour goes by.
+    private let mover: Mover?
+
+    init(spans: [Span], environment: EnvironmentValues, mover: Mover? = nil) {
         self.spans = spans
         self.environment = environment
+        self.mover = mover
     }
 
     private var font: Font { environment.font ?? .body }
@@ -315,7 +319,8 @@ final class TextNode: Node {
                 if let background = piece.span.background {
                     canvas.fill(box.insetBy(dx: -2, dy: 0), canvas.rgba(background, tint: environment.tint), radius: 4)
                 }
-                let color = canvas.ink(piece.span.link == nil ? base : .accentColor, tint: environment.tint)
+                var color = canvas.ink(piece.span.link == nil ? base : .accentColor, tint: environment.tint)
+                if piece.span.link == nil, let mover { color = mover.color(color) }
                 canvas.text(piece.text, x: x, top: raised, font: piece.font, italic: piece.span.italic, color)
                 if let url = piece.span.link {
                     let open = environment.openURL

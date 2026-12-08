@@ -30,7 +30,7 @@ public struct RenderedFrame {
 }
 
 /// A view tree kept alive at a size: draws it as a draw list, takes the input that falls on that, and keeps its state.
-@MainActor public final class ViewHost<Root: View> {
+@MainActor public final class ViewHost<Root: View>: ChangeDrawing {
     var root: Root { didSet { changed?() } }
     /// The view that holds the AppKit views among the parts: the `NSHostingView` that shows this, if one does.
     weak var surface: NSView? {
@@ -46,6 +46,15 @@ public struct RenderedFrame {
     private var captured: Region?
     private var saidUnsettled = false
     private var rendering = false
+    /// Whether state or an observed object changed since the last frame was begun.
+    private var unseen = false
+    private var observed = Mark()
+    /// A frame is being made this moment, and the animation asked for it to go by once another can be.
+    private var passing = false
+    private var deferred: Animation?
+    private var closed = false
+    /// What animations are timed by. A test gives its own.
+    var clock: @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime }
     /// Something changed while the last pass was being made: its frame does not show all.
     private var stale = false
     /// Frames in a row that were.
@@ -55,6 +64,8 @@ public struct RenderedFrame {
     private let frames = FrameCount()
     /// Called when the window may show something else now: state, an observed object or the pointer changed.
     var changed: (@MainActor () -> Void)?
+    /// Told after each frame whether something in it is still moving, and so another is wanted at the display's pace.
+    var moving: (@MainActor (Bool) -> Void)?
     public var size: CGSize { didSet { if size != oldValue { wasChanged() } } }
     public var isDark: Bool { didSet { if isDark != oldValue { wasChanged() } } }
     /// Whether the view asked to be dismissed.
@@ -74,6 +85,25 @@ public struct RenderedFrame {
         interaction.chooseFiles = { types, multiple, done in
             Self.choose(application, types, multiple, done)
         }
+        Transactions.add(self)
+    }
+
+    func drawChanges() {
+        guard unseen || observed.isSet, !closed else { return }
+        // (asked for from within a frame, as an `updateNSView` may: the next one takes it)
+        guard !passing else {
+            deferred = Transactions.animation
+            return
+        }
+        let wasRendering = rendering
+        rendering = true
+        // (within a frame under way it is that frame's time)
+        if !wasRendering { graph.now = clock() }
+        _ = pass()
+        rendering = wasRendering
+        // (this frame is not shown: another is asked for, which finds the values on their way)
+        changed?()
+        moving?(graph.isAnimating)
     }
 
     private static func choose(
@@ -107,6 +137,7 @@ public struct RenderedFrame {
 
     /// A change is told at once, or, while a frame is being made, once it has been.
     private func wasChanged() {
+        unseen = true
         if rendering { stale = true } else { changed?() }
     }
 
@@ -158,10 +189,14 @@ public struct RenderedFrame {
 
     /// The view as it is now, drawn at the host's size.
     @discardableResult public func render() -> RenderedFrame {
+        closed = false
         rendering = true
+        // (read once: passes at times of their own would find what moves ever somewhere new, and never settle)
+        graph.now = clock()
         let frame = settled()
         rendering = false
         askForWhatWasMissed()
+        moving?(graph.isAnimating)
         return frame
     }
 
@@ -213,6 +248,8 @@ public struct RenderedFrame {
     }
 
     private func pass() -> RenderedFrame {
+        passing = true
+        defer { passing = false }
         stale = false
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
         pass.focusedBefore = focused
@@ -224,10 +261,15 @@ public struct RenderedFrame {
         // (what the views read of observed objects: a change to any asks for another frame)
         frames.count += 1
         let drawn = frames.count
-        let signal = ChangeSignal { [weak self] in
+        unseen = false
+        // (a mark of this frame's own: a tracker of one gone by sets only its)
+        observed = Mark()
+        let signal = ChangeSignal(mark: observed) { [weak self] in
             guard let self, self.frames.count == drawn else { return }
             self.changed?()
         }
+        pass.animation = deferred ?? Transactions.animation
+        deferred = nil
         graph.beginRender()
         withObservationTracking {
             _ = frames.count
@@ -261,6 +303,8 @@ public struct RenderedFrame {
             canvas.layer = index + 1
             drawPresentation(presentation, &canvas)
         }
+        canvas.drawLeaving(pass.graph.leaving(by: pass.animation))
+        canvas.layer = pass.presentations.count
         if let menu = interaction.menu {
             canvas.layer = pass.presentations.count + 1
             drawMenu(menu, &canvas)
@@ -299,7 +343,11 @@ public struct RenderedFrame {
     }
 
     /// The view going: tasks cancelled, `onDisappear`s run.
-    public func close() { graph.close() }
+    public func close() {
+        closed = true
+        graph.close()
+        moving?(false)
+    }
 
     // MARK: Input
 
@@ -351,7 +399,8 @@ public struct RenderedFrame {
         if let hit, hit.keys != nil {
             interaction.focus = hit.id
         } else if hit?.press == nil, hit?.down == nil {
-            interaction.focus = nil
+            // (a press on nothing that does anything gives the keys to the focusable view around it, if there is one)
+            interaction.focus = under(point).first { $0.keys != nil }?.id
         }
         hit?.down?(point)
         changed?()
@@ -417,7 +466,7 @@ public struct RenderedFrame {
     private func moveFocus(_ step: Int) -> Bool {
         // (as a Mac without full keyboard access: Tab goes between fields and lists)
         var ids: [String] = []
-        for region in topLayer where region.keys != nil && !ids.contains(region.id) { ids.append(region.id) }
+        for region in topLayer where region.keys?.tabs == true && !ids.contains(region.id) { ids.append(region.id) }
         guard !ids.isEmpty else { return false }
         let now = interaction.focus.flatMap { ids.firstIndex(of: $0) }
         interaction.focus = ids[now.map { ($0 + step + ids.count) % ids.count } ?? (step > 0 ? 0 : ids.count - 1)]
@@ -439,7 +488,7 @@ public struct RenderedFrame {
         if key == VirtualKey.tab { return moveFocus(shift ? -1 : 1) || layers > 0 }
         let top = topLayer
         if let focus = interaction.focus, let taker = top.last(where: { $0.id == focus && $0.keys != nil })?.keys,
-            taker.key(key, shift, ctrl)
+            taker.take(key, shift: shift, ctrl: ctrl)
         {
             return true
         }
@@ -504,11 +553,25 @@ public struct RenderedFrame {
 
 /// A change to an observed object, told on the main thread.
 private struct ChangeSignal: Sendable {
+    /// Set as the change is made.
+    let mark: Mark
     let tell: @MainActor @Sendable () -> Void
-    init(_ tell: @escaping @MainActor @Sendable () -> Void) { self.tell = tell }
+    init(mark: Mark, _ tell: @escaping @MainActor @Sendable () -> Void) {
+        self.mark = mark
+        self.tell = tell
+    }
     func raise() {
+        mark.set()
         // (observation says so before the value is there: the frame is asked for once the change is made)
         let tell = tell
         Task { @MainActor in tell() }
     }
+}
+
+/// Set once, from whatever thread changes the object.
+private final class Mark: @unchecked Sendable {
+    private let lock = NSLock()
+    private var made = false
+    var isSet: Bool { lock.withLock { made } }
+    func set() { lock.withLock { made = true } }
 }

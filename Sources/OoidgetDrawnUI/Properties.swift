@@ -167,15 +167,15 @@ extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
     func _reset() { state.wrappedValue = initial }
 }
 
-/// Names a namespace views are matched within (`matchedGeometryEffect`: not drawn here, nothing moves between views).
+/// Names a namespace views are matched within (`matchedGeometryEffect`).
 @propertyWrapper @MainActor public struct Namespace: DynamicProperty {
     public struct ID: Hashable, Sendable {
         let value: UUID
     }
-    private let id = ID(value: UUID())
+    private let state = State(wrappedValue: ID(value: UUID()))
     public init() {}
-    public var wrappedValue: ID { id }
-    func link(_ context: Context, name: String) {}
+    public var wrappedValue: ID { state.wrappedValue }
+    func link(_ context: Context, name: String) { state.link(context, name: name) }
 }
 
 // MARK: Focus

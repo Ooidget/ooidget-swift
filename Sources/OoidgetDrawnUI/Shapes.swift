@@ -119,7 +119,7 @@ struct PaintedShape: Primitive {
             ShapeNode(
                 shape: shape, radius: radius, style: style ?? context.environment.foreground, stroke: stroke,
                 inset: inset,
-                eoFill: eoFill, tint: context.environment.tint)
+                eoFill: eoFill, tint: context.environment.tint, mover: context.mover("shape"))
         ]
     }
 }
@@ -161,9 +161,11 @@ final class ShapeNode: Node {
     let inset: Bool
     let eoFill: Bool
     let tint: Color?
+    /// What a change of its colour goes by.
+    let mover: Mover?
     init(
         shape: (any Shape)?, radius: Double, style: AnyShapeStyle?, stroke: StrokeStyle?, inset: Bool, eoFill: Bool,
-        tint: Color?
+        tint: Color?, mover: Mover? = nil
     ) {
         self.shape = shape
         self.radius = radius
@@ -172,12 +174,13 @@ final class ShapeNode: Node {
         self.inset = inset
         self.eoFill = eoFill
         self.tint = tint
+        self.mover = mover
     }
     static func filled(_ shape: some Shape, _ style: AnyShapeStyle?, _ context: Context) -> ShapeNode {
         ShapeNode(
             shape: shape, radius: Double(shape._cornerRadius), style: style ?? context.environment.foreground,
             stroke: nil,
-            inset: false, eoFill: false, tint: context.environment.tint)
+            inset: false, eoFill: false, tint: context.environment.tint, mover: context.mover("shape"))
     }
     // (a shape's ideal size, where nothing is offered, is ten points)
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
@@ -186,8 +189,11 @@ final class ShapeNode: Node {
             height: proposal.height.map { $0.isFinite ? $0 : .infinity } ?? 10)
     }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let style = style ?? AnyShapeStyle(Color.primary)
+        var style = style ?? AnyShapeStyle(Color.primary)
         guard rect.width > 0, rect.height > 0 else { return }
+        if let mover, style._gradient == nil {
+            style = AnyShapeStyle(Color(mover.color(canvas.rgba(style._color, tint: tint))))
+        }
         guard let shape else {
             // (a rounded rectangle with no shape kept: what `PaintedShape(radius:...)` makes)
             canvas.paint(rect, style, radius: radius, line: stroke.map { Double($0.lineWidth) }, tint: tint)

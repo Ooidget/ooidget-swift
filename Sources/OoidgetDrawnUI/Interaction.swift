@@ -87,6 +87,14 @@ struct KeyTaker {
     /// A virtual key: true when it was used.
     var key: @MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool
     var type: (@MainActor (String) -> Void)?
+    /// Whether Tab stops here.
+    var tabs = true
+    /// `onKeyPress`'s, the innermost first: each is offered a key before the part's own use of it.
+    var handlers: [@MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool] = []
+
+    @MainActor func take(_ code: Int, shift: Bool, ctrl: Bool) -> Bool {
+        handlers.contains { $0(code, shift, ctrl) } || key(code, shift, ctrl)
+    }
 }
 
 /// Words as they were drawn on one line: their face, as the view asked for it, and the box they take in the substitute

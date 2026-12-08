@@ -21,7 +21,19 @@ extension View {
         environment(changing: { _ in })
     }
     public func blur(radius: CGFloat, opaque: Bool = false) -> some View { environment(changing: { _ in }) }
-    public func focusable(_ isFocusable: Bool = true) -> some View { environment(changing: { _ in }) }
+    /// The view can have the keyboard focus, for `onKeyPress`: by `focused`, or a press on it.
+    public func focusable(_ isFocusable: Bool = true) -> some View {
+        wrapped { node, context in
+            let id = context.path + "/focusable"
+            return AroundNode(node) { node, rect, canvas in
+                // (before the content's parts: they lie over it)
+                if isFocusable {
+                    canvas.region(id, rect) { $0.keys = KeyTaker(key: { _, _, _ in false }, tabs: false) }
+                }
+                node.place(rect, &canvas)
+            }
+        }
+    }
     public func coordinateSpace(_ name: NamedCoordinateSpace) -> some View { environment(changing: { _ in }) }
     public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), perspective: CGFloat)
         -> some View
@@ -51,7 +63,10 @@ extension View {
         id: ID, priority: TaskPriority = .userInitiated, _ action: @escaping @MainActor () async -> Void
     ) -> some View {
         attached("taskID") { context in
+            // (a view only measured starts nothing: its task would run on, writing the state of the one shown)
+            guard !context.graph.measuring else { return }
             let kept: TaskMemory<ID> = context.graph.storage(context.path + "/taskID", initial: TaskMemory<ID>()).value
+            context.graph.presence(context.path + "/taskID gone", appeared: nil) { kept.task?.cancel() }
             guard kept.id != id else { return }
             kept.task?.cancel()
             kept.id = id

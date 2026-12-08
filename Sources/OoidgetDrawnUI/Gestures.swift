@@ -1,11 +1,6 @@
 public import Foundation
 import OoidgetAppKit
 
-/// What a gesture's callbacks are given beside the value; nothing is animated here.
-public struct Transaction: Sendable {
-    public init() {}
-}
-
 /// What the gestures on a view add up to: the pointer's presses, moves and releases, in the view's own space.
 @MainActor public final class GestureTarget {
     var downs: [@MainActor (CGPoint) -> Void] = []
