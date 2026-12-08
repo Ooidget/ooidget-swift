@@ -4,3 +4,4 @@ host/build/
 .DS_Store
 *.bundle.json
 kit.log
+Package.resolved
