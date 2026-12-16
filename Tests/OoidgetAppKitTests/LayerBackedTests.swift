@@ -47,6 +47,35 @@ private final class Painted: NSView {
         #expect(layer.bounds == view.bounds && layer.isGeometryFlipped)
     }
 
+    @Test(arguments: [false, true])
+    func aMaskingLayersRoundedBoundsClipTheViewsSubviewsToo(flipped: Bool) throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100))
+        defer { window.close() }
+        let view = Painted(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        view.flipped = flipped
+        view.wantsLayer = true
+        let layer = try #require(view.layer)
+        layer.cornerRadius = 40
+        layer.maskedCorners = [.layerMinXMinYCorner]
+        layer.masksToBounds = true
+        let child = Painted(frame: view.bounds)
+        view.addSubview(child)
+        window.contentView = view
+        let list = Drawn.read(window._display())
+        // (the clip round the subview's drawing is the last one opened: one corner of it rounded, at the layer's min y,
+        //  which is the window's bottom unless the view is flipped)
+        let clip = try #require(
+            list.compactMap { if case .clip(let shape) = $0 { shape } else { nil } }.last)
+        #expect(clip.box == CGRect(x: 0, y: 0, width: 200, height: 100))
+        let points = clip.verbs.flatMap { verb in
+            stride(from: 0, to: verb.1.count, by: 2).map { CGPoint(x: Double(verb.1[$0]), y: Double(verb.1[$0 + 1])) }
+        }
+        let rounded = CGPoint(x: 0, y: flipped ? 0 : 100)
+        #expect(!points.contains(rounded))
+        #expect(points.contains(CGPoint(x: 0, y: flipped ? 100 : 0)))
+        #expect(list.last == .unclip)
+    }
+
     /// (the tests' main actor is not on the main thread here: a layer's change reaches its view a turn later, as one
     ///  made on another thread does in an app)
     private func settle() async { for _ in 0..<20 { await Task.yield() } }

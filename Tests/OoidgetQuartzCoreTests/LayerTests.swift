@@ -184,6 +184,85 @@ private func near(_ a: CGRect, _ b: CGRect) -> Bool {
         #expect(near(border.box, CGRect(x: 1, y: 1, width: 38, height: 38)) && width == 2)
     }
 
+    @Test func aRoundedMaskingLayerClipsItsContentsAndItsSublayersAtTheCorner() throws {
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 200, height: 300)
+        layer.cornerRadius = 40
+        layer.masksToBounds = true
+        layer.contents = CGImage(
+            width: 1, height: 1, bytesPerRow: 4,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), colorSpace: nil,
+            pixels: [255, 0, 0, 255])
+        let child = CALayer()
+        child.frame = layer.bounds
+        child.backgroundColor = red
+        layer.addSublayer(child)
+        for (curve, reach) in [(CALayerCornerCurve.circular, Float(40)), (.continuous, 61.146_594)] {
+            layer.cornerCurve = curve
+            let list = drawn(layer)
+            // (the picture and the sublayer's fill both between the one clip and its end)
+            guard case .clip(let clip) = list.first, list.last == .unclip, list.filter({ $0 == .unclip }).count == 1,
+                list.images.count == 1, list.fills.map(\.1) == [.solid(redBits)]
+            else {
+                Issue.record("drawn: \(list)")
+                return
+            }
+            #expect(near(clip.box, layer.bounds))
+            // (the outline leaves the top edge that far from the corner, and nothing is at the corner itself)
+            let ends = clip.verbs.compactMap { verb in
+                verb.1.count >= 2 ? (x: verb.1[verb.1.count - 2], y: verb.1[verb.1.count - 1]) : nil
+            }
+            let onTop = ends.filter { $0.y == 0 }.map { min($0.x, 200 - $0.x) }
+            #expect(abs((onTop.min() ?? 0) - reach) < 0.01)
+            let points = clip.verbs.flatMap { verb in
+                stride(from: 0, to: verb.1.count, by: 2).map { (verb.1[$0], verb.1[$0 + 1]) }
+            }
+            #expect(!points.contains { $0.0 < 11 && $0.1 < 11 })
+        }
+    }
+
+    /// The clip of a square layer, `side` wide, with continuous corners of `radius`, and its border 4 wide.
+    private func outlines(side: CGFloat, radius: CGFloat) -> (clip: Drawn.Shape, border: Drawn.Shape)? {
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        layer.cornerRadius = radius
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = true
+        layer.borderWidth = 4
+        let list = drawn(layer)
+        let clips = list.compactMap { if case .clip(let shape) = $0 { shape } else { nil } }
+        guard let clip = clips.first, let border = list.strokes.first?.0 else { return nil }
+        return (clip, border)
+    }
+
+    /// How far from its box's left the outline leaves the top edge (y 0, or the border's inset).
+    private func reach(_ shape: Drawn.Shape) -> Float {
+        let ends = shape.verbs.filter { $0.1.count >= 2 }.map { (x: $0.1[$0.1.count - 2], y: $0.1[$0.1.count - 1]) }
+        let box = shape.box
+        let onTop = ends.filter { $0.y == Float(box.minY) }.map { min($0.x - Float(box.minX), Float(box.maxX) - $0.x) }
+        return onTop.min() ?? -1
+    }
+
+    @Test func aContinuousCornerIsAppleSCurveWhereThereIsRoomAndCircularElsewhere() throws {
+        // (at 45 degrees the curve is 0.29150672 radii in from each edge; the middle of the second of three pieces)
+        let roomy = try #require(outlines(side: 200, radius: 40))
+        let cubics = roomy.clip.verbs.indices.filter { roomy.clip.verbs[$0].0 == 3 }
+        #expect(cubics.count == 12)
+        let from = roomy.clip.verbs[cubics[1] - 1].1.suffix(2).map { $0 }
+        let piece = roomy.clip.verbs[cubics[1]].1
+        let middle = (0..<2).map { (from[$0] + 3 * piece[$0] + 3 * piece[$0 + 2] + piece[$0 + 4]) / 8 }
+        #expect(abs(min(middle[0], 200 - middle[0]) - 11.6603) < 0.001)
+        #expect(abs(min(middle[1], 200 - middle[1]) - 11.6603) < 0.001)
+
+        // (1.52866483 x 40 = 61.147: half a side of 62 has room for it, 61 has not)
+        for (side, fits) in [(CGFloat(124), true), (CGFloat(122), false)] {
+            let made = try #require(outlines(side: side, radius: 40))
+            #expect(abs(reach(made.clip) - (fits ? 61.1466 : 40)) < 0.001, "side \(side)")
+            // (the border, 2 in, takes the fill's curve: at side 122 its own box has room, 58.1 of 59, the fill's not)
+            #expect(abs(reach(made.border) - (fits ? 58.0892 : 38)) < 0.001, "border, side \(side)")
+        }
+    }
+
     @Test func aShadowFallsBelowInAYUpSpaceAndBlursByHalfItsRadius() {
         let layer = CALayer()
         layer.bounds = CGRect(x: 0, y: 0, width: 10, height: 10)

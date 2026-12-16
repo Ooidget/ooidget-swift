@@ -325,7 +325,8 @@ import Synchronization
 
     /// Draws the view, then what it holds over it, into `context`. A layer-backed view is drawn as its layer: the
     /// layer's background, the view's own drawing, the layer's sublayers, its border; then the subviews over all of it
-    /// (on the Mac, subviews' layers are among the sublayers, in the order they were added).
+    /// (on the Mac, subviews' layers are among the sublayers, in the order they were added), clipped as the sublayers are
+    /// when the layer masks to its bounds.
     package func render(into context: CGContext) {
         guard !isHidden else { return }
         drawnFrame = window?.frames ?? 0
@@ -352,12 +353,17 @@ import Synchronization
             context.restoreGState()
         }
         guard rendersSubviews else { return }
-        if clipsToBounds {
-            context.saveGState()
-            context.clip(to: box)
+        context.saveGState()
+        if clipsToBounds { context.clip(to: box) }
+        if let layer, layer.masksToBounds {
+            // (the rounded bounds placed as the layer was drawn above, without turning the subviews' space)
+            let placed = layer.ownFlip.concatenating(
+                CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: box.minX, ty: box.maxY))
+            context.addPath(layer.roundedBounds().copy(using: placed))
+            context.clip()
         }
         for subview in subviews { subview.render(into: context) }
-        if clipsToBounds { context.restoreGState() }
+        context.restoreGState()
     }
 
     /// `draw(_:)` into the context, in the view's space.

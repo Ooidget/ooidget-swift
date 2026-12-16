@@ -47,10 +47,20 @@ enum Drawn: Equatable, CustomStringConvertible {
 
     var description: String {
         switch self {
+        case .pushTransform(let m): "pushTransform \(m)"
+        case .popTransform: "popTransform"
+        case .pushOpacity(let alpha): "pushOpacity \(alpha)"
+        case .popOpacity: "popOpacity"
+        case .clip(let s): "clip \(s.box)"
+        case .unclip: "unclip"
         case .fill(let s, let p): "fill \(s.box) \(p)"
         case .stroke(let s, let w, _, _, _): "stroke \(s.box) \(w)"
-        case .clip(let s): "clip \(s.box)"
-        default: "\(self)"
+        case .shadow(let s, let sigma, let dx, let dy, let colour): "shadow \(s.box) \(sigma) \(dx) \(dy) \(colour)"
+        case .text(let x, let baseline, let size, _, _, let words): "text \(words) at \(x) \(baseline) size \(size)"
+        case .backdrop(let s, let sigma): "backdrop \(s.box) \(sigma)"
+        case .glass(let s, let numbers): "glass \(s.box) \(numbers)"
+        case .pushBlur(let area, let sigma): "pushBlur \(area) \(sigma)"
+        case .popBlur: "popBlur"
         }
     }
 

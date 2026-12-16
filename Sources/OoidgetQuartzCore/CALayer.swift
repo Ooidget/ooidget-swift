@@ -14,7 +14,7 @@ extension CALayerDelegate {
     public func layoutSublayers(of layer: CALayer) {}
 }
 
-/// What a layer's corners are rounded along. Both are drawn as circular arcs here.
+/// What a layer's corners are rounded along: a circular arc, or Apple's continuous curve.
 public struct CALayerCornerCurve: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -58,7 +58,7 @@ public protocol CAAction {}
 ///
 /// Its space is y up (macOS's), unless an ancestor's `isGeometryFlipped` turns it over. Shadows' offsets are y up
 /// whatever the geometry, as on the Mac. Not as Core Animation: changes are shown at once (no implicit animations yet),
-/// continuous corners are circular, and there is no 3D (only the affine part of a transform is drawn).
+/// there is no 3D (only the affine part of a transform is drawn).
 open class CALayer {
     public init() {}
 
@@ -363,46 +363,75 @@ open class CALayer {
     /// side y starts from in the layer's space).
     package func roundedBounds(inset: CGFloat = 0) -> CGPath {
         let box = bounds.insetBy(dx: inset, dy: inset)
-        let radius = min(max(0, cornerRadius - inset), box.width / 2, box.height / 2)
+        let half = min(box.width, box.height) / 2
+        let radius = min(max(0, cornerRadius - inset), half)
         guard radius > 0, maskedCorners.rawValue & 15 != 0 else { return CGPath(rect: box, transform: nil) }
-        if maskedCorners.rawValue & 15 == 15 {
+        let continuous = drawsContinuousCorners
+        if !continuous && maskedCorners.rawValue & 15 == 15 {
             return CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
         }
-        func r(_ corner: CACornerMask) -> CGFloat { maskedCorners.contains(corner) ? radius : 0 }
-        let k: CGFloat = 0.5522847498
         let made = CGMutablePath()
         let (x0, y0, x1, y1) = (box.minX, box.minY, box.maxX, box.maxY)
-        let (a, b, c, d) = (
-            r(.layerMinXMinYCorner), r(.layerMaxXMinYCorner), r(.layerMaxXMaxYCorner), r(.layerMinXMaxYCorner)
-        )
-        made.move(to: CGPoint(x: x0 + a, y: y0))
-        made.addLine(to: CGPoint(x: x1 - b, y: y0))
-        if b > 0 {
-            made.addCurve(
-                to: CGPoint(x: x1, y: y0 + b), control1: CGPoint(x: x1 - b + b * k, y: y0),
-                control2: CGPoint(x: x1, y: y0 + b - b * k))
-        }
-        made.addLine(to: CGPoint(x: x1, y: y1 - c))
-        if c > 0 {
-            made.addCurve(
-                to: CGPoint(x: x1 - c, y: y1), control1: CGPoint(x: x1, y: y1 - c + c * k),
-                control2: CGPoint(x: x1 - c + c * k, y: y1))
-        }
-        made.addLine(to: CGPoint(x: x0 + d, y: y1))
-        if d > 0 {
-            made.addCurve(
-                to: CGPoint(x: x0, y: y1 - d), control1: CGPoint(x: x0 + d - d * k, y: y1),
-                control2: CGPoint(x: x0, y: y1 - d + d * k))
-        }
-        made.addLine(to: CGPoint(x: x0, y: y0 + a))
-        if a > 0 {
-            made.addCurve(
-                to: CGPoint(x: x0 + a, y: y0), control1: CGPoint(x: x0, y: y0 + a - a * k),
-                control2: CGPoint(x: x0 + a - a * k, y: y0))
+        // (clockwise where y goes down, each corner with the ways from it back along the edge it is reached by, and on
+        //  along the next)
+        let right = CGPoint(x: 1, y: 0)
+        let left = CGPoint(x: -1, y: 0)
+        let down = CGPoint(x: 0, y: 1)
+        let up = CGPoint(x: 0, y: -1)
+        let corners: [Corner] = [
+            Corner(mask: .layerMaxXMinYCorner, at: CGPoint(x: x1, y: y0), back: left, on: down),
+            Corner(mask: .layerMaxXMaxYCorner, at: CGPoint(x: x1, y: y1), back: up, on: left),
+            Corner(mask: .layerMinXMaxYCorner, at: CGPoint(x: x0, y: y1), back: right, on: up),
+            Corner(mask: .layerMinXMinYCorner, at: CGPoint(x: x0, y: y0), back: down, on: right),
+        ]
+        let curve = continuous ? Self.continuousCorner : Self.circularCorner
+        for (index, corner) in corners.enumerated() {
+            let r = maskedCorners.contains(corner.mask) ? radius : 0
+            let points = curve.map { corner.point($0, radius: r) }
+            if index == 0 { made.move(to: points[0]) } else { made.addLine(to: points[0]) }
+            guard r > 0 else { continue }
+            for piece in stride(from: 1, to: points.count, by: 3) {
+                made.addCurve(to: points[piece + 2], control1: points[piece], control2: points[piece + 1])
+            }
         }
         made.closeSubpath()
         return made
     }
+
+    /// Whether the corners take the continuous curve: it leaves an edge further out than the radius (1.5287 times it),
+    /// and with no room for that in half the shorter side the corners are circular. Where Apple switches, or how it
+    /// blends the two, is not measured. Asked of the bounds alone, so that the border (inset) has the fill's curve.
+    private var drawsContinuousCorners: Bool {
+        let half = min(bounds.width, bounds.height) / 2
+        return cornerCurve == .continuous && min(cornerRadius, half) * Self.continuousCorner[0].x <= half
+    }
+
+    /// A corner of a box, and the unit ways from it along the two edges that meet there.
+    private struct Corner {
+        var mask: CACornerMask
+        var at, back, on: CGPoint
+
+        /// `p`: `x` radii back from the corner and `y` radii on from it.
+        func point(_ p: CGPoint, radius: CGFloat) -> CGPoint {
+            let x = p.x * back.x + p.y * on.x
+            let y = p.x * back.y + p.y * on.y
+            return CGPoint(x: at.x + radius * x, y: at.y + radius * y)
+        }
+    }
+
+    /// A corner of radius 1 as cubics, from the edge it is reached by (`x`: along it from the corner) to the next
+    /// (`y`): the start, then two control points and an end for each piece.
+    private static let circularCorner: [CGPoint] = [
+        CGPoint(x: 1, y: 0), CGPoint(x: 0.4477152502, y: 0), CGPoint(x: 0, y: 0.4477152502), CGPoint(x: 0, y: 1),
+    ]
+    /// Apple's continuous corner, as `UIBezierPath`'s rounded rect is known to draw it.
+    private static let continuousCorner: [CGPoint] = [
+        CGPoint(x: 1.52866483, y: 0),
+        CGPoint(x: 1.08849323, y: 0), CGPoint(x: 0.86840689, y: 0), CGPoint(x: 0.63149399, y: 0.07491100),
+        CGPoint(x: 0.37282392, y: 0.16905899), CGPoint(x: 0.16905899, y: 0.37282392),
+        CGPoint(x: 0.07491100, y: 0.63149399),
+        CGPoint(x: 0, y: 0.86840689), CGPoint(x: 0, y: 1.08849323), CGPoint(x: 0, y: 1.52866483),
+    ]
 
     /// The shape the layer casts a shadow with, and a mask clips with: its rounded bounds where it has something there.
     open func _shape() -> CGPath? { backgroundColor != nil || borderWidth > 0 ? roundedBounds() : nil }
