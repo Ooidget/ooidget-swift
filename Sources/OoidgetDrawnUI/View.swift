@@ -131,7 +131,13 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
     private static func name(_ id: ID) -> String { Context.step(String(reflecting: id)) }
 
     func nodes(_ context: Context) -> [Node] {
-        data.flatMap { context.child(Self.name(id($0))).resolve(content($0)) }
+        data.flatMap { element in
+            let id = id(element)
+            let nodes = context.child(Self.name(id)).resolve(content(element))
+            guard context.environment.elementsTagViews else { return nodes }
+            // (a `ForEach` inside this one has given its own)
+            return nodes.map { $0.find(ElementTagNode.self) == nil ? ElementTagNode($0, tag: id) : $0 }
+        }
     }
 }
 

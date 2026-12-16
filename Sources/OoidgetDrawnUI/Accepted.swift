@@ -55,20 +55,6 @@ public struct ScrollAnchorRole: Sendable {
     public static let alignment = ScrollAnchorRole()
 }
 
-public protocol PickerStyle { var _inline: Bool { get } }
-public struct SegmentedPickerStyle: PickerStyle { public var _inline: Bool { false } }
-public struct InlinePickerStyle: PickerStyle { public var _inline: Bool { true } }
-public struct MenuPickerStyle: PickerStyle { public var _inline: Bool { false } }
-public struct RadioGroupPickerStyle: PickerStyle { public var _inline: Bool { true } }
-extension PickerStyle where Self == SegmentedPickerStyle {
-    public static var segmented: SegmentedPickerStyle { .init() }
-}
-extension PickerStyle where Self == InlinePickerStyle { public static var inline: InlinePickerStyle { .init() } }
-extension PickerStyle where Self == MenuPickerStyle { public static var menu: MenuPickerStyle { .init() } }
-extension PickerStyle where Self == RadioGroupPickerStyle {
-    public static var radioGroup: RadioGroupPickerStyle { .init() }
-}
-
 public protocol MenuStyle {}
 public struct ButtonMenuStyle: MenuStyle {}
 public struct BorderlessButtonMenuStyle: MenuStyle {}
@@ -184,8 +170,6 @@ extension View {
     public func onExitCommand(perform action: (@MainActor () -> Void)?) -> some View { environment(changing: { _ in }) }
     public func menuIndicator(_ visibility: Visibility) -> some View { environment(changing: { _ in }) }
     public func menuStyle<S: MenuStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
-    /// Accepted: a picker is drawn as the pop-up it is by default.
-    public func pickerStyle<S: PickerStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
 
     /// Keys the view, or a part in it, is given while it has the focus are offered to the action first.
     public func onKeyPress(

@@ -104,9 +104,20 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
         self.content = content()
     }
     func nodes(_ context: Context) -> [Node] {
-        let parts = context.child("content").with { $0.collectsItems = false }.resolve(content)
+        let parts = context.child("content").with {
+            $0.collectsItems = false
+            $0.elementsTagViews = $0.segmentedPickers
+            // (macOS sets a toolbar's segment titles in the medium weight)
+            if $0.segmentedPickers && $0.place == .toolbar { $0.font = $0.font ?? Font.body.weight(.medium) }
+        }.resolve(content)
         let selection = selection
         let title = labelView.map { context.child("label").with { $0.collectsItems = false }.single($0).words } ?? title
+        if context.environment.segmentedPickers {
+            var inner = context.environment
+            inner.place = inner.place == .toolbar ? .toolbar : .plain
+            let control = SegmentedNode(id: context.path, title: title, segments: segments(parts), environment: inner)
+            return labelled(control, title: title, context.environment)
+        }
         let items: [MenuItem] = parts.compactMap { part in
             if part.find(DividerNode.self) != nil { return MenuItem() }
             guard let tagged = part.find(TagNode.self), let value = tagged.tag.base as? SelectionValue else {
@@ -121,11 +132,15 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
         let popup = PopupNode(
             id: context.path, label: NamedNode(shown, name: value), items: items, value: value,
             environment: context.environment)
-        // (a toolbar shows no label beside a picker; a picker drawn another way is marked here all the same)
-        if context.environment.place == .toolbar { return [OwnCapsuleNode(popup)] }
-        if context.environment.labelsHidden { return [popup] }
-        let name = TextNode(spans: [Span(text: title)], environment: context.environment)
-        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [name, popup])]
+        return labelled(popup, title: title, context.environment)
+    }
+
+    /// The control with its title beside it. A toolbar shows no label beside a picker, and gives it glass of its own.
+    private func labelled(_ control: Node, title: String, _ environment: EnvironmentValues) -> [Node] {
+        if environment.place == .toolbar { return [OwnCapsuleNode(control)] }
+        if environment.labelsHidden { return [control] }
+        let name = TextNode(spans: [Span(text: title)], environment: environment)
+        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [name, control])]
     }
 }
 

@@ -61,6 +61,9 @@ public struct EnvironmentValues {
     var roundedFields = false
     var plainFields = false
     var iconOnlyLabels = false
+    var segmentedPickers = false
+    /// Whether a `ForEach` tags what it makes with its elements' ids.
+    var elementsTagViews = false
     var labelsHidden = false
     var alternatingRows = false
     /// Whether a list around this has the value selected, and the least weight words take where one has.

@@ -332,7 +332,9 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
 
 - **There:** state, bindings, `@Observable` updates, environment; stacks, `Spacer`, `Divider`, `GeometryReader`,
   shapes, gradients; text with wrapping, truncation, attributed runs and inline Markdown; buttons and styles, toggles,
-  text and secure fields with own editing, menus, menu pickers, `List` with selection and arrow keys, `Form` (grouped),
+  text and secure fields with own editing, menus, menu pickers and segmented ones (whose arrow keys work only while a
+  `focused` binding gives them the focus, as a click does not; in a segmented one a `ForEach` without `.tag` tags its
+  segments with its elements' ids, which the other picker styles do not do yet: their menus leave such views out), `List` with selection and arrow keys, `Form` (grouped),
   `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
   toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
   dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; light and dark.
@@ -405,7 +407,9 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
 - **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
   heights, the widths of the substitute faces, text frames (half points, a wrapped line's trailing space), and the
   measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
-  bordered buttons, switches and empty views. A symbol takes the room its `SymbolDrawing.sizes` give at the nearest
+  bordered buttons, switches, segmented controls
+  (within a point; a `.mini` one is 6 points wider, as its words are set in the small 11 pt face where the Mac's are
+  9 pt) and empty views. A symbol takes the room its `SymbolDrawing.sizes` give at the nearest
   point size (the app measures them where the real symbol is; numbers only), else a square of the font's size; a label's
   symbol stands in a column of a form or sidebar as a Mac sets it. A split view's toolbar is laid out by placement
   as two of a Mac's windows showed it (where the principal

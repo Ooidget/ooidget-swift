@@ -10,11 +10,26 @@ private struct StandIn: View {
     var body: some View { Color.clear.frame(width: width, height: 20) }
 }
 
-/// A segmented picker's place: a real picker, at the segments' width.
-private struct SegmentsStandIn: View {
-    let width: Double
+/// The editor's sidebar picker, Views and Agent.
+private struct SidebarPicker: View {
     var body: some View {
-        Picker("Segments", selection: .constant(0)) { Text("One").tag(0) }.frame(width: width)
+        Picker("Sidebar", selection: .constant(0)) {
+            Label("Views", systemImage: "square.3.layers.3d").tag(0)
+            Label("Agent", systemImage: "sparkles").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.iconOnly)
+    }
+}
+
+/// Its view mode picker, IDE and Agents.
+private struct ModePicker: View {
+    var body: some View {
+        Picker("View Mode", selection: .constant(0)) {
+            Text("IDE").tag(0)
+            Text("Agents").tag(1)
+        }
+        .pickerStyle(.segmented)
     }
 }
 
@@ -35,7 +50,7 @@ private struct Editor: View {
                 .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 520)
                 .toolbar {
                     if design {
-                        ToolbarItem { SegmentsStandIn(width: 75) }
+                        ToolbarItem { SidebarPicker() }
                         ToolbarItem { Button("Group", systemImage: "folder.badge.plus") {} }
                     }
                 }
@@ -59,7 +74,7 @@ private struct Editor: View {
                 Button("Restart", systemImage: "arrow.counterclockwise") {}
                 Button("Send to iPhone", systemImage: "iphone") {}
             }
-            ToolbarItem(placement: .primaryAction) { SegmentsStandIn(width: 132) }
+            ToolbarItem(placement: .primaryAction) { ModePicker() }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) { StandIn(width: 37) }
             ToolbarItem(placement: .primaryAction) { StandIn(width: 37) }
@@ -175,6 +190,34 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         let principal = capsules(view)[4]
         #expect(abs(principal.midX - 873) <= 1)
         #expect(!view.texts.contains("Group") && !view.texts.contains("Fit"))
+    }
+
+    /// What r9's editor shows of the two pickers: the selected segment 4 points in from the capsule's side and 4.5
+    /// from its top, 28 tall, 4 between two, and its ink over the glass (240 to 220 in light, 61 to 80 in dark).
+    @Test(arguments: [false, true]) func theSelectedSegmentsAreWhereAndAsTheMacDrawsThem(dark: Bool) throws {
+        let size = CGSize(width: 1440, height: 900)
+        let view = try Driven(Editor(), size: size)
+        let list = Drawn.read(view.host.render(size: size, isDark: dark).bytes)
+        let chosen = view.frame.boxes.filter { $0.role == "segment-selection" }.map(\.frame)
+        try #require(chosen.count == 2)
+        for (box, span) in zip(chosen, [(x: 324.0, width: 31.0), (x: 1219.5, width: 60.0)]) {
+            #expect(abs(box.minX - span.x) <= 1 && abs(box.width - span.width) <= 1, "\(box)")
+            #expect(box.minY == 12 && box.height == 28, "\(box)")
+        }
+        // (IDE and Agents: 4, 60, 4, 60, 4)
+        let agents = try view.element("Agents", role: "segment").frame
+        #expect(abs(agents.minX - chosen[1].maxX - 4) < 0.01 && abs(agents.width - chosen[1].width) < 0.01)
+        let behind: Double = dark ? 61 : 240
+        for box in chosen {
+            let fill = list.fills.first { $0.0 == box }
+            guard case .solid(let paint)? = fill?.1 else {
+                Issue.record("no fill at \(box)")
+                continue
+            }
+            let alpha = Double(paint & 255) / 255
+            let grey = behind * (1 - alpha) + Double(paint >> 24) * alpha
+            #expect(abs(grey - (dark ? 80 : 220)) <= 1, "\(grey)")
+        }
     }
 
     @Test func theToggleShowsAndHidesTheSidebarAndItsItems() throws {
