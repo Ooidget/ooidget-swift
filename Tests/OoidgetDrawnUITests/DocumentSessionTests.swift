@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OoidgetAppKit
 import OoidgetTesting
 import OoidgetUTType
@@ -56,6 +57,34 @@ nonisolated final class TextDocument: ReferenceFileDocument, @unchecked Sendable
         session.undo.undo()
         session.close()
         #expect(read(file) == "first")
+    }
+
+    /// A window is titled with its file's name, or the new document's; a first save retitles it.
+    @Test func theTitleFollowsTheFileSaved() throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("Named.txt")
+        #expect(DocumentSession(document: TextDocument(), url: file).title == "Named")
+        #expect(DocumentSession(document: TextDocument(), url: nil).title == "Untitled")
+        let session = DocumentSession(document: TextDocument(), url: nil, untitled: "Untitled (Pinch copy)")
+        session.chooseFile = { file }
+        let view = try Driven(
+            NavigationSplitView {
+                Text("side")
+            } detail: {
+                Text("detail")
+            }.documentTitle { session.title },
+            size: CGSize(width: 900, height: 400))
+        #expect(view.texts.contains("Untitled (Pinch copy)"))
+        // (a window draws again for what its frame read and is told has changed)
+        nonisolated(unsafe) var told = false
+        withObservationTracking {
+            _ = session.title
+        } onChange: {
+            told = true
+        }
+        session.save()
+        #expect(told)
+        #expect(view.texts.contains("Named") && !view.texts.contains("Untitled (Pinch copy)"), "\(view.texts)")
     }
 
     /// A new document is written only when asked, to the file chosen.

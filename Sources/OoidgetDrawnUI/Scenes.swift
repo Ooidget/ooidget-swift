@@ -265,8 +265,8 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
     public func _describe(_ into: inout [_SceneInfo]) {
         let (make, editor) = (newDocument, editor)
         // (the app's New, Open and the gallery's copies make a window each, as a document group does)
-        @MainActor func show(_ document: Document, url: URL?, title: String) {
-            let session = DocumentSession(document: document, url: url)
+        @MainActor func show(_ document: Document, url: URL?, untitled: String = "Untitled") {
+            let session = DocumentSession(document: document, url: url, untitled: untitled)
             let view = editor(.init(document: document, fileURL: url))
             var key = url.map(_OpenFiles.key)
             session.mayUse = { _OpenFiles.documents[_OpenFiles.key($0)] == nil }
@@ -276,14 +276,15 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
                 _OpenFiles.documents[_OpenFiles.key(new)] = document
             }
             let opened = _Scenes.openDocumentWindow(
-                title: title, view: AnyView(view), undo: session.undo, onSave: { session.save() },
+                title: session.title, view: AnyView(view.documentTitle { session.title }), undo: session.undo,
+                onSave: { session.save() },
                 onClose: {
                     session.close()
                     if let key { _OpenFiles.documents[key] = nil }
                 })
             if opened, let key { _OpenFiles.documents[key] = document }
         }
-        _Desktop.newDocument = { show(make(), url: nil, title: "Untitled") }
+        _Desktop.newDocument = { show(make(), url: nil) }
         _Desktop.documentsArePackages =
             !Document.readableContentTypes.isEmpty
             && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
@@ -297,7 +298,9 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
             }
             _Desktop.duplicateDocument = { url, _, name in
                 let document = try read(url)
-                show(document, url: nil, title: name ?? url.deletingPathExtension().lastPathComponent)
+                // (as AppKit titles such a copy: tango's `tasks/mac/windows/editor.jpg`, a gallery example's)
+                let copied = name ?? url.deletingPathExtension().lastPathComponent
+                show(document, url: nil, untitled: "Untitled (\(copied) copy)")
                 return document
             }
             _Desktop.openDocument = { url, _, done in
@@ -305,7 +308,7 @@ public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Sce
                 if let open = _OpenFiles.documents[_OpenFiles.key(url)] { return done(open, true, nil) }
                 do {
                     let document = try read(url)
-                    show(document, url: url, title: url.lastPathComponent)
+                    show(document, url: url)
                     done(document, false, nil)
                 } catch { done(nil, false, error) }
             }

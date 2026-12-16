@@ -72,10 +72,18 @@ private struct WordsAndTint: View {
     }
 }
 
+private struct Named: ViewModifier {
+    let title: String?
+    func body(content: Content) -> some View {
+        if let title { content.navigationTitle(title) } else { content }
+    }
+}
+
 /// The items of tango's editor in its design mode (`EditorView.swift`), with no canvas and no component open.
 private struct Editor: View {
     @State private var columns = NavigationSplitViewVisibility.all
     var design = true
+    var named: String? = "Pinch to Zoom"
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -92,7 +100,9 @@ private struct Editor: View {
         }
         .toolbar {
             if design {
-                ToolbarItem(placement: .navigation) { StandIn(width: 37) }
+                ToolbarItem(placement: .navigation) {
+                    Menu("Insert", systemImage: "plus") { Button("Screen") {} }.menuIndicator(.hidden)
+                }
             } else {
                 ToolbarItem(placement: .navigation) { Button("New Chat", systemImage: "square.and.pencil") {} }
             }
@@ -102,7 +112,7 @@ private struct Editor: View {
                 Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") {}
             }
             ToolbarSpacer(.fixed, placement: .principal)
-            ToolbarItem(placement: .principal) { StandIn(width: 126) }
+            ToolbarItem(placement: .principal) { StandIn(width: 129) }
             ToolbarItemGroup(placement: .principal) {
                 Button("Restart", systemImage: "arrow.counterclockwise") {}
                 Button("Send to iPhone", systemImage: "iphone") {}
@@ -112,6 +122,7 @@ private struct Editor: View {
             ToolbarItem(placement: .primaryAction) { EditorToggle("Inspector", "sidebar.trailing", on: true) }
             ToolbarItem(placement: .primaryAction) { EditorToggle("Viewer", "iphone", on: true) }
         }
+        .modifier(Named(title: named))
     }
 }
 
@@ -203,25 +214,28 @@ private struct Extensions: View {
     view.frame.boxes.filter { $0.role == "glass" }.map(\.frame).sorted { $0.minX < $1.minX }
 }
 
-private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
+/// The capsules' places, each as close as its picture or dump gives it: 1 point, or 1.5 where `tasks/mac/windows`'
+/// `editor.jpg` (the window at 0.96 of its size) is the only one to show it.
+private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)], within: Double = 1) {
     #expect(boxes.count == spans.count, "\(boxes)")
     for (box, span) in zip(boxes, spans) {
-        #expect(abs(box.minX - span.x) <= 1 && abs(box.width - span.width) <= 1, "\(box) for \(span)")
-        #expect(box.minY == 7.5 && box.height == 37, "\(box)")
+        #expect(abs(box.minX - span.x) <= within && abs(box.width - span.width) <= within, "\(box) for \(span)")
+        #expect(box.minY == 8 && box.height == 36, "\(box)")
     }
 }
 
 @MainActor @Suite struct ToolbarTests {
     @Test func theEditorsItemsLandWhereTheMacPutsThem() throws {
         let view = try Driven(Editor(), size: CGSize(width: 1440, height: 900))
-        // (+, the sidebar's pair and New Folder, its toggle, the principal items in one, IDE and Agents, the pair)
-        expect(
-            capsules(view),
-            [(95.5, 37), (319.5, 75), (401.5, 37), (445.5, 37), (715.75, 314.5), (1215.5, 132), (1355, 77.5)])
-        // (the principal group's width is the stand-ins', 126 for the device's pop-up among them: what this checks is
-        //  that they are one capsule, and its centre)
-        let principal = capsules(view)[4]
-        #expect(abs(principal.midX - 873) <= 1)
+        let found = capsules(view)
+        try #require(found.count == 7, "\(found)")
+        // (the sidebar's pair, New Folder and its toggle, ending by the sidebar's edge: `editor.jpg`)
+        expect(Array(found[..<3]), [(130, 74), (212, 36), (256, 36)], within: 1.5)
+        // (+, the principal items in one, IDE and Agents, the pair: `r12/toolbar.json`; the principal group's width
+        //  is made up by the stand-in for the device's pop-up: what is checked is one capsule and its place)
+        expect(Array(found[3...]), [(308, 36), (716, 313.5), (1216, 131), (1355.5, 76.5)])
+        let title = try view.element("Pinch to Zoom", role: "title").frame
+        #expect(title.minX == 356 && abs(title.width - 103) <= 3, "\(title)")
         for title in ["Group", "Fit", "Canvas", "Patches", "Inspector", "Viewer"] {
             #expect(!view.texts.contains(title), "\(title)")
         }
@@ -238,10 +252,10 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         let titles = ["Canvas", "Patches", "Inspector", "Viewer"]
         let boxes = try titles.map { try view.element($0, role: "checkbox").frame }
         #expect(boxes.allSatisfy { $0.width == 32 && $0.height == 28 && $0.minY == 12 }, "\(boxes)")
-        // (the middles, as r9's: Canvas's symbol at 736.75, having no pill while off; the pills of Patches at 774.5
-        //  and of the pair at 1376 and 1413. The Mac parts Canvas from Patches by 37.75, this by a slot's 37)
-        #expect(abs(boxes[0].midX - 736.75) <= 1 && abs(boxes[1].midX - 774.5) <= 1.5, "\(boxes)")
-        #expect(abs(boxes[2].midX - 1376) <= 1 && abs(boxes[3].midX - 1413) <= 1, "\(boxes)")
+        // (the middles of R12's items: Canvas 735.75, Patches 774, Inspector 1375.25, Viewer 1413.5. The Mac's items
+        //  in a capsule differ in width, this gives each a slot of 36)
+        #expect(abs(boxes[0].midX - 735.75) <= 1 && abs(boxes[1].midX - 774) <= 2, "\(boxes)")
+        #expect(abs(boxes[2].midX - 1375.25) <= 1 && abs(boxes[3].midX - 1413.5) <= 2, "\(boxes)")
         #expect(pills() == [boxes[1], boxes[2], boxes[3]], "\(pills())")
 
         func accented() -> [CGRect] {
@@ -294,7 +308,7 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         #expect(paints == [.solid(dark ? 0xff42_45ff : 0xff38_3cff)], "\(paints)")
     }
 
-    /// What r9's editor shows of the two pickers: the selected segment 4 points in from the capsule's side and 4.5
+    /// What r9's editor shows of the two pickers: the selected segment 4 points in from the capsule's side and
     /// from its top, 28 tall, 4 between two, and its ink over the glass (240 to 220 in light, 61 to 80 in dark).
     @Test(arguments: [false, true]) func theSelectedSegmentsAreWhereAndAsTheMacDrawsThem(dark: Bool) throws {
         let size = CGSize(width: 1440, height: 900)
@@ -302,11 +316,11 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         let list = Drawn.read(view.host.render(size: size, isDark: dark).bytes)
         let chosen = view.frame.boxes.filter { $0.role == "segment-selection" }.map(\.frame)
         try #require(chosen.count == 2)
-        for (box, span) in zip(chosen, [(x: 324.0, width: 31.0), (x: 1219.5, width: 60.0)]) {
+        for (box, span) in zip(chosen, [(x: 134.0, width: 31.0), (x: 1220.0, width: 59.5)]) {
             #expect(abs(box.minX - span.x) <= 1 && abs(box.width - span.width) <= 1, "\(box)")
             #expect(box.minY == 12 && box.height == 28, "\(box)")
         }
-        // (IDE and Agents: 4, 60, 4, 60, 4)
+        // (IDE and Agents: 4, 59.5, 4, 59.5, 4)
         let agents = try view.element("Agents", role: "segment").frame
         #expect(abs(agents.minX - chosen[1].maxX - 4) < 0.01 && abs(agents.width - chosen[1].width) < 0.01)
         let behind: Double = dark ? 61 : 240
@@ -326,26 +340,39 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         let view = try Driven(Editor(), size: CGSize(width: 1440, height: 900))
         view.click(try view.element("Toggle Sidebar", role: "button"))
         #expect(!view.texts.contains("views"))
-        // (the sidebar's items go with it; the toggle follows the navigation items)
-        #expect(capsules(view).count == 5)
-        #expect(try view.element("Toggle Sidebar").frame.midX < 200)
+        // (the sidebar's items go with it; the toggle is by the window's controls, + after it: `agents-mode.jpg`)
+        let found = capsules(view)
+        try #require(found.count == 5, "\(found)")
+        expect(Array(found[..<2]), [(95.5, 36), (139.5, 36)])
+        #expect(try view.element("Pinch to Zoom", role: "title").frame.minX == 187.5)
+        // (centred on the window: 722.5 in `agents-mode.jpg`)
+        #expect(abs(found[2].midX - 723) <= 1)
         view.click(try view.element("Toggle Sidebar"))
         #expect(view.texts.contains("views"))
     }
 
-    @Test func theTitleIsOverTheSidebarAndTrailingItemsFollowItWithNothingPrincipal() throws {
+    /// Extensions, 900 by 640: `tasks/mac/windows/extensions.jpg`, and `r12/toolbar.json` for the widths.
+    @Test func theToggleEndsByTheSidebarsEdgeAndTheActionsAreTrailing() throws {
         let view = try Driven(Extensions(), size: CGSize(width: 900, height: 640))
-        #expect(try view.element("Extensions", role: "title").frame.minX == 109)
-        // (the toggle, Refresh and Add, each its own, as on the Mac: the menu has glass of its own)
-        // (260 is the plan's; 312.5 and 356.5 are not among its measured boxes: G1 gives only the three's span, 260 to
-        //  400. They are what the layout's gaps come to, and agree with the r9 picture by eye)
-        expect(capsules(view), [(260, 37), (312.5, 37), (356.5, 44)])
+        #expect(try view.element("Extensions", role: "title").frame.minX == 290)
+        // (the toggle, then Refresh and Add, each its own: the menu has glass of its own)
+        expect(capsules(view), [(226, 36), (806, 36), (850, 42)])
     }
 
     @Test func theLeadingItemsOfOneModeReplaceTheOthers() throws {
         let view = try Driven(Editor(design: false), size: CGSize(width: 1440, height: 900))
-        #expect(try view.element("New Chat").frame.midX == 114)
+        #expect(try view.element("New Chat").frame.midX == 326)
+        // (the sidebar has its toggle alone)
         #expect(capsules(view).count == 5)
+        #expect(try view.element("Toggle Sidebar").frame.midX == 274)
+    }
+
+    @Test func aDocumentsNameTitlesItsToolbarUnlessTheViewsGiveATitle() throws {
+        let size = CGSize(width: 1440, height: 900)
+        let plain = try Driven(Editor(named: nil).documentTitle { "Untitled (Pinch copy)" }, size: size)
+        #expect(try plain.element("Untitled (Pinch copy)", role: "title").frame.minX == 356)
+        let named = try Driven(Editor().documentTitle { "Untitled" }, size: size)
+        #expect(named.texts.contains("Pinch to Zoom") && !named.texts.contains("Untitled"))
     }
 
     @Test func aPickerHasGlassOfItsOwnHoweverItIsDrawn() throws {
@@ -363,7 +390,24 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
             }
         }
         let view = try Driven(Marked(), size: CGSize(width: 900, height: 400))
-        expect(capsules(view), [(319.5, 75), (401.5, 37), (445.5, 37)])
+        expect(capsules(view), [(127, 75), (210, 37), (256, 36)])
+    }
+
+    /// The floor of 108 is inferred (R12's sidebar items begin there): no picture has a sidebar too narrow for them.
+    @Test func theSidebarsItemsStopAtTheWindowsControlsAndTheDetailsFollowThem() throws {
+        struct Narrow: View {
+            var body: some View {
+                NavigationSplitView {
+                    Text("side").navigationSplitViewColumnWidth(min: 100, ideal: 100)
+                        .toolbar { ToolbarItem { StandIn(width: 60) } }
+                } detail: {
+                    Text("detail")
+                }
+                .toolbar { ToolbarItem(placement: .navigation) { StandIn(width: 40) } }
+            }
+        }
+        let view = try Driven(Narrow(), size: CGSize(width: 900, height: 400))
+        expect(capsules(view), [(108, 60), (176, 36), (220, 40)])
     }
 
     @Test func aFlexibleSpacerPartsWhatFollowsFromWhatIsPinned() throws {
@@ -373,17 +417,18 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
             let found = capsules(view)
             // (the toggle, what follows it, what is at the edge; nothing for the item not shown by default)
             #expect(found.count == (principal > 0 ? 4 : 3), "\(found)")
-            #expect(found[1].minX == 243 && found.last?.minX == 855.5, "\(found)")
+            // (the toggle ends at 192; the sidebar's edge is 200)
+            #expect(found[1].minX == 208 && found.last?.maxX == 892, "\(found)")
         }
     }
 
     @Test func thePrincipalItemsKeepClearOfTheirNeighbours() throws {
-        // (centred they would be at 233, over the sidebar's side, which ends at 243)
-        let left = try Driven(Bar(principal: 300), size: CGSize(width: 560, height: 400))
-        #expect(capsules(left).last?.minX == 243)
-        // (centred they would be at 303, over the trailing item, which begins at 592.5)
+        // (centred they would be at 233, and the sidebar's side ends at 208)
+        let left = try Driven(Bar(principal: 300), size: CGSize(width: 500, height: 400))
+        #expect(capsules(left).last?.minX == 208)
+        // (centred they would be at 303, over the trailing item, which begins at 592)
         let right = try Driven(Bar(principal: 300, trailing: 100), size: CGSize(width: 700, height: 400))
-        #expect(capsules(right)[1].maxX == 585.5, "\(capsules(right))")
+        #expect(capsules(right)[1].maxX == 584, "\(capsules(right))")
     }
 
     @Test func theDefaultItemsCanBeRemoved() throws {
@@ -402,8 +447,8 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         let view = try Driven(Extensions(), size: CGSize(width: 900, height: 640))
         view.click(try view.element("Toggle Sidebar"))
         #expect(!view.texts.contains("keys") && view.texts.contains("Extensions"))
-        #expect(try view.element("Extensions", role: "title").frame.minX == 109)
-        #expect(capsules(view).count == 3 && capsules(view).allSatisfy { $0.minY == 7.5 })
+        #expect(try view.element("Extensions", role: "title").frame.minX == 143.5)
+        #expect(capsules(view).count == 3 && capsules(view).allSatisfy { $0.minY == 8 })
         view.click(try view.element("Toggle Sidebar"))
         #expect(view.texts.contains("keys"))
     }
@@ -418,9 +463,9 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         #expect(view.texts.contains("resolved 1") && view.texts.contains("placed 1"), "\(view.texts)")
     }
 
-    @Test func aSidebarsItemsAreItsOwnInAFormAndItsNavigationItemsTheWindows() throws {
+    @Test func aSidebarsNavigationAndFormItemsShareACapsuleOverIt() throws {
         let view = try Driven(Stateful(), size: CGSize(width: 900, height: 640))
-        // (navigation first, past the window's controls; the form's item by the sidebar's edge, then the toggle)
-        expect(capsules(view), [(95.5, 45), (319.5, 40), (366.5, 37)])
+        // (all over the sidebar, ending by its edge: the navigation item and the form's in one, then the toggle)
+        expect(capsules(view), [(158.5, 89.5), (256, 36)])
     }
 }

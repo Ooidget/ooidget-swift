@@ -56,6 +56,10 @@ extension View {
     func attached(_ name: String, _ attach: @escaping @MainActor (Context) -> Void) -> Attached<Self> {
         Attached(content: self, name: name, attach: attach)
     }
+    /// A document window's title: asked at each frame, so that one that changes is drawn.
+    func documentTitle(_ title: @escaping @MainActor () -> String) -> some View {
+        attached("documentTitle") { $0.pass.documentTitle = title() }
+    }
 
     public func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {
         environment(changing: { $0[keyPath: path] = value })

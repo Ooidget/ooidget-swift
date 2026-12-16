@@ -99,15 +99,13 @@ final class SplitNode: Node {
         let removed = pass.removedToolbarItems
         ToolbarBar(
             entries: pass.toolbar, toggle: removed.contains(.sidebarToggle) ? nil : toggle,
-            title: removed.contains(.title) ? nil : pass.title,
+            title: removed.contains(.title) ? nil : pass.title ?? pass.documentTitle,
             frame: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: ToolbarBar.height), sidebar: width
         ).draw(&canvas)
-        // (the divider lies on the sidebar's last half point, under the title bar)
+        // (the divider lies on the sidebar's last half point, through the title bar)
         if width != nil {
             canvas.fill(
-                CGRect(
-                    x: x - 0.5, y: Double(rect.minY) + ToolbarBar.height, width: 0.5,
-                    height: Double(rect.height) - ToolbarBar.height), canvas.rgba(.separator))
+                CGRect(x: x - 0.5, y: rect.minY, width: 0.5, height: rect.height), canvas.rgba(.separator))
         }
     }
 }

@@ -94,7 +94,7 @@ final class ToggleNode: Node {
     private static let switchBox = CGSize(width: 38, height: 18)
     private static let knob = CGSize(width: 22, height: 12)
 
-    /// A toolbar's toggle button: the pill macOS 27 draws in the capsule's 37 points, 32 by 28 with round ends,
+    /// A toolbar's toggle button: the pill macOS 27 draws in the capsule's 36 points, 32 by 28 with round ends,
     /// filled while on (tango's `tasks/mac/windows/r9` for the box; `editor.jpg`, a key window, for the accent with
     /// a white symbol, where r9's inactive one is grey).
     private static let pill = CGSize(width: 32, height: 28)

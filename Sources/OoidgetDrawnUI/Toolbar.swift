@@ -232,35 +232,42 @@ public struct ToolbarDefaultItemKind: Sendable {
     public static let search = ToolbarDefaultItemKind(kind: .search)
 }
 
-/// The title bar of a split view as macOS 27 lays it: after the window's controls the navigation items and the title;
-/// by the sidebar's edge its own items and its toggle; the principal items centred over the detail; the rest at the
-/// trailing edge, or, with nothing principal to push them there, after the sidebar's. Items next to one another share
-/// one glass capsule. The measures are those of tango's `tasks/mac/windows/r9` (editor and Extensions).
+/// The title bar of a split view as macOS 27 lays it. The sidebar's items (those its views say) and its toggle lie over
+/// the sidebar and trail towards its edge; with the sidebar hidden the toggle follows the window's controls. The
+/// detail's navigation items begin past the edge, the title after them; the principal items are centred over the detail;
+/// the rest are at the trailing edge. Items next to one another share one glass capsule. In a window too narrow for them
+/// they draw over one another: there is no overflow menu.
+///
+/// A sidebar's `.navigation` items lie over the sidebar too, before its others and in one capsule with them. That is
+/// unmeasured: no picture or dump has such an item (tango declares none).
+///
+/// The measures, in points, are those of tango's `tasks/mac/windows`: "R12" is `r12/toolbar.json` (the editor's and
+/// Extensions' toolbars read from AppKit, in a window never shown, which has the sidebar's items in the wrong place and
+/// no toggle); the pictures are of the app's own windows.
 @MainActor struct ToolbarBar {
-    // (measures in points, from tango's `tasks/mac/windows/r9`: "editor" and "extensions" are its pictures)
     static let height = 52.0
-    private static let capsule = 37.0
-    private static let top = 7.5
-    /// Between two capsules (editor: the sidebar's three).
-    private static let gap = 7.0
-    /// Past the items of a capsule that holds more than one (editor: the inspector and Viewer pair, 77.5 wide, which
-    /// is two of 37 and twice this).
-    private static let inset = 1.75
-    /// Where the first item begins, past the window's controls (editor), and a title with no item before it
-    /// (extensions).
+    /// A capsule's height, and its top (R12).
+    private static let capsule = 36.0
+    private static let top = 8.0
+    /// Between two capsules, from the sidebar's last to its edge, from the edge to the detail's first and from the last
+    /// to the window's side (R12; the sidebar's edge: `editor.jpg`, `extensions.jpg`).
+    private static let margin = 8.0
+    /// Past the items of a capsule that holds more than one (R12: the Inspector and Viewer pair, 76.5 wide, which is
+    /// two of 36 and twice this).
+    private static let inset = 2.25
+    /// Where the first item begins, past the window's controls, with no sidebar under them (`agents-mode.jpg`).
     private static let leading = 95.5
-    private static let titleLeading = 109.0
-    /// The sidebar's items begin this far past its edge (editor, whose sidebar has items of its own).
-    private static let pastSidebar = 19.5
-    /// Its toggle, with no items of the sidebar's own, begins this far short of the edge (extensions).
-    private static let toggleShortOfSidebar = 10.0
-    private static let dividerGap = 7.5
+    /// The least x of the sidebar's items while it is shown. Inferred: no picture has a sidebar too narrow for its items.
+    /// In R12, whose sidebar items are not trailed, they begin here, past two fixed spaces of 8 at x 92 and 100.
+    private static let sidebarLeading = 108.0
+    /// The title's text past the item before it, or past where the detail's first item would be (R12, the title's stack
+    /// view, which the text fills; its label's frame is 2 wider each side: 356 after + ends at 344, and 290 beside
+    /// Extensions' sidebar of 270).
+    private static let titleInset = 12.0
     /// The principal items are centred on the detail less this much at its leading side, so 3 past the detail's
-    /// middle. A constant, not a rule: centred between their neighbours (853) or in the window (720) they would be far
-    /// off in the editor (873). It holds within 1 point there and in `tasks/mac/windows`' `editor-canvas-view-selected`
-    /// (872) and `agents-mode` (722, no sidebar). Extensions has no principal item.
+    /// middle. A constant, not a rule: centred between their neighbours or in the window they would be far off. It
+    /// holds within 1 point in R12's editor (872.75) and in `agents-mode.jpg` (722.5, no sidebar).
     private static let principalInset = 6.0
-    private static let trailing = 7.5
 
     let entries: [ToolbarEntry]
     let toggle: Node?
@@ -298,7 +305,7 @@ public struct ToolbarDefaultItemKind: Sendable {
     }
 
     private func width(_ capsules: [Capsule]) -> Double {
-        capsules.reduce(0) { $0 + width($1) } + Self.gap * Double(max(capsules.count - 1, 0))
+        capsules.reduce(0) { $0 + width($1) } + Self.margin * Double(max(capsules.count - 1, 0))
     }
 
     /// The capsules from `x` on; returns where the last one ends.
@@ -319,9 +326,9 @@ public struct ToolbarDefaultItemKind: Sendable {
                         width: Double(size.width), height: Double(size.height)), &canvas)
                 at += room
             }
-            left = Double(box.maxX) + Self.gap
+            left = Double(box.maxX) + Self.margin
         }
-        return capsules.isEmpty ? x : left - Self.gap
+        return capsules.isEmpty ? x : left - Self.margin
     }
 
     private func drawTitle(_ title: String, at x: Double, _ canvas: inout PaintCanvas) -> Double {
@@ -335,59 +342,67 @@ public struct ToolbarDefaultItemKind: Sendable {
         return Double(box.maxX)
     }
 
-    /// The window controls' side: the navigation items and the title. Returns where they end, nil when there are none.
-    private func drawLeading(_ canvas: inout PaintCanvas) -> Double? {
-        let items = entries.filter { $0.placement.section == .leading }
-        let navigation = capsules(items, merging: false, canvas.measure)
-        var end = navigation.isEmpty ? nil : draw(navigation, at: Double(frame.minX) + Self.leading, &canvas)
-        if let title {
-            let after = end.map { $0 + Self.titleLeading - Self.leading }
-            end = drawTitle(title, at: after ?? Double(frame.minX) + Self.titleLeading, &canvas)
-        }
-        return end
+    /// The sidebar's items and its toggle: trailing towards the sidebar's edge, as far as there is room past the
+    /// window's controls; with no sidebar, the toggle alone beside them. Returns where they end, nil with none.
+    private func drawSidebarItems(_ canvas: inout PaintCanvas) -> Double? {
+        // (its navigation items lead the others, wherever in the column they were said)
+        let own = entries.filter(isSidebars)
+        let ordered =
+            own.filter { $0.placement.section == .leading } + own.filter { $0.placement.section != .leading }
+        var shown = capsules(ordered, merging: false, canvas.measure)
+        if let toggle { shown.append([(toggle, toggle.size(Proposal(width: nil, height: nil), canvas.measure))]) }
+        guard !shown.isEmpty else { return nil }
+        let first = Double(frame.minX) + (sidebar == nil ? Self.leading : Self.sidebarLeading)
+        let trailed = sidebar.map { Double(frame.minX) + $0 - Self.margin - width(shown) }
+        return draw(shown, at: max(first, trailed ?? first), &canvas)
     }
 
-    /// The sidebar's items and toggle, and the line after them. Returns where the next item may begin.
-    private func drawSidebarItems(after end: Double?, _ canvas: inout PaintCanvas) -> Double {
-        let next = end.map { $0 + Self.gap } ?? Double(frame.minX) + Self.leading
-        var shown = capsules(
-            entries.filter { $0.ofSidebar && $0.placement.section == .trailing }, merging: false, canvas.measure)
-        let owns = !shown.isEmpty
-        if let toggle { shown.append([(toggle, toggle.size(Proposal(width: nil, height: nil), canvas.measure))]) }
-        guard !shown.isEmpty else { return next }
-        let edge = sidebar.map {
-            Double(frame.minX) + $0 + (owns ? Self.pastSidebar : -Self.toggleShortOfSidebar)
+    private func isSidebars(_ entry: ToolbarEntry) -> Bool {
+        entry.ofSidebar && (entry.placement.section == .leading || entry.placement.section == .trailing)
+    }
+
+    /// The navigation items and the title, past the sidebar's edge. Returns where the next item may begin.
+    private func drawLeading(after end: Double?, _ canvas: inout PaintCanvas) -> Double {
+        var next =
+            sidebar.map { max(Double(frame.minX) + $0, end ?? 0) + Self.margin }
+            ?? end.map { $0 + Self.margin } ?? Double(frame.minX) + Self.leading
+        // (what the title follows: the last item, or with none past the sidebar's edge the place of one)
+        var before = sidebar == nil ? end ?? next : next
+        let navigation = capsules(
+            entries.filter { !isSidebars($0) && $0.placement.section == .leading }, merging: false, canvas.measure)
+        if !navigation.isEmpty {
+            before = draw(navigation, at: next, &canvas)
+            next = before + Self.margin
         }
-        let last = draw(shown, at: max(next, edge ?? next), &canvas)
-        let line = CGRect(x: last + Self.dividerGap, y: Double(frame.minY) + 12, width: 1, height: 28)
-        canvas.fill(line, canvas.rgba(.separator))
-        return Double(line.maxX) + Self.dividerGap
+        if let title { next = drawTitle(title, at: before + Self.titleInset, &canvas) + Self.margin }
+        return next
     }
 
     func draw(_ canvas: inout PaintCanvas) {
-        // (the title bar's material, behind the window: as the window's own fill, in `ViewHost`)
-        canvas.fill(frame, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
+        // (the title bar's material, behind the window: as the window's own fill, in `ViewHost`. The sidebar's runs up
+        // to the window's top in its place)
+        let over = Double(frame.minX) + (sidebar ?? 0)
+        let detailBar = CGRect(x: over, y: frame.minY, width: Double(frame.maxX) - over, height: frame.height)
+        canvas.fill(detailBar, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
         canvas.fill(
-            CGRect(x: frame.minX, y: frame.maxY - 1, width: frame.width, height: 1), canvas.rgba(.separator))
-        var next = drawSidebarItems(after: drawLeading(&canvas), &canvas)
+            CGRect(x: over, y: frame.maxY - 1, width: detailBar.width, height: 1), canvas.rgba(.separator))
+        var next = drawLeading(after: drawSidebarItems(&canvas), &canvas)
 
-        let own = entries.filter { !$0.ofSidebar || $0.placement.section != .trailing }
+        let own = entries.filter { !isSidebars($0) }
         let principal = capsules(
             own.filter { $0.placement.section == .principal }, merging: true, canvas.measure)
         let rest = own.filter { $0.placement.section == .trailing }
-        // (a flexible spacer among the trailing items says which go to the edge)
+        // (a flexible spacer among the trailing items says which go to the edge; without one they all do)
         let cut = rest.firstIndex { if case .spacer(let sizing) = $0.kind { sizing.stretches } else { false } }
-        let following = cut.map { Array(rest[..<$0]) } ?? (principal.isEmpty ? rest : [])
-        let pinned = cut.map { Array(rest[($0 + 1)...]) } ?? (principal.isEmpty ? [] : rest)
-        let before = capsules(following, merging: false, canvas.measure)
-        if !before.isEmpty { next = draw(before, at: next, &canvas) + Self.gap }
+        let before = capsules(cut.map { Array(rest[..<$0]) } ?? [], merging: false, canvas.measure)
+        if !before.isEmpty { next = draw(before, at: next, &canvas) + Self.margin }
 
-        let atEdge = capsules(pinned, merging: false, canvas.measure)
-        var limit = Double(frame.maxX) - Self.trailing
+        let atEdge = capsules(cut.map { Array(rest[($0 + 1)...]) } ?? rest, merging: false, canvas.measure)
+        var limit = Double(frame.maxX) - Self.margin
         if !atEdge.isEmpty {
             let start = limit - width(atEdge)
             draw(atEdge, at: start, &canvas)
-            limit = start - Self.gap
+            limit = start - Self.margin
         }
         if !principal.isEmpty {
             let detail = Double(frame.minX) + (sidebar ?? 0) + Self.principalInset

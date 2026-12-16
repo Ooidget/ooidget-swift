@@ -428,6 +428,8 @@ extension String {
     let surface: NSView
     var presentations: [Presentation] = []
     var title: String?
+    /// The window's document's name: the title where the views give none.
+    var documentTitle: String?
     var toolbar: [ToolbarEntry] = []
     var removedToolbarItems: Set<ToolbarDefaultItemKind.Kind> = []
     /// A sidebar's search field: its place is above all of the sidebar, whatever is laid over what asked for it.

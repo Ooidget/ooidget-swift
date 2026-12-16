@@ -79,7 +79,7 @@ final class PopupNode: Node {
     /// The room at the label's leading side, and after it with and without the indicator.
     private var sides: (leading: Double, indicated: Double, plain: Double) {
         if bare { return (0, 12, 0) }
-        return toolbar ? (7, 21, 7) : (10, 24, 10)
+        return toolbar ? (7, 19, 7) : (10, 24, 10)
     }
     private var trailing: Double { showsIndicator ? sides.indicated : sides.plain }
 
@@ -109,7 +109,7 @@ final class PopupNode: Node {
     /// Down for a menu in a toolbar or with no chrome; up and down for a bordered pop-up.
     private func drawIndicator(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let single = bare || toolbar
-        let x = Double(rect.maxX) - (bare ? 4 : toolbar ? 13 : 14)
+        let x = Double(rect.maxX) - (bare ? 4 : toolbar ? 12 : 14)
         let ink = canvas.rgba(.secondary)
         let y = Double(rect.midY)
         for direction in single ? [1.0] : [-1.0, 1.0] {

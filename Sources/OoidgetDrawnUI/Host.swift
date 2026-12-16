@@ -358,7 +358,7 @@ public struct RenderedFrame {
         regions = canvas.regions
         layers = pass.presentations.count
         escapes = pass.presentations.map(\.cancel)
-        let title = pass.title ?? ""
+        let title = pass.title ?? pass.documentTitle ?? ""
         pass.finish()
         return RenderedFrame(
             bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,

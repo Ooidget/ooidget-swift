@@ -468,20 +468,21 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
 - **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
   heights, the widths of the substitute faces, text frames (half points, a wrapped line's trailing space), and the
   measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
-  bordered buttons, switches, segmented controls
-  (within a point; a `.mini` one is 6 points wider, as its words are set in the small 11 pt face where the Mac's are
-  9 pt) and empty views. A symbol takes the room its `SymbolDrawing.sizes` give at the nearest
-  point size (the app measures them where the real symbol is; numbers only), else a square of the font's size; a label's
-  symbol stands in a column of a form or sidebar as a Mac sets it. A split view's toolbar is laid out by placement
-  as two of a Mac's windows showed it (where the principal
-  items are centred, 3 points past the detail's middle, is a fitted number and no known rule; no overflow menu when
-  they do not fit; `accessoryBar` items are drawn with the
-  trailing ones). A `Toggle` there (automatic or `.button` style) is an icon button, its symbol alone in a pill filled
-  with the tint while on; an inactive Mac window's grey fill is not drawn (`.tint` does not color switches, checkboxes,
-  `.button` toggles outside a toolbar, prominent buttons or focus rings, which stay in the accent). Everything else (selection,
-  menus' measures, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing. So are a
-  `Menu` button's paddings, none of them measured on a Mac: 10 pt each side of the label (7 in a toolbar), 24 pt after
-  it with the indicator (21), and 12 pt for the indicator of one with no chrome.
+  bordered buttons, switches, segmented controls (within a point; a `.mini` one is 6 points wider, as its words are set
+  in the small 11 pt face where the Mac's are 9 pt) and empty views. A symbol takes the room its `SymbolDrawing.sizes`
+  give at the nearest point size (the app measures them where the real symbol is; numbers only), else a square of the
+  font's size; a label's symbol stands in a column of a form or sidebar as a Mac sets it. A document window's toolbar
+  titles it with its file's name. A split view's toolbar is laid out by placement as macOS 27 does it (the sidebar's
+  items and its toggle over the sidebar, ending by its edge, where its `.navigation` items go too, which is unmeasured;
+  where the principal items are centred, 3 points past the detail's middle, is a fitted number and no known rule; no
+  overflow menu when they do not fit: in a window narrower than its items the trailing ones draw over the title;
+  `accessoryBar` items are drawn with the trailing ones). A `Toggle` there (automatic or `.button` style) is an icon
+  button, its symbol alone in a pill filled with the tint while on; an inactive Mac window's grey fill is not drawn
+  (`.tint` does not color switches, checkboxes, `.button` toggles outside a toolbar, prominent buttons or focus rings,
+  which stay in the accent). Everything else (selection, menus' measures, alerts, focus rings, checkboxes, pop-ups) is
+  written from memory and fitted to nothing. So are a `Menu` button's paddings, none of them measured on a Mac: 10 pt
+  each side of the label (7 in a toolbar), 24 pt after it with the indicator (19 in a toolbar, fitted to the 42 pt add
+  menu of tango's `tasks/mac/windows/r12`), and 12 pt for the indicator of one with no chrome.
 - **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
   some tens of controls; about 3 ms with 500 flat buttons in a scroll view; about 1 ms with 500 AppKit views drawing a
   box each. Every change resolves the whole SwiftUI view and draws every AppKit view.

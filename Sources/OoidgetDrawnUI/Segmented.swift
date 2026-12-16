@@ -30,9 +30,10 @@ extension View {
 }
 
 /// The measures of a segmented control. In a toolbar it lies in the toolbar's glass capsule, and only the selected
-/// segment is filled, as macOS 27 draws it (tango's `tasks/mac/windows/r9`, the editor); elsewhere it is AppKit's
-/// control, with a track of its own (tango's `tasks/mac/r6/controls.json` for the sizes, `r10/drawing.json`'s
-/// "Picker segmented" for the colours: track 235 and selection 205 on 255 in light, 56 and 82 on 40 in dark).
+/// segment is filled, as macOS 27 draws it (tango's `tasks/mac/windows/editor.jpg`; the pickers' widths, 74 and 131:
+/// `r12/toolbar.json`); elsewhere it is AppKit's control, with a track of its own (tango's `tasks/mac/r6/controls.json`
+/// for the sizes, `r10/drawing.json`'s "Picker segmented" for the colours: track 235 and selection 205 on 255 in light,
+/// 56 and 82 on 40 in dark).
 private struct SegmentMetrics {
     let height: Double
     /// From the control's edges to the segments, and between two of them.
@@ -46,8 +47,8 @@ private struct SegmentMetrics {
     let radius: (track: Double, selection: Double)
 
     static let toolbar = SegmentMetrics(
-        height: 37, inset: CGSize(width: 4, height: 4.5), gap: 4, textPadding: 16.5, symbolPadding: 15.5, minimum: 31.5,
-        radius: (18.5, 14))
+        height: 36, inset: CGSize(width: 4, height: 4), gap: 4, textPadding: 16, symbolPadding: 15.5, minimum: 31,
+        radius: (18, 14))
 
     static func control(_ size: ControlSize) -> SegmentMetrics {
         let height: Double =

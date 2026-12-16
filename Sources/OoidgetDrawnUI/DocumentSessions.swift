@@ -1,4 +1,5 @@
 public import Foundation
+import Observation
 import OoidgetAppKit
 import OoidgetUTType
 
@@ -9,10 +10,14 @@ public protocol _FileWrapperWritable { static func _write(_ wrapper: Any, to url
 /// One open document: its undo manager, where it is saved, and the saving. As on the Mac, a document that has a file is
 /// saved as it is changed; one that has none yet is saved when asked (Ctrl+S), to a file the person chooses, and until
 /// then is kept as a draft, so that closing its window loses nothing.
-@MainActor final class DocumentSession<Document: ReferenceFileDocument> {
+@Observable @MainActor final class DocumentSession<Document: ReferenceFileDocument> {
     let document: Document
     let undo = UndoManager()
     private(set) var url: URL?
+    /// A new document's name, until it has a file.
+    private let untitled: String
+    /// What the window is titled: the file's name without its extension, as a Mac shows it unless told otherwise.
+    var title: String { url?.deletingPathExtension().lastPathComponent ?? untitled }
     /// The file as it was when last read or written: one that differs was changed by something else.
     private var stamp: [String: Date] = [:]
     private var unsaved = false
@@ -37,7 +42,8 @@ public protocol _FileWrapperWritable { static func _write(_ wrapper: Any, to url
     /// How long after a change a document is written: changes in a row are one write.
     var delay = Duration.milliseconds(800)
 
-    init(document: Document, url: URL?) {
+    init(document: Document, url: URL?, untitled: String = "Untitled") {
+        self.untitled = untitled
         self.document = document
         self.url = url
         if let url { stamp = Self.stamped(url) }
