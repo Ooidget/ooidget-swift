@@ -275,6 +275,7 @@ public import OoidgetKit
         guard !view.isDismissed else { return window.close() }
         // (the window's appearance is the view's, for the AppKit views beside it)
         appKitWindow.appearance = view.isDark ? ._dark : ._light
+        takeHostSize()
         var bytes = appKitWindow._display()
         // (laid out again at once: a list made for the old size is not sent to a window of the new one)
         if followContent() { bytes = appKitWindow._display() }
@@ -361,11 +362,20 @@ public import OoidgetKit
             return false
         }
         // (a maximised window keeps the system's size)
-        guard let host = window.size, CGSize(width: Double(host.width), height: Double(host.height)) == wanted else {
-            return false
-        }
+        guard hostSize == wanted else { return false }
         appKitWindow.setContentSize(wanted)
         return true
+    }
+
+    private var hostSize: CGSize? {
+        window.size.map { CGSize(width: Double($0.width), height: Double($0.height)) }
+    }
+
+    /// A size the compositor gave the window is taken as a frame is made: the slots say it only after the host has
+    /// painted, and a frame made before that would be laid out for the old size. (A size it has already costs nothing.)
+    private func takeHostSize() {
+        guard let size = hostSize else { return }
+        appKitWindow.setContentSize(size)
     }
 
     /// A content's size as a window's, in the whole points the host takes (an animation ends a hair short of its value);

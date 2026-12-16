@@ -26,18 +26,24 @@ enum MainQueue {
             }
             _ = served.withLock { $0.insert(app) }
             let descriptor = unsafeBitCast(symbol, to: Handle.self)()
-            Thread.detachNewThread { wait(on: descriptor, for: application) }
+            Thread.detachNewThread {
+                wait(on: descriptor, for: application) { _ = RunLoop.main.run(mode: .default, before: Date()) }
+            }
         }
 
-        private static func wait(on descriptor: Int32, for application: Application) {
+        /// A `turn` of the UI thread each time `descriptor` says there is work, until the app takes no more.
+        static func wait(on descriptor: Int32, for application: Application, turn: @escaping @Sendable () -> Void) {
             defer { _ = served.withLock { $0.remove(ObjectIdentifier(application)) } }
             let done = DispatchSemaphore(value: 0)
             var waited = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
             while application.post({
-                _ = RunLoop.main.run(mode: .default, before: Date())
+                turn()
                 done.signal()
             }) {
                 done.wait()
+                // (the host takes posted work before it paints: with work still queued, the next turn is posted a
+                //  moment later, so that a frame that waits is painted first)
+                usleep(1000)
                 while poll(&waited, 1, -1) < 0 {
                     guard errno == EINTR else {
                         FileHandle.standardError.write(

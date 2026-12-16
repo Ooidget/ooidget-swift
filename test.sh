@@ -35,6 +35,14 @@ if command -v dbus-run-session >/dev/null && python3 -c 'from gi.repository impo
 else
     echo "test.sh: libsecret is not tried: it needs dbus-run-session and python3's gi" >&2
 fi
+# that a window is painted while the main queue always has work (LiveWindowTests), under a headless compositor
+if command -v cage >/dev/null; then
+    with_timeout env -u DISPLAY -u WAYLAND_DISPLAY OOIDGET_UI_FRAME_DUMP="$shots/live-frame" OOIDGET_UI_GPU=0 WLR_BACKENDS=headless \
+        WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman cage -- ./build.sh --name OoidgetSwift \
+        --id ooidget-swift --driver swift test --no-parallel --filter LiveWindowTests </dev/null
+else
+    echo "test.sh: painting under a busy main queue is not tried: it needs cage" >&2
+fi
 # glass in a real window, on the CPU and by OpenGL ES, under a headless compositor
 if command -v cage >/dev/null; then
     with_timeout tools/gl_glass.sh

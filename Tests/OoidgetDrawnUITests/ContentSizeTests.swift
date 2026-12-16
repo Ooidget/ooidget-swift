@@ -80,6 +80,36 @@ private struct GrowsWithItsWindow: View {
         scene.window.close()
     }
 
+    /// As a compositor that gives the window a size of its own: the host has it, and no slot report has said so yet.
+    @Test func aFrameIsLaidOutForTheHostsSizeBeforeItsSlotsSayIt() throws {
+        let found = Found()
+        found.model = true
+        let scene = try scene(Launch(found: found), size: opened)
+        #expect(scene.window.resize(width: 640, height: 720))
+        try scene.refresh()
+        let sent = try picture(scene.window)
+        #expect(sent.width == 640 && sent.height == 720)
+        // (400 by 700 in the middle: the header's 33 rows begin 20 down and 120 in)
+        #expect(sent.rgb(320, 21) == sent.rgb(320, 51) && sent.rgb(320, 21) != sent.rgb(320, 18))
+        #expect(sent.rgb(121, 30) == sent.rgb(320, 30) && sent.rgb(118, 30) != sent.rgb(320, 30))
+        scene.window.close()
+    }
+
+    /// Grown to its content, then given its first size back by the compositor, again before any slot report.
+    @Test func aFrameIsLaidOutForTheSizeTheHostGoesBackTo() async throws {
+        let found = Found()
+        let scene = try scene(Launch(found: found), size: opened)
+        scene.sizeToContent()
+        found.model = true
+        try await refresh(scene) { try picture(scene.window).height == 700 }
+        #expect(scene.window.resize(width: 400, height: 578))
+        try scene.refresh()
+        let sent = try picture(scene.window)
+        // (700 centred in 578: the header is off the top, and was at its row 11 in the frame of 700)
+        #expect(sent.height == 578 && sent.rgb(200, 11) == sent.rgb(200, 8))
+        scene.window.close()
+    }
+
     @Test func anIdleWindowIsNotResized() throws {
         let scene = try scene(Launch(found: Found()), size: opened)
         scene.sizeToContent()
