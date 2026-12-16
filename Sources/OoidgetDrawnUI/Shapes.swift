@@ -9,6 +9,8 @@ public protocol Shape: Sendable, View {
     func path(in rect: CGRect) -> Path
     /// The corner radius of a rounded rectangle, which the adapter draws without a path; negative for any other shape.
     var _cornerRadius: CGFloat { get }
+    /// Whether that rounded rectangle's corners are Apple's continuous curve.
+    var _continuousCorners: Bool { get }
 }
 
 extension Shape {
@@ -33,11 +35,12 @@ public struct RoundedRectangle: InsettableShape {
     public let cornerSize: CGSize
     public let style: RoundedCornerStyle
     public var _cornerRadius: CGFloat { cornerSize.width }
-    public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) {
+    public var _continuousCorners: Bool { style == .continuous }
+    public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) {
         cornerSize = CGSize(width: cornerRadius, height: cornerRadius)
         self.style = style
     }
-    public init(cornerSize: CGSize, style: RoundedCornerStyle = .circular) {
+    public init(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) {
         self.cornerSize = cornerSize
         self.style = style
     }
@@ -46,7 +49,7 @@ public struct RoundedRectangle: InsettableShape {
 
 public struct Capsule: InsettableShape {
     public let style: RoundedCornerStyle
-    public init(style: RoundedCornerStyle = .circular) { self.style = style }
+    public init(style: RoundedCornerStyle = .continuous) { self.style = style }
     public var _cornerRadius: CGFloat { 100_000 }
     public func path(in rect: CGRect) -> Path {
         let radius = min(rect.width, rect.height) / 2
@@ -58,7 +61,7 @@ extension Shape where Self == Rectangle {
     public static var rect: Rectangle { Rectangle() }
 }
 extension Shape where Self == RoundedRectangle {
-    public static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) -> RoundedRectangle {
+    public static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: style)
     }
 }
@@ -202,7 +205,9 @@ final class ShapeNode: Node {
         let plain = stroke.map { $0.dash.isEmpty && $0.lineCap == .butt && $0.lineJoin == .miter } ?? true
         if shape._cornerRadius >= 0, stroke == nil || (inset && plain) {
             // (a rounded rectangle, filled or lined inside its edge: drawn as one without a path)
-            canvas.paint(rect, style, radius: radius, line: stroke.map { Double($0.lineWidth) }, tint: tint)
+            canvas.paint(
+                rect, style, radius: radius, continuous: shape._continuousCorners,
+                line: stroke.map { Double($0.lineWidth) }, tint: tint)
             return
         }
         let width = Double(stroke?.lineWidth ?? 0)
@@ -212,21 +217,29 @@ final class ShapeNode: Node {
 }
 
 extension PaintCanvas {
-    mutating func paint(_ rect: CGRect, _ style: AnyShapeStyle, radius: Double, line: Double? = nil, tint: Color? = nil)
-    {
+    mutating func paint(
+        _ rect: CGRect, _ style: AnyShapeStyle, radius: Double, continuous: Bool = false, line: Double? = nil,
+        tint: Color? = nil
+    ) {
         guard rect.width > 0, rect.height > 0 else { return }
-        if let line { return border(rect, rgba(style._color, tint: tint), radius: radius, width: line) }
+        let color = rgba(style._color, tint: tint)
+        if let line { return border(rect, color, radius: radius, continuous: continuous, width: line) }
         if let material = style._material {
-            return backdrop(Outline(rect, radius: radius), .material(material, dark: appearance._isDark))
+            let outline = Outline(rect, radius: radius, continuous: continuous)
+            return backdrop(outline, .material(material, dark: appearance._isDark))
         }
-        if let radial = style._radial { return paintRadial(.rounded(rect, radius), radial, in: rect, tint: tint) }
-        guard let gradient = style._gradient else { return fill(rect, rgba(style._color, tint: tint), radius: radius) }
+        if let radial = style._radial {
+            return paintRadial(.rounded(rect, radius, continuous: continuous), radial, in: rect, tint: tint)
+        }
+        guard let gradient = style._gradient else {
+            return fill(rect, color, radius: radius, continuous: continuous)
+        }
         func point(_ unit: UnitPoint) -> CGPoint {
             CGPoint(
                 x: Double(rect.minX) + unit.x * Double(rect.width), y: Double(rect.minY) + unit.y * Double(rect.height))
         }
         painter.fill(
-            .rounded(rect, radius), from: point(gradient.start), to: point(gradient.end),
+            .rounded(rect, radius, continuous: continuous), from: point(gradient.start), to: point(gradient.end),
             stops: gradient.stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
     }
 

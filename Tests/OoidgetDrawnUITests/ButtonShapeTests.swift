@@ -127,16 +127,16 @@ private struct Welcome: View {
     }
 }
 
-/// The first solid fill of a view's buttons: the box and the corner it starts with.
+/// The first solid fill of a view's buttons: the box, and how far from its left the outline leaves the top edge.
 @MainActor private func faces<Root: View>(_ view: Driven<Root>) -> [(box: CGRect, corner: Double)] {
     let list = Drawn.read(view.host.render(size: CGSize(width: 480, height: 320), isDark: false).bytes)
     return list.compactMap { drawn in
         // (the first is the window's own)
-        guard case .fill(let shape, .solid) = drawn, shape.box.width < 480, let start = shape.verbs.first else {
-            return nil
-        }
-        // (a rounded outline starts a corner's radius in from the left)
-        return (shape.box, Double(start.1[0]) - Double(shape.box.minX))
+        guard case .fill(let shape, .solid) = drawn, shape.box.width < 480 else { return nil }
+        let ends = shape.verbs.filter { $0.1.count >= 2 }.map { (x: $0.1[$0.1.count - 2], y: $0.1[$0.1.count - 1]) }
+        let onTop = ends.filter { abs(Double($0.y) - Double(shape.box.minY)) < 0.001 }.map { Double($0.x) }
+        guard let leftmost = onTop.min() else { return nil }
+        return (shape.box, leftmost - Double(shape.box.minX))
     }
 }
 
@@ -150,7 +150,9 @@ private struct Welcome: View {
             let view = try Driven(Shaped(shape: shape, prominent: prominent), size: CGSize(width: 480, height: 320))
             let face = try #require(faces(view).first)
             #expect(face.box.height == 24, "\(String(describing: shape))")
-            #expect(abs(face.corner - (radius ?? 12)) < 0.01, "\(String(describing: shape)): \(face.corner)")
+            // (a continuous corner leaves the edge 1.52866483 radii out; a capsule has no room for it)
+            let reach = radius.map { $0 * 1.52866483 } ?? 12
+            #expect(abs(face.corner - reach) < 0.01, "\(String(describing: shape)): \(face.corner)")
         }
     }
 

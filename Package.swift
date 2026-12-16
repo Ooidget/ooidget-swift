@@ -142,7 +142,8 @@ if appleNamedModules {
                 "CoreImage",
             ]),
         .testTarget(
-            name: "OoidgetDrawnUITests", dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetTesting", "Combine"],
+            name: "OoidgetDrawnUITests",
+            dependencies: ["OoidgetDrawnUI", "OoidgetKit", "OoidgetQuartzCore", "OoidgetTesting", "Combine"],
             resources: [.copy("Animations")]),
     ]
 }

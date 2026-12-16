@@ -14,10 +14,22 @@ package struct ListPath {
 
     package init(_ verbs: [Verb] = []) { self.verbs = verbs }
 
-    /// A rectangle with circular corners (Apple's continuous ones are not drawn).
-    package static func rounded(_ r: CGRect, _ radius: Double) -> ListPath {
+    /// A rectangle with rounded corners, circular or Apple's continuous ones (where there is room: Corners.swift, which
+    /// says what `grownBy` is).
+    package static func rounded(_ r: CGRect, _ radius: Double, continuous: Bool = false, grownBy growth: Double = 0)
+        -> ListPath
+    {
         let radius = max(0, min(radius, Double(r.width) / 2, Double(r.height) / 2))
-        return rounded(r, x: radius, y: radius)
+        let edge = r.insetBy(dx: growth, dy: growth).size
+        // (asked here too: a circular corner stays this list's quarter cubic, which `addRoundedBox` would start and
+        //  round off otherwise)
+        guard continuous, radius > 0, CornerSizes.hasRoomForContinuous(radius: radius - growth, in: edge) else {
+            return rounded(r, x: radius, y: radius)
+        }
+        let made = CGMutablePath()
+        made.addRoundedBox(
+            r, corners: CornerSizes(CGSize(width: radius, height: radius)), continuous: true, grownBy: growth)
+        return ListPath(cgPath: made)
     }
 
     /// A rectangle with elliptical corners; with radii of half its sides, an ellipse.

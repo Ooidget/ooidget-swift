@@ -1,4 +1,5 @@
 public import Foundation
+import OoidgetCoreGraphics
 
 public enum ButtonRole: Sendable { case destructive, cancel }
 
@@ -229,10 +230,11 @@ final class ButtonNode: Node {
     /// The border's shape in the button's rectangle, with this corner where none was asked for.
     private func outline(_ rect: CGRect, automatic: Double) -> Outline {
         switch environment.buttonBorderShape.kind {
-        case .automatic: Outline(rect, radius: automatic)
+        case .automatic: Outline(rect, radius: automatic, continuous: true)
         case .capsule: Outline(rect, radius: rect.height / 2)
         case .circle: Outline(Circle(), in: rect)
-        case .roundedRectangle(let radius): Outline(rect, radius: radius.map { Double($0) } ?? Self.corner)
+        case .roundedRectangle(let radius):
+            Outline(rect, radius: radius.map { Double($0) } ?? Self.corner, continuous: true)
         }
     }
 
@@ -254,14 +256,16 @@ final class ButtonNode: Node {
         switch chrome {
         case .bordered, .prominent:
             let outline = outline(rect, automatic: Self.corner)
-            let (face, radius) = (outline.rect, outline.radius)
+            func fill(_ color: _RGBA) {
+                canvas.fill(outline.rect, color, radius: outline.radius, continuous: outline.continuous)
+            }
             if prominent {
-                canvas.fill(face, canvas.rgba(.accentColor, tint: environment.tint), radius: radius)
+                fill(canvas.rgba(.accentColor, tint: environment.tint))
             } else {
                 // (flat, as macOS 27 draws it)
-                canvas.fill(face, canvas.pick((0x000000, 0.077), (0xffffff, 0.078)), radius: radius)
+                fill(canvas.pick((0x000000, 0.077), (0xffffff, 0.078)))
             }
-            if pressed { canvas.fill(face, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: radius) }
+            if pressed { fill(canvas.pick((0x000000, 0.1), (0xffffff, 0.12))) }
         case .toolbar:
             if hovered || pressed {
                 canvas.fill(

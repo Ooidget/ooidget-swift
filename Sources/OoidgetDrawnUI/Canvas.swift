@@ -1,5 +1,6 @@
 import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 /// What a frame is made of as its nodes are placed: the draw list, the regions input reaches, and the elements and
 /// words shown.
@@ -47,14 +48,17 @@ import OoidgetAppKit
         appearance._isDark ? _RGBA(hex: dark.0, alpha: dark.1) : _RGBA(hex: light.0, alpha: light.1)
     }
 
-    mutating func fill(_ rect: CGRect, _ color: _RGBA, radius: Double = 0) {
+    mutating func fill(_ rect: CGRect, _ color: _RGBA, radius: Double = 0, continuous: Bool = false) {
         guard color.alpha > 0, rect.width > 0, rect.height > 0 else { return }
-        painter.fill(.rounded(rect, radius), color)
+        painter.fill(.rounded(rect, radius, continuous: continuous), color)
     }
     /// A line inside the rectangle's edge.
-    mutating func border(_ rect: CGRect, _ color: _RGBA, radius: Double, width: Double = 1) {
+    mutating func border(_ rect: CGRect, _ color: _RGBA, radius: Double, continuous: Bool = false, width: Double = 1) {
         guard color.alpha > 0 else { return }
-        painter.stroke(.rounded(rect.insetBy(dx: width / 2, dy: width / 2), radius - width / 2), color, width: width)
+        // (the line takes the curve of the edge it is inside, not what the smaller box would have room for)
+        let inner = rect.insetBy(dx: width / 2, dy: width / 2)
+        painter.stroke(
+            .rounded(inner, radius - width / 2, continuous: continuous, grownBy: -width / 2), color, width: width)
     }
     mutating func line(from: CGPoint, to: CGPoint, _ color: _RGBA, width: Double) {
         painter.stroke(
@@ -86,9 +90,11 @@ import OoidgetAppKit
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
 
-    mutating func clipped(_ rect: CGRect, radius: Double = 0, _ draw: (inout PaintCanvas) -> Void) {
+    mutating func clipped(
+        _ rect: CGRect, radius: Double = 0, continuous: Bool = false, _ draw: (inout PaintCanvas) -> Void
+    ) {
         clips.append(visible.intersection(rect))
-        painter.clip(.rounded(rect, radius))
+        painter.clip(.rounded(rect, radius, continuous: continuous))
         draw(&self)
         painter.unclip()
         clips.removeLast()

@@ -1,5 +1,6 @@
 public import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 /// An angle, kept in radians.
 public struct Angle: Hashable, Comparable, Sendable {
@@ -67,11 +68,11 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
 
     public init(_ rect: CGRect) { addRect(rect) }
 
-    public init(roundedRect rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .circular) {
+    public init(roundedRect rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .continuous) {
         addRoundedRect(in: rect, cornerSize: cornerSize, style: style)
     }
 
-    public init(roundedRect rect: CGRect, cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) {
+    public init(roundedRect rect: CGRect, cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) {
         addRoundedRect(in: rect, cornerSize: CGSize(width: cornerRadius, height: cornerRadius), style: style)
     }
 
@@ -130,12 +131,22 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
         for rect in rects { addRect(rect, transform: transform) }
     }
     public mutating func addRoundedRect(
-        in rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .circular,
+        in rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .continuous,
         transform: CGAffineTransform = .identity
     ) {
         own()
-        storage.addRoundedRect(
-            in: rect, cornerWidth: cornerSize.width, cornerHeight: cornerSize.height, transform: transform)
+        let width = min(max(cornerSize.width, 0), rect.width / 2)
+        let height = min(max(cornerSize.height, 0), rect.height / 2)
+        // (asked here too: a circular outline stays Core Graphics' own, element for element, as `CGPath`'s is)
+        if style == .continuous,
+            CornerSizes.hasRoomForContinuous(radius: max(width, height), in: rect.size), width > 0, height > 0
+        {
+            storage.addRoundedBox(
+                rect, corners: CornerSizes(CGSize(width: width, height: height)), continuous: true,
+                transform: transform)
+        } else {
+            storage.addRoundedRect(in: rect, cornerWidth: width, cornerHeight: height, transform: transform)
+        }
     }
     public mutating func addEllipse(in rect: CGRect, transform: CGAffineTransform = .identity) {
         own()
@@ -217,6 +228,8 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
 extension Shape {
     /// What the adapter draws a shape with where it is no rounded rectangle: its path in the box it is given.
     public var _cornerRadius: CGFloat { -1 }
+    /// Only a rounded rectangle says its corners are continuous; any other shape draws what its path holds.
+    public var _continuousCorners: Bool { false }
 }
 
 public struct Ellipse: InsettableShape {
@@ -248,52 +261,34 @@ public struct RectangleCornerRadii: Equatable, Sendable {
 
 public struct UnevenRoundedRectangle: InsettableShape {
     public var cornerRadii: RectangleCornerRadii
-    public init(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .circular) {
+    public var style: RoundedCornerStyle
+    public init(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
         self.cornerRadii = cornerRadii
+        self.style = style
     }
     public init(
         topLeadingRadius: CGFloat = 0, bottomLeadingRadius: CGFloat = 0, bottomTrailingRadius: CGFloat = 0,
-        topTrailingRadius: CGFloat = 0, style: RoundedCornerStyle = .circular
+        topTrailingRadius: CGFloat = 0, style: RoundedCornerStyle = .continuous
     ) {
         cornerRadii = RectangleCornerRadii(
             topLeading: topLeadingRadius, bottomLeading: bottomLeadingRadius, bottomTrailing: bottomTrailingRadius,
             topTrailing: topTrailingRadius)
+        self.style = style
     }
     public func path(in rect: CGRect) -> Path {
         let limit = min(rect.width, rect.height) / 2
-        func r(_ v: CGFloat) -> CGFloat { min(max(v, 0), limit) }
-        let (tl, tr, br, bl) = (
-            r(cornerRadii.topLeading), r(cornerRadii.topTrailing), r(cornerRadii.bottomTrailing),
-            r(cornerRadii.bottomLeading)
-        )
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
-        if tr > 0 {
-            path.addArc(
-                center: CGPoint(x: rect.maxX - tr, y: rect.minY + tr), radius: tr, startAngle: .degrees(-90),
-                endAngle: .degrees(0), clockwise: false)
+        func size(_ v: CGFloat) -> CGSize {
+            let radius = min(max(v, 0), limit)
+            return CGSize(width: radius, height: radius)
         }
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
-        if br > 0 {
-            path.addArc(
-                center: CGPoint(x: rect.maxX - br, y: rect.maxY - br), radius: br, startAngle: .degrees(0),
-                endAngle: .degrees(90), clockwise: false)
-        }
-        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
-        if bl > 0 {
-            path.addArc(
-                center: CGPoint(x: rect.minX + bl, y: rect.maxY - bl), radius: bl, startAngle: .degrees(90),
-                endAngle: .degrees(180), clockwise: false)
-        }
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
-        if tl > 0 {
-            path.addArc(
-                center: CGPoint(x: rect.minX + tl, y: rect.minY + tl), radius: tl, startAngle: .degrees(180),
-                endAngle: .degrees(270), clockwise: false)
-        }
-        path.closeSubpath()
-        return path
+        let made = CGMutablePath()
+        made.addRoundedBox(
+            rect,
+            corners: CornerSizes(
+                minXMinY: size(cornerRadii.topLeading), maxXMinY: size(cornerRadii.topTrailing),
+                maxXMaxY: size(cornerRadii.bottomTrailing), minXMaxY: size(cornerRadii.bottomLeading)),
+            continuous: style == .continuous)
+        return Path(made)
     }
 }
 

@@ -13,12 +13,14 @@ extension Backdrop {
 struct Outline {
     var rect: CGRect
     var radius: Double
+    var continuous: Bool
     var path: ListPath
 
-    init(_ rect: CGRect, radius: Double) {
+    init(_ rect: CGRect, radius: Double, continuous: Bool = false) {
         self.rect = rect
         self.radius = max(0, min(radius, rect.width / 2, rect.height / 2))
-        path = .rounded(rect, self.radius)
+        self.continuous = continuous
+        path = .rounded(rect, self.radius, continuous: continuous)
     }
 
     init(_ shape: any Shape, in rect: CGRect) {
@@ -29,7 +31,7 @@ struct Outline {
             return
         }
         let radius = Double(shape._cornerRadius)
-        self.init(rect, radius: radius)
+        self.init(rect, radius: radius, continuous: shape._continuousCorners)
         guard radius < 0 else { return }
         // (a shape of its own, a circle say: no radius to give)
         path = ListPath(cgPath: shape.path(in: rect).cgPath)
@@ -45,7 +47,10 @@ extension PaintCanvas {
             // (outside the shape, where it can be, so that it is not part of what the glass shows)
             let outer = outline.rect.insetBy(dx: -0.25, dy: -0.25)
             painter.stroke(
-                outline.radius < 0 ? outline.path : .rounded(outer, outline.radius + 0.25), backdrop.edge, width: 0.5)
+                outline.radius < 0
+                    ? outline.path
+                    : .rounded(outer, outline.radius + 0.25, continuous: outline.continuous, grownBy: 0.25),
+                backdrop.edge, width: 0.5)
         }
         painter.glass(outline.path.lines, backdrop)
         box("glass", "", outline.rect)

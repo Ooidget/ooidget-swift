@@ -229,7 +229,7 @@ extension View {
         let radius = Double(shape._cornerRadius)
         return around { node, rect, canvas in
             if radius >= 0 {
-                canvas.clipped(rect, radius: radius) { node.place(rect, &$0) }
+                canvas.clipped(rect, radius: radius, continuous: shape._continuousCorners) { node.place(rect, &$0) }
             } else {
                 canvas.clipped(to: shape.path(in: rect), in: rect) { node.place(rect, &$0) }
             }

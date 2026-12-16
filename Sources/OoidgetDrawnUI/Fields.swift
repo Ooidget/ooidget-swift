@@ -225,12 +225,13 @@ final class FieldNode: Node {
                 rect,
                 canvas.pick(
                     searches ? (0x000000, 0.05) : (0xffffff, 1), searches ? (0xffffff, 0.08) : (0xffffff, 0.06)),
-                radius: radius)
-            canvas.border(rect, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: radius, width: 0.5)
+                radius: radius, continuous: true)
+            canvas.border(
+                rect, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: radius, continuous: true, width: 0.5)
             if focused {
                 canvas.border(
                     rect.insetBy(dx: -2, dy: -2), canvas.rgba(Color.accentColor.opacity(0.55)), radius: radius + 2,
-                    width: 3)
+                    continuous: true, width: 3)
             }
         }
         if searches {

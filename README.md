@@ -402,7 +402,14 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   sets words in the 11 pt face where the Mac's are 9 pt, so a mini button is 3 pt taller. The heights of glass buttons
   are not checked against a Mac: tango's chat footer button (a 32 pt circle) and pane header buttons (circles of
   about 20.5 pt) have no recording or picture. A stepper has the Mac's room; its look is written from memory.
-- **Stands in:** the spinner is still; corners are circular; no scroll bars;
+- **Corners:** `.continuous` (the default, as Apple's) is Apple's curve in shapes, `Path` and `CALayer`, one outline
+  for all (`OoidgetCoreGraphics/Corners.swift`). Bordered buttons and fields are drawn with it too, which is assumed:
+  no AppKit bezel has been measured on macOS 27. A corner with less than 1.53 radii in half the shorter side is
+  circular, where Apple switches or blends is not measured. `Capsule` therefore stays circular, having no room for the
+  curve; what Apple's draws for a capsule with a style is not measured either. The curve is checked against `CALayer`'s
+  and the known table of its points, not yet against a picture from a Mac. Menus, popovers, sheets and view shadows are
+  circular still.
+- **Stands in:** the spinner is still; no scroll bars;
   a security-scoped URL grants nothing (`false`); `openWindow` only says on stderr that it cannot;
   the clipboard is written to the system's but read only for what this process wrote; fonts are Inter and JetBrains
   Mono (from `OOIDGET_ADAPTER_FONTS` or the system's); a symbol with no drawing is a crossed box.
