@@ -19,12 +19,22 @@ public import OoidgetKit
     /// When the last frame was made.
     private var refreshed: ContinuousClock.Instant?
     private var title = ""
+    /// For a window of its content's size (`windowResizability(.contentSize)`): the size last asked of the host, so that
+    /// a compositor that keeps another one is not asked again each frame.
+    private var contentSize: CGSize?
+    /// The times the host was asked for another size.
+    private(set) var resizesAsked = 0
+    /// Those in a row with nothing moving and no input between them.
+    private var resizesInARow = 0
+    private var saidGrowing = false
     private var refreshAsked = false
     /// What whoever holds the window does once it is closed.
     var onClosed: (() -> Void)?
     /// The wait before a frame that asked for another of itself is shown again.
     private var pacing: Application.Timer?
     private static var frameMs: Int { 16 }
+    /// Resizes in a row after which a content's size is taken to follow the window's own: a loop in the view.
+    private static var resizeLimit: Int { 8 }
     private var tooltip: Application.Timer?
     private var timers: Application.Timer?
     /// The seconds the pointer rests on a part before its tooltip shows.
@@ -265,7 +275,9 @@ public import OoidgetKit
         guard !view.isDismissed else { return window.close() }
         // (the window's appearance is the view's, for the AppKit views beside it)
         appKitWindow.appearance = view.isDark ? ._dark : ._light
-        let bytes = appKitWindow._display()
+        var bytes = appKitWindow._display()
+        // (laid out again at once: a list made for the old size is not sent to a window of the new one)
+        if followContent() { bytes = appKitWindow._display() }
         // (a picture the list names that the window has not had: its file goes first)
         let named = appKitWindow._pictureNames
         for name in named where !givenPictures.contains(name) {
@@ -316,6 +328,54 @@ public import OoidgetKit
         }
     }
 
+    /// From now on the window is made the size its view takes of the one it has, whenever that is another.
+    func sizeToContent() {
+        contentSize = view.size
+        view.measuresFitting = true
+    }
+
+    /// Asks the host for the size the last frame's content takes; true when the window has it now.
+    private func followContent() -> Bool {
+        guard let asked = contentSize, let fitting = view.fittingDrawn, let wanted = Self.windowSize(fitting) else {
+            return false
+        }
+        guard wanted != asked, wanted != view.size else {
+            contentSize = wanted
+            resizesInARow = 0
+            return false
+        }
+        // (an animated size is a resize a frame, for as long as it moves)
+        resizesInARow = view.isAnimating ? 0 : resizesInARow + 1
+        guard resizesInARow <= Self.resizeLimit else {
+            if !saidGrowing {
+                saidGrowing = true
+                _Desktop._report("the window's content changes size each time the window takes its size")
+            }
+            return false
+        }
+        contentSize = wanted
+        resizesAsked += 1
+        guard window.resize(width: Int(wanted.width), height: Int(wanted.height)) else {
+            let size = "\(Int(wanted.width)) by \(Int(wanted.height))"
+            _Desktop._report("the window could not be resized to its content, \(size)")
+            return false
+        }
+        // (a maximised window keeps the system's size)
+        guard let host = window.size, CGSize(width: Double(host.width), height: Double(host.height)) == wanted else {
+            return false
+        }
+        appKitWindow.setContentSize(wanted)
+        return true
+    }
+
+    /// A content's size as a window's, in the whole points the host takes (an animation ends a hair short of its value);
+    /// nil when no window can be that size.
+    static func windowSize(_ size: CGSize) -> CGSize? {
+        let whole = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        guard whole.width >= 1, whole.height >= 1, whole.width <= 8192, whole.height <= 8192 else { return nil }
+        return whole
+    }
+
     /// Foundation's timers, such as an app's watcher: the host's loop runs the main run loop only when the main queue
     /// wakes it, so a timer of the host's wakes it for the next one due. With none, the window costs nothing.
     private func serveTimers() {
@@ -336,6 +396,7 @@ public import OoidgetKit
 
     /// A slot's input, to the window as AppKit's events.
     func heard(_ event: SlotEvent) {
+        resizesInARow = 0
         if case .key(let code, let held) = event, !appKitWindow._hasPopover,
             view.performShortcut(
                 code, ctrl: held.ctrl, shift: held.shift, alt: held.alt,

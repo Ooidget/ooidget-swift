@@ -68,6 +68,13 @@ public struct RenderedFrame {
     var moving: (@MainActor (Bool) -> Void)?
     public var size: CGSize { didSet { if size != oldValue { wasChanged() } } }
     public var isDark: Bool { didSet { if isDark != oldValue { wasChanged() } } }
+    /// Whether each frame also measures the size the view takes of the one it is given (`fittingDrawn`): for a window
+    /// of its content's size.
+    var measuresFitting = false { didSet { wasChanged() } }
+    /// The size the view took in the last frame made, when `measuresFitting`.
+    private(set) var fittingDrawn: CGSize?
+    /// Whether something in the last frame made is still on its way.
+    var isAnimating: Bool { graph.isAnimating }
     /// Whether the view paints the window's color under itself: not where there is a material to show through.
     var paintsBackground = true
     /// Whether the view asked to be dismissed.
@@ -220,6 +227,11 @@ public struct RenderedFrame {
 
     /// The size the view asks for when none is proposed to it.
     func idealSize() -> CGSize {
+        fittingSize(Proposal(width: nil, height: nil))
+    }
+
+    /// The size the view takes of a proposed one: within its least and its most, the proposed one.
+    func fittingSize(_ proposal: Proposal) -> CGSize {
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
@@ -228,7 +240,7 @@ public struct RenderedFrame {
         defer { graph.measuring = false }
         graph.beginRender()
         let node = Context(pass: pass, environment: environment).single(root)
-        let asked = node.size(Proposal(width: nil, height: nil), measure)
+        let asked = node.size(proposal, measure)
         graph.endRender()
         // (what measuring asked to have run after a frame is not run: there was none)
         graph.afterRender.removeLast(graph.afterRender.count - pending)
@@ -302,6 +314,7 @@ public struct RenderedFrame {
         // (a Mac's window materials take their tint from the desktop behind the window, which a Wayland client cannot
         //  see: these are the opaque colors the Mac showed, over its own desktop, in tango tasks/mac/windows/r9)
         if paintsBackground { canvas.fill(all, canvas.pick((0xffffff, 1), (0x232427, 1))) }
+        if measuresFitting { fittingDrawn = node.size(Proposal(size), canvas.measure) }
         node.placeAligned(in: all, .center, &canvas)
         for (index, presentation) in pass.presentations.enumerated() {
             canvas.layer = index + 1

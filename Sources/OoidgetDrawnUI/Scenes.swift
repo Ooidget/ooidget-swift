@@ -601,10 +601,12 @@ extension App {
                 $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
             })
         if scene.contentSized {
-            let asked = ViewHost(host, view: root, size: size).idealSize()
-            if asked.width >= 1, asked.height >= 1, asked.width <= 8192, asked.height <= 8192 { size = asked }
+            // (the scene's size, as far as the content takes it)
+            let asked = ViewHost(host, view: root, size: size).fittingSize(Proposal(size))
+            size = SceneWindow<AnyView>.windowSize(asked) ?? size
         }
         let window = try SceneWindow(host, title: scene.title, view: root, size: size)
+        if scene.contentSized { window.sizeToContent() }
         keep(window, as: key)
     }
 }
