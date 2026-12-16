@@ -92,6 +92,18 @@ private struct Gaining: View {
     }
 }
 
+private struct Tabled: View {
+    let model: Model
+    var body: some View {
+        Pushed(model: model) {
+            Grid(verticalSpacing: 0) {
+                GridRow { bar(30) }
+                if model.tall { GridRow { bar(40).transition(.identity) } }
+            }
+        }
+    }
+}
+
 private struct Pressed: View {
     let model: Model
     var body: some View {
@@ -187,6 +199,18 @@ private struct Native: View {
     @Test func whatComesIntoAMovingStackComesWhereTheRestIs() throws {
         let model = Model()
         let scene = try Scene(Gaining(model: model))
+        scene.change { model.tall = true }
+        for time in [0.0, 0.1, 0.2] {
+            let seen = scene.boxes(at: 200 + time)
+            let first = try #require(seen[30])
+            #expect(abs(first.minY - 30 * progress(time)) < 0.01)
+            #expect(abs(try #require(seen[40]).minY - first.maxY) < 0.01, "at \(time)")
+        }
+    }
+
+    @Test func whatComesIntoAMovingGridComesWhereTheRestIs() throws {
+        let model = Model()
+        let scene = try Scene(Tabled(model: model))
         scene.change { model.tall = true }
         for time in [0.0, 0.1, 0.2] {
             let seen = scene.boxes(at: 200 + time)

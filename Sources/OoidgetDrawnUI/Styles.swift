@@ -62,6 +62,11 @@ public struct Alignment: Sendable {
 
 public struct UnitPoint: Sendable {
     public var x, y: Double
+    public init() { self.init(x: 0, y: 0) }
+    public init(x: CGFloat, y: CGFloat) {
+        self.x = Double(x)
+        self.y = Double(y)
+    }
     public static let leading = UnitPoint(x: 0, y: 0.5)
     public static let trailing = UnitPoint(x: 1, y: 0.5)
     public static let top = UnitPoint(x: 0.5, y: 0)

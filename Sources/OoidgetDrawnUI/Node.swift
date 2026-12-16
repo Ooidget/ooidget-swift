@@ -37,6 +37,14 @@ extension CGSize {
         return size
     }
     func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { .zero }
+    /// What to share a node's `size` from as it is placed: the size itself, or, where offered that it would be
+    /// another (something in it takes what it is offered though it needs less, as a lazy grid), the offer it was
+    /// that size for. SwiftUI places with the offer.
+    final func offer(giving size: CGSize, _ measure: TextMeasuring) -> Proposal {
+        let own = Proposal(size)
+        if self.size(own, measure) == size { return own }
+        return sizes.last { $0.1 == size }?.0 ?? own
+    }
     func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {}
     /// From the node's top to its first text's baseline, at a size; its bottom when it has no text.
     func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }

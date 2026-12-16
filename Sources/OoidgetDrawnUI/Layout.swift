@@ -75,7 +75,7 @@ final class StackNode: Node {
     }
 
     private func arrange(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let sizes = sizes(Proposal(rect.size), canvas.measure)
+        let sizes = sizes(offer(giving: rect.size, canvas.measure), canvas.measure)
         let baselines = zip(parts, sizes).map { $0.baseline($1, canvas.measure) }
         let deepest = baselines.max() ?? 0
         var at = Double(axis == .horizontal ? rect.minX : rect.minY)
@@ -94,7 +94,7 @@ final class StackNode: Node {
 
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         guard let first = parts.first else { return Double(size.height) }
-        return first.baseline(sizes(Proposal(size), measure)[0], measure)
+        return first.baseline(sizes(offer(giving: size, measure), measure)[0], measure)
     }
 }
 
@@ -118,18 +118,31 @@ final class ZStackNode: Node {
         mover.container(rect, &canvas) { arrange($0, &$1) }
     }
     private func arrange(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        for part in parts { part.placeAligned(in: rect, alignment, &canvas) }
+        // (each is offered what the stack was, not the size that came of it)
+        let offered = offer(giving: rect.size, canvas.measure)
+        for part in parts { part.placeAligned(in: rect, alignment, offering: offered, &canvas) }
     }
 }
 
 extension Node {
     /// Sized for the rectangle and put in it by an alignment.
-    final func placeAligned(in rect: CGRect, _ alignment: Alignment, _ canvas: inout PaintCanvas) {
-        let size = size(Proposal(rect.size), canvas.measure)
+    final func placeAligned(
+        in rect: CGRect, _ alignment: Alignment, offering offered: Proposal? = nil, _ canvas: inout PaintCanvas
+    ) {
+        let anchor = UnitPoint(x: alignment.unit.x, y: alignment.unit.y)
+        placeAnchored(in: rect, anchor, offering: offered, &canvas)
+    }
+
+    /// Sized for an offer (nil: the rectangle's size) and put in the rectangle with `anchor` of the one on `anchor`
+    /// of the other.
+    final func placeAnchored(
+        in rect: CGRect, _ anchor: UnitPoint, offering offered: Proposal? = nil, _ canvas: inout PaintCanvas
+    ) {
+        let size = size(offered ?? Proposal(rect.size), canvas.measure)
         place(
             CGRect(
-                x: Double(rect.minX) + Double(rect.width - size.width) * alignment.unit.x,
-                y: Double(rect.minY) + Double(rect.height - size.height) * alignment.unit.y,
+                x: Double(rect.minX) + Double(rect.width - size.width) * anchor.x,
+                y: Double(rect.minY) + Double(rect.height - size.height) * anchor.y,
                 width: Double(size.width), height: Double(size.height)), &canvas)
     }
 }
@@ -225,11 +238,18 @@ final class FrameNode: Wrapper {
             width: width.result(proposal.width, Double(inner.width)),
             height: height.result(proposal.height, Double(inner.height)))
     }
+    /// What the content is offered in a frame that came to `size`: its size, or where the frame's offer was another,
+    /// what it was offered when the frame was measured.
+    private func inner(_ size: CGSize, _ measure: TextMeasuring) -> Proposal {
+        let offered = offer(giving: size, measure)
+        if offered == Proposal(size) { return offered }
+        return Proposal(width: width.offer(offered.width), height: height.offer(offered.height))
+    }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        content.placeAligned(in: rect, alignment, &canvas)
+        content.placeAligned(in: rect, alignment, offering: inner(rect.size, canvas.measure), &canvas)
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        let inner = content.size(Proposal(size), measure)
+        let inner = content.size(inner(size, measure), measure)
         return Double(size.height - inner.height) * alignment.unit.y + content.baseline(inner, measure)
     }
 }
