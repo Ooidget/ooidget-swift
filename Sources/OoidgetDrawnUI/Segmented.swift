@@ -22,7 +22,10 @@ extension PickerStyle where Self == RadioGroupPickerStyle {
 extension View {
     /// Segmented is drawn as segments; every other style as the pop-up a picker is by default.
     public func pickerStyle<S: PickerStyle>(_ style: S) -> some View {
-        environment(changing: { $0.segmentedPickers = style is SegmentedPickerStyle })
+        environment(changing: {
+            $0.segmentedPickers = style is SegmentedPickerStyle
+            $0.inlinePickers = style is InlinePickerStyle || style is RadioGroupPickerStyle
+        })
     }
 }
 
@@ -209,9 +212,7 @@ extension Picker {
     func segments(_ parts: [Node]) -> [Segment] {
         let selection = selection
         return parts.compactMap { part in
-            // (a tag of the content's own goes before the one its `ForEach` gave)
-            let tag = part.find(TagNode.self)?.tag ?? part.find(ElementTagNode.self)?.tag
-            guard let value = tag?.base as? SelectionValue else { return nil }
+            guard let value = value(of: part) else { return nil }
             return Segment(
                 label: part, selected: value == selection.wrappedValue,
                 enabled: part.find(UnselectableNode.self) == nil, select: { selection.wrappedValue = value })

@@ -377,8 +377,12 @@ extension String {
         return nodes.count == 1 ? nodes[0] : StackNode(axis: .vertical, spacing: 8, alignment: .center, children: nodes)
     }
 
-    /// The buttons among a menu's, an alert's or a dialog's contents.
+    /// The buttons among a menu's, an alert's or a dialog's contents, with no line at either end or twice running.
     func items(_ view: any View) -> [MenuItem] {
-        with { $0.collectsItems = true }.resolve(view).flatMap { $0.findAll(ItemNode.self).map(\.item) }
+        let found = with { $0.collectsItems = true }.resolve(view).flatMap { $0.findAll(ItemNode.self).map(\.item) }
+        var items: [MenuItem] = []
+        for item in found where !(item.isDivider && items.last?.isDivider != false) { items.append(item) }
+        if items.last?.isDivider == true { items.removeLast() }
+        return items
     }
 }

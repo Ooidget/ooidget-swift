@@ -165,7 +165,7 @@ public struct RenderedFrame {
         }
         guard layers == 0 else { return false }
         guard
-            let item = menuItems.first(where: {
+            let item = menuItems.flatMap(\.withSubitems).first(where: {
                 $0.shortcut?.matches(code, ctrl: ctrl, shift: shift, alt: alt) == true
             }), item.enabled, !(typing && (item.yieldsToText || item.shortcut?.edits == true)), let action = item.action
         else { return false }
@@ -313,7 +313,8 @@ public struct RenderedFrame {
             canvas.layer = pass.presentations.count + 1
             drawMenu(menu, &canvas)
         }
-        if let tip = interaction.tooltip { drawTooltip(tip.text, at: tip.at, &canvas) }
+        // (an open menu has the window: the tooltip of what opened it does not lie over it)
+        if interaction.menu == nil, let tip = interaction.tooltip { drawTooltip(tip.text, at: tip.at, &canvas) }
     }
 
     private func drawTooltip(_ text: String, at: CGPoint, _ canvas: inout PaintCanvas) {

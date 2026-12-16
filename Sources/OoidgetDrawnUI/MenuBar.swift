@@ -125,20 +125,23 @@ struct MenuBar: Primitive {
         }
         // (an item acts on what its window had focused, whichever window drew last)
         let focus = context.pass.focusedBefore
-        items = items.mapValues { found in
-            found.map { item in
-                guard let action = item.action else { return item }
-                var bound = item
-                bound.action = {
-                    FocusedNow.values = focus
-                    defer { FocusedNow.values = FocusedValues() }
-                    action()
-                }
-                return bound
-            }
-        }
+        items = items.mapValues { found in found.map { bound($0, to: focus) } }
         context.pass.menuItems = titles.flatMap { items[$0] ?? [] }
         return [MenuBarNode(id: context.path, menus: titles.compactMap { title in items[title].map { (title, $0) } })]
+    }
+
+    /// The item, and those of its submenus, with `focus` as the focused values while its action runs.
+    private func bound(_ item: MenuItem, to focus: FocusedValues) -> MenuItem {
+        var bound = item
+        bound.submenu = item.submenu?.map { self.bound($0, to: focus) }
+        if let action = item.action {
+            bound.action = {
+                FocusedNow.values = focus
+                defer { FocusedNow.values = FocusedValues() }
+                action()
+            }
+        }
+        return bound
     }
 }
 

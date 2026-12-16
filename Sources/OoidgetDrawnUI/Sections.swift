@@ -48,6 +48,7 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
     }
 
     func nodes(_ context: Context) -> [Node] {
+        if context.environment.collectsItems { return menuNodes(context) }
         let place = context.environment.place
         var head = context.child("header")
         // (a form's header is lighter than `.headline` on a Mac)
@@ -65,6 +66,14 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
             SectionNode(
                 header: headers.first, rows: context.child("rows").resolve(content), footer: footers.first)
         ]
+    }
+
+    /// A section among a menu's contents: set apart, under its header.
+    private func menuNodes(_ context: Context) -> [Node] {
+        let words = context.child("header").with { $0.collectsItems = false }.resolve(header).map(\.words)
+            .joined(separator: " ")
+        let head = words.isEmpty ? [] : [ItemNode(MenuItem(title: words, isHeader: true))]
+        return [ItemNode(MenuItem())] + head + context.child("rows").resolve(content) + [ItemNode(MenuItem())]
     }
 }
 

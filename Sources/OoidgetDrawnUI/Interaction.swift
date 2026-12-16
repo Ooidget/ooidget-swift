@@ -14,6 +14,8 @@ struct OpenMenu {
     var items: [MenuItem]
     var origin: CGPoint
     var width = 0.0
+    /// The item whose submenu is open, in this menu and then in each submenu.
+    var open: [Int] = []
     var closed: (@MainActor () -> Void)?
 }
 
@@ -52,7 +54,12 @@ struct MenuItem {
     var shortcut: MenuShortcut?
     /// Its shortcut is left to a text being edited (Undo, Redo).
     var yieldsToText = false
-    var isDivider: Bool { action == nil && title.isEmpty }
+    /// A section's title among the items.
+    var isHeader = false
+    var submenu: [MenuItem]?
+    var isDivider: Bool { action == nil && submenu == nil && title.isEmpty }
+    /// This item and every one in its submenus.
+    var withSubitems: [MenuItem] { [self] + (submenu ?? []).flatMap(\.withSubitems) }
 }
 
 /// A part of the frame that input can reach: its box as far as it shows, and what it does.

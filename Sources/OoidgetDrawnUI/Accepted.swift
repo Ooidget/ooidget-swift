@@ -47,16 +47,6 @@ public struct ScrollAnchorRole: Sendable {
     public static let alignment = ScrollAnchorRole()
 }
 
-public protocol MenuStyle {}
-public struct ButtonMenuStyle: MenuStyle {}
-public struct BorderlessButtonMenuStyle: MenuStyle {}
-public struct DefaultMenuStyle: MenuStyle {}
-extension MenuStyle where Self == ButtonMenuStyle { public static var button: ButtonMenuStyle { .init() } }
-extension MenuStyle where Self == BorderlessButtonMenuStyle {
-    public static var borderlessButton: BorderlessButtonMenuStyle { .init() }
-}
-extension MenuStyle where Self == DefaultMenuStyle { public static var automatic: DefaultMenuStyle { .init() } }
-
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
@@ -159,8 +149,6 @@ extension View {
     public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { environment(changing: { _ in }) }
     /// Accepted: a list or a field leaves on Escape by its own rules.
     public func onExitCommand(perform action: (@MainActor () -> Void)?) -> some View { environment(changing: { _ in }) }
-    public func menuIndicator(_ visibility: Visibility) -> some View { environment(changing: { _ in }) }
-    public func menuStyle<S: MenuStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
 
     /// Keys the view, or a part in it, is given while it has the focus are offered to the action first.
     public func onKeyPress(

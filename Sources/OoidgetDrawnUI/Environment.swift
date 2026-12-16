@@ -63,6 +63,10 @@ public struct EnvironmentValues {
     var plainFields = false
     var iconOnlyLabels = false
     var segmentedPickers = false
+    /// A picker's options are among a menu's items, not in a submenu of it.
+    var inlinePickers = false
+    var menuStyle = MenuStyleKind.automatic
+    var menuIndicator = Visibility.automatic
     /// Whether a `ForEach` tags what it makes with its elements' ids.
     var elementsTagViews = false
     var labelsHidden = false

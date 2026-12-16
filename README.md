@@ -334,7 +334,8 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   shapes, gradients; text with wrapping, truncation, attributed runs and inline Markdown; buttons and styles, toggles,
   text and secure fields with own editing, menus, menu pickers and segmented ones (whose arrow keys work only while a
   `focused` binding gives them the focus, as a click does not; in a segmented one a `ForEach` without `.tag` tags its
-  segments with its elements' ids, which the other picker styles do not do yet: their menus leave such views out), `List` with selection and arrow keys, `Form` (grouped),
+  segments with its elements' ids, which the other picker styles do not do yet outside a `Menu`: their pop-ups leave
+  such views out), `Menu` with its `menuStyle` and `menuIndicator`, `List` with selection and arrow keys, `Form` (grouped),
   `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
   toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
   dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; light and dark.
@@ -423,7 +424,9 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   trailing ones). A `Toggle` there (automatic or `.button` style) is an icon button, its symbol alone in a pill filled
   with the tint while on; an inactive Mac window's grey fill is not drawn (`.tint` does not color switches, checkboxes,
   `.button` toggles outside a toolbar, prominent buttons or focus rings, which stay in the accent). Everything else (selection,
-  menus' measures, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing.
+  menus' measures, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing. So are a
+  `Menu` button's paddings, none of them measured on a Mac: 10 pt each side of the label (7 in a toolbar), 24 pt after
+  it with the indicator (21), and 12 pt for the indicator of one with no chrome.
 - **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
   some tens of controls; about 3 ms with 500 flat buttons in a scroll view; about 1 ms with 500 AppKit views drawing a
   box each. Every change resolves the whole SwiftUI view and draws every AppKit view.
