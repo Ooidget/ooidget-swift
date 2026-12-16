@@ -69,15 +69,15 @@ private struct Panel: View {
         send(view, .down(x: 10 + 5 + 110, y: y, w: 0, h: 0, modifiers: none))
         send(view, .up(x: 10 + 5 + 110, y: y, w: 0, h: 0, modifiers: none))
         #expect(view.texts.contains { $0.hasPrefix("level ") && $0 != "level 25" })
-        // (the stepper's two buttons, the second adds)
+        // (the stepper's two halves, the upper one adds)
         let buttons = view.frame.elements.filter { $0.role == "button" }
         #expect(buttons.count == 2)
-        view.click(buttons[1])
-        view.click(buttons[1])
-        #expect(view.texts.contains("count 3"))
-        view.click(buttons[1])
+        view.click(buttons[0])
+        view.click(buttons[0])
         #expect(view.texts.contains("count 3"))
         view.click(buttons[0])
+        #expect(view.texts.contains("count 3"))
+        view.click(buttons[1])
         #expect(view.texts.contains("count 2"))
     }
 

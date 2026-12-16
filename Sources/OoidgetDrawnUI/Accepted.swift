@@ -13,14 +13,6 @@ public enum Visibility: Sendable { case automatic, visible, hidden }
 
 public enum SymbolRenderingMode: Sendable { case monochrome, hierarchical, palette, multicolor }
 
-public struct ButtonBorderShape: Sendable {
-    public static let automatic = ButtonBorderShape()
-    public static let capsule = ButtonBorderShape()
-    public static let circle = ButtonBorderShape()
-    public static let roundedRectangle = ButtonBorderShape()
-    public static func roundedRectangle(radius: CGFloat) -> ButtonBorderShape { ButtonBorderShape() }
-}
-
 /// What a symbol does as it shows: nothing is animated.
 public struct SymbolEffect: Sendable {
     public static let variableColor = SymbolEffect()
@@ -159,7 +151,6 @@ extension View {
     { environment(changing: { _ in }) }
     /// Accepted: symbols are drawn in one colour.
     public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(changing: { _ in }) }
-    public func buttonBorderShape(_ shape: ButtonBorderShape) -> some View { environment(changing: { _ in }) }
     /// Accepted: scroll views start at their top.
     public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { environment(changing: { _ in }) }
     public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {

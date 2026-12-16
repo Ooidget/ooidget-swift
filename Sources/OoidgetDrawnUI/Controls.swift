@@ -77,6 +77,7 @@ extension Slider where Label == EmptyView {
 // MARK: Stepper
 
 public struct Stepper<Label: View>: View {
+    @Environment(\.controlSize) private var controlSize
     let label: Label
     let increment: (@MainActor () -> Void)?
     let decrement: (@MainActor () -> Void)?
@@ -98,26 +99,54 @@ public struct Stepper<Label: View>: View {
             label: label)
     }
 
+    /// The room SwiftUI's takes on macOS 27 (tango's r6/controls.json).
+    private var size: CGSize {
+        switch controlSize {
+        case .mini: CGSize(width: 13, height: 16)
+        case .small: CGSize(width: 17, height: 20)
+        case .regular: CGSize(width: 20, height: 24)
+        case .large: CGSize(width: 23, height: 28)
+        case .extraLarge: CGSize(width: 30, height: 36)
+        }
+    }
+
     public var body: some View {
         HStack(spacing: 6) {
             if !labelsHidden { label }
-            HStack(spacing: 0) {
-                Button {
-                    decrement?()
-                } label: {
-                    Image(systemName: "minus").frame(width: 18, height: 18)
-                }
-                .disabled(decrement == nil)
-                Button {
-                    increment?()
-                } label: {
-                    Image(systemName: "plus").frame(width: 18, height: 18)
-                }
-                .disabled(increment == nil)
+            // (as a Mac's: one control, its upper half adding and its lower taking away)
+            VStack(spacing: 0) {
+                half(up: true, increment)
+                half(up: false, decrement)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .background(Color.primary.opacity(0.077), in: RoundedRectangle(cornerRadius: 6))
         }
+    }
+
+    private func half(up: Bool, _ action: (@MainActor () -> Void)?) -> some View {
+        Button {
+            action?()
+        } label: {
+            StepperArrow(up: up)
+                .stroke(Color.primary, lineWidth: 1.2)
+                .frame(width: size.width, height: size.height / 2)
+        }
+        .disabled(action == nil)
+    }
+}
+
+/// The chevron of one half of a stepper.
+private struct StepperArrow: Shape {
+    let up: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let (half, rise) = (rect.width * 0.2, rect.height * 0.15)
+        let (tip, ends) = up ? (rect.midY - rise, rect.midY + rise) : (rect.midY + rise, rect.midY - rise)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX - half, y: ends))
+        path.addLine(to: CGPoint(x: rect.midX, y: tip))
+        path.addLine(to: CGPoint(x: rect.midX + half, y: ends))
+        return path
     }
 }
 extension Stepper where Label == Text {

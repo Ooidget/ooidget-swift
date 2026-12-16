@@ -394,6 +394,11 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
     of `.regular` matches the pictures worse (6.1 to 8.2 against 4.6 to 6.4 of 255); for `.clear` the two are alike.
   - A Mac's window, sidebar and title bar materials show the desktop behind the window, which a Wayland client cannot
     see, so they are opaque colors here.
+- **Buttons:** bordered ones are sized as macOS 27 sizes them, label and padding, and take `buttonBorderShape`.
+  `ButtonBorderShape` is not a `Shape` or `InsettableShape` here, so there is no `.buttonBorder`. `.controlSize(.mini)`
+  sets words in the 11 pt face where the Mac's are 9 pt, so a mini button is 3 pt taller. The heights of glass buttons
+  are not checked against a Mac: tango's chat footer button (a 32 pt circle) and pane header buttons (circles of
+  about 20.5 pt) have no recording or picture. A stepper has the Mac's room; its look is written from memory.
 - **Stands in:** the spinner is still; corners are circular; no scroll bars;
   a security-scoped URL grants nothing (`false`); `openWindow` only says on stderr that it cannot;
   the clipboard is written to the system's but read only for what this process wrote; fonts are Inter and JetBrains
