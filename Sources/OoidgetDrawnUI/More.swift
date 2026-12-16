@@ -122,13 +122,20 @@ public struct TitleAndIconLabelStyle: LabelStyle {
     }
 }
 
+// MARK: Letter spacing
+
+extension View {
+    /// Room after every character of the words under this view; tracking counts over kerning.
+    public func tracking(_ tracking: CGFloat) -> some View { environment(changing: { $0.tracking = tracking }) }
+    public func kerning(_ kerning: CGFloat) -> some View { environment(changing: { $0.kerning = kerning }) }
+}
+
 // MARK: Views changed by what is said, mostly not drawn here
 
 extension View {
     public func fontWeight(_ weight: Font.Weight?) -> some View {
         environment(changing: { if let weight { $0.font = ($0.font ?? .body).weight(weight) } })
     }
-    public func tracking(_ tracking: CGFloat) -> some View { environment(changing: { _ in }) }
     public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
     }

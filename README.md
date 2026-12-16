@@ -331,7 +331,9 @@ boxes (`boxes`), words, title and the symbol names that have no drawing. `SceneW
 screen. It needs a host built with [the patches](#host-patches), as `test.sh` builds it.
 
 - **There:** state, bindings, `@Observable` updates, environment; stacks, `Spacer`, `Divider`, `GeometryReader`,
-  shapes, gradients; text with wrapping, truncation, attributed runs and inline Markdown; buttons and styles, toggles,
+  shapes, gradients; text with wrapping, truncation, attributed runs, inline Markdown, `tracking` and `kerning` (spaced text is drawn a
+  character at a time, so ligatures come apart, under kerning too, where Apple keeps them; a run holding right-to-left
+  characters is not spaced); buttons and styles, toggles,
   text and secure fields with own editing, menus, menu pickers and segmented ones (whose arrow keys work only while a
   `focused` binding gives them the focus, as a click does not; in a segmented one a `ForEach` without `.tag` tags its
   segments with its elements' ids, which the other picker styles do not do yet outside a `Menu`: their pop-ups leave

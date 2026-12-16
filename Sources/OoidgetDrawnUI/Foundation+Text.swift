@@ -22,6 +22,14 @@ extension AttributeScopes {
             public typealias Value = Color
             public static let name = "SwiftUI.BackgroundColor"
         }
+        public enum TrackingKey: AttributedStringKey {
+            public typealias Value = CGFloat
+            public static let name = "SwiftUI.Tracking"
+        }
+        public enum KerningKey: AttributedStringKey {
+            public typealias Value = CGFloat
+            public static let name = "SwiftUI.Kern"
+        }
         public enum IntentKey: AttributedStringKey {
             public typealias Value = InlinePresentationIntent
             public static let name = "NSInlinePresentationIntent"
@@ -29,6 +37,8 @@ extension AttributeScopes {
         public let inlinePresentationIntent: IntentKey
         public let font: FontKey
         public let backgroundColor: BackgroundKey
+        public let tracking: TrackingKey
+        public let kern: KerningKey
         public let foundation: FoundationAttributes
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }

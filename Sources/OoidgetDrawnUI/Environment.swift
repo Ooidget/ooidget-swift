@@ -47,6 +47,8 @@ public struct EnvironmentValues {
     public var font: Font?
     public var lineLimit: Int?
     public var lineSpacing: CGFloat = 0
+    var tracking: CGFloat?
+    var kerning: CGFloat?
     public var truncationMode = Text.TruncationMode.tail
     public var controlSize = ControlSize.regular
     var textAlignment = TextAlignment.leading

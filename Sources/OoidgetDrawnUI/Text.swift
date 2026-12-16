@@ -72,6 +72,40 @@ public enum AdapterFonts {
     }
 }
 
+/// Where each letter to draw starts, from the start of spaced words. A letter follows the one before by that one's
+/// advance in the pair, which keeps the face's kerning and asks only for short measures, as often the same as not;
+/// ligatures come apart. For left-to-right words only.
+@MainActor func spacedLetters(
+    _ string: String, font: Font, spacing: Double, _ measure: TextMeasuring
+) -> [(String, Double)] {
+    var letters: [(String, Double)] = []
+    var previous = ""
+    var x = 0.0
+    for character in string {
+        let letter = String(character)
+        if !previous.isEmpty {
+            x += measure.width(previous + letter, font: font) - measure.width(letter, font: font) + spacing
+        }
+        previous = letter
+        if !character.isWhitespace { letters.append((letter, x)) }
+    }
+    return letters
+}
+
+extension String {
+    /// Whether any of it is written right to left (Hebrew, Arabic and their like, or a mark that says so).
+    fileprivate var hasRightToLeft: Bool {
+        unicodeScalars.contains {
+            switch $0.value {
+            case 0x0590...0x08FF, 0x200F, 0x202B, 0x202E, 0x2067, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF,
+                0x1E800...0x1EFFF:
+                true
+            default: false
+            }
+        }
+    }
+}
+
 /// A stretch of text set one way.
 struct Span: Equatable {
     var text: String
@@ -81,6 +115,8 @@ struct Span: Equatable {
     var code = false
     var link: URL?
     var background: Color?
+    var tracking: CGFloat?
+    var kerning: CGFloat?
 }
 
 public struct Text: Primitive {
@@ -96,8 +132,25 @@ public struct Text: Primitive {
                 text: String(styled[run.range].characters), font: run[AttributeScopes.SwiftUIAttributes.FontKey.self],
                 bold: intent.contains(.stronglyEmphasized), italic: intent.contains(.emphasized),
                 code: intent.contains(.code), link: run.link,
-                background: run[AttributeScopes.SwiftUIAttributes.BackgroundKey.self])
+                background: run[AttributeScopes.SwiftUIAttributes.BackgroundKey.self],
+                tracking: run[AttributeScopes.SwiftUIAttributes.TrackingKey.self],
+                kerning: run[AttributeScopes.SwiftUIAttributes.KerningKey.self])
         }
+    }
+
+    private init(spans: [Span]) { self.spans = spans }
+
+    /// Room added after every character; where both are set, tracking counts and kerning does not, as in SwiftUI.
+    public func tracking(_ tracking: CGFloat) -> Text { spaced { $0.tracking = $0.tracking ?? tracking } }
+    public func kerning(_ kerning: CGFloat) -> Text { spaced { $0.kerning = $0.kerning ?? kerning } }
+
+    private func spaced(_ change: (inout Span) -> Void) -> Text {
+        Text(
+            spans: spans.map {
+                var span = $0
+                change(&span)
+                return span
+            })
     }
 
     var string: String { spans.map(\.text).joined() }
@@ -151,19 +204,29 @@ final class TextNode: Node {
         pieces.last.map { $0.x + $0.width } ?? 0
     }
 
+    /// The room after each character of a run: its own tracking or the view's, else its own kerning or the view's.
+    /// None for a run with right-to-left words: letters set one by one would come out in the reverse order.
+    private func spacing(_ span: Span) -> Double {
+        guard !span.text.hasRightToLeft else { return 0 }
+        return Double(span.tracking ?? environment.tracking ?? span.kerning ?? environment.kerning ?? 0)
+    }
+
+    /// Words as wide as they are set: the spacing follows every character, the last one too.
+    private func width(_ text: String, _ span: Span, _ font: Font, _ measure: TextMeasuring) -> Double {
+        max(0, measure.width(text, font: font) + spacing(span) * Double(text.count))
+    }
+
     private func append(_ text: String, _ span: Span, to line: inout [Piece], _ measure: TextMeasuring) {
         let face = face(span)
         if var last = line.last, last.span == span {
             // (the word's own width added: measuring the whole line again for each word is quadratic, and every
             //  line measured is one more kept by the cache)
             last.text += text
-            last.width += measure.width(text, font: face)
+            last.width += width(text, span, face, measure)
             line[line.count - 1] = last
         } else {
-            line.append(
-                Piece(
-                    text: text, span: span, font: face, x: width(line, measure), width: measure.width(text, font: face))
-            )
+            let wide = width(text, span, face, measure)
+            line.append(Piece(text: text, span: span, font: face, x: width(line, measure), width: wide))
         }
     }
 
@@ -210,7 +273,7 @@ final class TextNode: Node {
             while line.isEmpty, width(trial, measure) > available + 0.5, let whole = trial.first?.text, whole.count > 1
             {
                 let kept = longest(whole.count - 1) {
-                    measure.width(String(whole.prefix($0)), font: face(span)) <= available
+                    width(String(whole.prefix($0)), span, face(span), measure) <= available
                 }
                 var head: [Piece] = []
                 append(String(whole.prefix(max(kept, 1))), span, to: &head, measure)
@@ -247,10 +310,12 @@ final class TextNode: Node {
             case .middle: String(characters.prefix((kept + 1) / 2)) + "…" + String(characters.suffix(kept / 2))
             }
         }
-        // (a cut line is set in its first run's face)
-        let kept = longest(characters.count) { measure.width(shortened($0), font: first.font) <= available }
+        // (a cut line is set in its first run's face, and spaced by what all of it holds)
+        var span = first.span
+        span.text = String(characters)
+        let kept = longest(characters.count) { width(shortened($0), span, first.font, measure) <= available }
         var result: [Piece] = []
-        append(shortened(kept), first.span, to: &result, measure)
+        append(shortened(kept), span, to: &result, measure)
         return result
     }
 
@@ -294,7 +359,8 @@ final class TextNode: Node {
         let widest = broken.lines.enumerated().reduce(0) { widest, line in
             let words = width(line.element, measure)
             guard broken.spaced.contains(line.offset) else { return max(widest, words) }
-            return max(widest, words, min(words + measure.width(" ", font: font), offered))
+            let space = line.element.last.map { width(" ", $0.span, font, measure) } ?? 0
+            return max(widest, words, min(words + space, offered))
         }
         // (up to a Mac's half points; never down: a box narrower than its text by a fraction would wrap it again)
         let rounded = (widest * 2).rounded(.up) / 2
@@ -321,7 +387,9 @@ final class TextNode: Node {
                 }
                 var color = canvas.ink(piece.span.link == nil ? base : .accentColor, tint: environment.tint)
                 if piece.span.link == nil, let mover { color = mover.color(color) }
-                canvas.text(piece.text, x: x, top: raised, font: piece.font, italic: piece.span.italic, color)
+                canvas.text(
+                    piece.text, x: x, top: raised, font: piece.font, italic: piece.span.italic,
+                    spacing: spacing(piece.span), color)
                 if let url = piece.span.link {
                     let open = environment.openURL
                     canvas.region("link \(url.absoluteString) \(Int(x)) \(Int(raised))", box) {

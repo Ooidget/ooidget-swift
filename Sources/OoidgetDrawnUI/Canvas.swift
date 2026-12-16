@@ -64,12 +64,24 @@ import OoidgetAppKit
         painter.shadow(.rounded(rect, radius), _RGBA(0, 0, 0, alpha), sigma: blur / 2, dx: 0, dy: y)
     }
     /// A line of text whose box has this top.
-    mutating func text(_ string: String, x: Double, top: Double, font: Font, italic: Bool = false, _ color: _RGBA) {
+    mutating func text(
+        _ string: String, x: Double, top: Double, font: Font, italic: Bool = false, spacing: Double = 0, _ color: _RGBA
+    ) {
         guard !string.isEmpty else { return }
         // (nothing is written for lines scrolled out of sight)
         guard top < Double(visible.maxY), top + font.line.height > Double(visible.minY) else { return }
-        painter.text(string, x: x, baseline: top + font.line.baseline, font: font, italic: italic, color)
-        let box = CGRect(x: x, y: top, width: width(string, font), height: font.line.height)
+        let baseline = top + font.line.baseline
+        var wide = width(string, font)
+        if spacing == 0 {
+            painter.text(string, x: x, baseline: baseline, font: font, italic: italic, color)
+        } else {
+            // (the host spaces no letters: each is set alone)
+            for (letter, offset) in spacedLetters(string, font: font, spacing: spacing, measure) {
+                painter.text(letter, x: x + offset, baseline: baseline, font: font, italic: italic, color)
+            }
+            wide = max(0, wide + spacing * Double(string.count))
+        }
+        let box = CGRect(x: x, y: top, width: wide, height: font.line.height)
         lines.append(TextLine(words: string, size: font.size, weight: font.weight, monospaced: font.mono, frame: box))
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
