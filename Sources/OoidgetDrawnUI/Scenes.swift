@@ -462,6 +462,8 @@ extension App {
     /// Opens the window the app presents (the first that says so, else the first there is) and runs until it is closed.
     public static func main() {
         MainActor.assumeIsolated {
+            // (before the app's own code, which may ask `Bundle.main` what its Info.plist says)
+            ShippedFiles.readInfoPlist()
             let app = Self()
             for child in Mirror(reflecting: app).children {
                 (child.value as? any _AppDelegateAdaptor)?._install()

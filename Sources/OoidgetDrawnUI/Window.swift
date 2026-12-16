@@ -188,79 +188,75 @@ public import OoidgetKit
             throw error
         }
         window.takeKeys(Self.slot)
-        #if OOIDGET_DRIVE
+        if _Drive.isOn {
             _latestScriptWindow = window
-        #endif
-        #if OOIDGET_DRIVE
             runScript()
-        #endif
+        }
     }
 
-    #if OOIDGET_DRIVE
-        /// The first window a process opens starts the script (`OOIDGET_SCRIPT`); its steps go to the newest window.
+    /// The first window a process opens starts the script (`OOIDGET_SCRIPT`); its steps go to the newest window.
 
-        /// With `OOIDGET_SCRIPT` set to a file, its lines are done in turn on this window, as a person would: `wait <ms>`,
-        /// `move <x> <y>`, `click <x> <y>`, `down <x> <y>`, `up <x> <y>`, `right <x> <y>`, `wheel <x> <y> <dx> <dy> [held]`, `type <text>`, `key <code> [held]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
-        /// with no input device and no capture of any screen.
-        private func runScript() {
-            let environment = ProcessInfo.processInfo.environment
-            guard !_scriptTaken, let path = environment["OOIDGET_SCRIPT"],
-                let text = try? String(contentsOfFile: path, encoding: .utf8)
-            else { return }
-            _scriptTaken = true
-            let folder = environment["OOIDGET_SNAPSHOT_DIR"] ?? "."
-            Task { @MainActor in
-                for line in text.split(separator: "\n") {
-                    var found = _latestScriptWindow
-                    for _ in 0..<50 where found?.isOpen != true {
-                        try? await Task.sleep(for: .milliseconds(200))
-                        found = _latestScriptWindow
+    /// With `OOIDGET_SCRIPT` set to a file, its lines are done in turn on this window, as a person would: `wait <ms>`,
+    /// `move <x> <y>`, `click <x> <y>`, `down <x> <y>`, `up <x> <y>`, `right <x> <y>`, `wheel <x> <y> <dx> <dy> [held]`, `type <text>`, `key <code> [held]`, and `snap <name>` (a PNG in `OOIDGET_SNAPSHOT_DIR`). For driving an app headless,
+    /// with no input device and no capture of any screen.
+    private func runScript() {
+        let environment = ProcessInfo.processInfo.environment
+        guard !_scriptTaken, let path = environment["OOIDGET_SCRIPT"],
+            let text = try? String(contentsOfFile: path, encoding: .utf8)
+        else { return }
+        _scriptTaken = true
+        let folder = environment["OOIDGET_SNAPSHOT_DIR"] ?? "."
+        Task { @MainActor in
+            for line in text.split(separator: "\n") {
+                var found = _latestScriptWindow
+                for _ in 0..<50 where found?.isOpen != true {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    found = _latestScriptWindow
+                }
+                guard let target = found, target.isOpen else { return }
+                let words = line.split(separator: " ").map(String.init)
+                let numbers = words.dropFirst().compactMap(Double.init)
+                switch words.first {
+                case "wait":
+                    try? await Task.sleep(for: .milliseconds(Int(exactly: (numbers.first ?? 100).rounded()) ?? 100))
+                case "move" where numbers.count == 2:
+                    let none = SlotEvent.Modifiers()
+                    target.sendInput(.move(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: none))
+                case "click" where numbers.count == 2: target.sendClick(x: numbers[0], y: numbers[1])
+                case "down" where numbers.count == 2:
+                    target.sendInput(.down(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                case "up" where numbers.count == 2:
+                    target.sendInput(.up(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                case "right" where numbers.count == 2:
+                    target.sendInput(.context(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
+                case "wheel" where numbers.count >= 4:
+                    // (where, the notches right and up, then what is held as for a key)
+                    let mask = numbers.count > 4 ? Int(exactly: numbers[4]) ?? 0 : 0
+                    let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
+                    target.sendInput(
+                        .wheel(
+                            x: numbers[0], y: numbers[1], w: 0, h: 0, dx: numbers[2], dy: numbers[3],
+                            modifiers: held))
+                case "snap" where words.count == 2:
+                    try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+                    try? target.writeSnapshot(to: "\(folder)/\(words[1]).png", scale: 1)
+                case "type" where words.count > 1:
+                    for character in words.dropFirst().joined(separator: " ") {
+                        target.sendInput(.char(text: String(character), modifiers: .init()))
                     }
-                    guard let target = found, target.isOpen else { return }
-                    let words = line.split(separator: " ").map(String.init)
-                    let numbers = words.dropFirst().compactMap(Double.init)
-                    switch words.first {
-                    case "wait":
-                        try? await Task.sleep(for: .milliseconds(Int(exactly: (numbers.first ?? 100).rounded()) ?? 100))
-                    case "move" where numbers.count == 2:
-                        let none = SlotEvent.Modifiers()
-                        target.sendInput(.move(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: none))
-                    case "click" where numbers.count == 2: target.sendClick(x: numbers[0], y: numbers[1])
-                    case "down" where numbers.count == 2:
-                        target.sendInput(.down(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
-                    case "up" where numbers.count == 2:
-                        target.sendInput(.up(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
-                    case "right" where numbers.count == 2:
-                        target.sendInput(.context(x: numbers[0], y: numbers[1], w: 0, h: 0, modifiers: .init()))
-                    case "wheel" where numbers.count >= 4:
-                        // (where, the notches right and up, then what is held as for a key)
-                        let mask = numbers.count > 4 ? Int(exactly: numbers[4]) ?? 0 : 0
-                        let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
-                        target.sendInput(
-                            .wheel(
-                                x: numbers[0], y: numbers[1], w: 0, h: 0, dx: numbers[2], dy: numbers[3],
-                                modifiers: held))
-                    case "snap" where words.count == 2:
-                        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-                        try? target.writeSnapshot(to: "\(folder)/\(words[1]).png", scale: 1)
-                    case "type" where words.count > 1:
-                        for character in words.dropFirst().joined(separator: " ") {
-                            target.sendInput(.char(text: String(character), modifiers: .init()))
-                        }
-                    case "key" where !numbers.isEmpty:
-                        // (a virtual key code, then what is held: 1 Ctrl, 2 Shift, 4 Alt, added together)
-                        let mask = numbers.count > 1 ? Int(exactly: numbers[1]) ?? 0 : 0
-                        let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
-                        guard let code = Int(exactly: numbers[0]) else { continue }
-                        target.sendInput(.key(key: code, modifiers: held))
-                        // (released with nothing held, as the modifiers are let go on a keyboard: the host keeps what it last heard)
-                        target.sendInput(.keyup(key: code, modifiers: .init()))
-                    default: _Desktop._report("script: not understood: \(line)")
-                    }
+                case "key" where !numbers.isEmpty:
+                    // (a virtual key code, then what is held: 1 Ctrl, 2 Shift, 4 Alt, added together)
+                    let mask = numbers.count > 1 ? Int(exactly: numbers[1]) ?? 0 : 0
+                    let held = SlotEvent.Modifiers(shift: mask & 2 != 0, ctrl: mask & 1 != 0, alt: mask & 4 != 0)
+                    guard let code = Int(exactly: numbers[0]) else { continue }
+                    target.sendInput(.key(key: code, modifiers: held))
+                    // (released with nothing held, as the modifiers are let go on a keyboard: the host keeps what it last heard)
+                    target.sendInput(.keyup(key: code, modifiers: .init()))
+                default: _Desktop._report("script: not understood: \(line)")
                 }
             }
         }
-    #endif
+    }
 
     /// The window brought up to the view as it is now.
     public func refresh() throws {
@@ -296,33 +292,29 @@ public import OoidgetKit
             window.setListAsset(name, nil)
             givenPictures.remove(name)
         }
-        #if OOIDGET_DRIVE
-            keepSnapshot()
-        #endif
+        if _Drive.isOn { keepSnapshot() }
     }
 
-    #if OOIDGET_DRIVE
-        private var snapshotsKept = 0
-        private let serial: Int = {
-            _windowSerial += 1
-            return _windowSerial
-        }()
-        /// With `OOIDGET_SNAPSHOT_DIR` set, each new picture of the window (the first 40) is written there as a PNG, drawn by
-        /// the host's own renderer: a way to see an app that runs headless, with no capture of any screen.
-        private func keepSnapshot() {
-            guard snapshotsKept < 40, let folder = ProcessInfo.processInfo.environment["OOIDGET_SNAPSHOT_DIR"],
-                !folder.isEmpty
-            else { return }
-            snapshotsKept += 1
-            let name = title.map { $0.isLetter || $0.isNumber ? $0 : "-" }
-            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            do {
-                try window.writeSnapshot(to: "\(folder)/w\(serial)-\(String(name))-\(snapshotsKept).png", scale: 1)
-            } catch {
-                _Desktop._report("snapshot: \(error)")
-            }
+    private var snapshotsKept = 0
+    private let serial: Int = {
+        _windowSerial += 1
+        return _windowSerial
+    }()
+    /// With `OOIDGET_SNAPSHOT_DIR` set, each new picture of the window (the first 40) is written there as a PNG, drawn by
+    /// the host's own renderer: a way to see an app that runs headless, with no capture of any screen.
+    private func keepSnapshot() {
+        guard snapshotsKept < 40, let folder = ProcessInfo.processInfo.environment["OOIDGET_SNAPSHOT_DIR"],
+            !folder.isEmpty
+        else { return }
+        snapshotsKept += 1
+        let name = title.map { $0.isLetter || $0.isNumber ? $0 : "-" }
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        do {
+            try window.writeSnapshot(to: "\(folder)/w\(serial)-\(String(name))-\(snapshotsKept).png", scale: 1)
+        } catch {
+            _Desktop._report("snapshot: \(error)")
         }
-    #endif
+    }
 
     /// Foundation's timers, such as an app's watcher: the host's loop runs the main run loop only when the main queue
     /// wakes it, so a timer of the host's wakes it for the next one due. With none, the window costs nothing.
@@ -418,11 +410,15 @@ public import OoidgetKit
     }
 }
 
-#if OOIDGET_DRIVE
-    @MainActor private var _scriptTaken = false
-    @MainActor private var _windowSerial = 0
-    @MainActor private weak var _latestScriptWindow: OoidgetKit.Window?
-#endif
+/// The headless hooks (`OOIDGET_SCRIPT`, `OOIDGET_SNAPSHOT_DIR`), for testing an app: off unless it was started with
+/// `OOIDGET_DRIVE=1`, so that neither variable alone, left in an environment, types into an app or keeps its pictures.
+private enum _Drive {
+    static let isOn = ProcessInfo.processInfo.environment["OOIDGET_DRIVE"] == "1"
+}
+
+@MainActor private var _scriptTaken = false
+@MainActor private var _windowSerial = 0
+@MainActor private weak var _latestScriptWindow: OoidgetKit.Window?
 
 /// A display link's ticks, each timed from the end of the last: a frame that takes longer than a tick leaves the loop its
 /// turn between two (to paint, to hear input and the window's size), where a repeating timer would always be due.

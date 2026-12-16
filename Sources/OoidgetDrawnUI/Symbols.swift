@@ -27,24 +27,41 @@ public struct SymbolDrawing: Sendable {
 @MainActor public enum Symbols {
     public static var provider: (String) -> SymbolDrawing? = { bundled[$0] }
 
-    /// Stand-ins an app ships beside its program (or names in `OOIDGET_SYMBOLS`): a JSON object from symbol name to
-    /// `{"side": 24, "width": 2, "stroked": "<path data>", "filled": "<path data>"}`.
+    /// Stand-ins an app ships beside its program or as its resource (`ShippedFiles`), or names in `OOIDGET_SYMBOLS`:
+    /// `ooidget-symbols.json`, a JSON object from symbol name to
+    /// `{"side": 24, "width": 2, "stroked": "<path data>", "filled": "<path data>"}`, and, where the symbol was
+    /// measured, `"sizes": [[<point size>, <width>, <height>], ...]` (`SymbolDrawing.sizes`).
     private static let bundled: [String: SymbolDrawing] = {
         let named = ProcessInfo.processInfo.environment["OOIDGET_SYMBOLS"]
         let beside = Bundle.main.executableURL?.deletingLastPathComponent()
             .appendingPathComponent("ooidget-symbols.json").path
-        guard let path = named ?? beside, let data = FileManager.default.contents(atPath: path) else { return [:] }
-        guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else {
+        let placed = beside.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        guard let path = named ?? placed ?? ShippedFiles.url(of: "ooidget-symbols.json")?.path,
+            let data = FileManager.default.contents(atPath: path)
+        else { return [:] }
+        guard let table = table(data) else {
             _Desktop._report("\(path) is not a table of symbols")
             return [:]
         }
+        return table
+    }()
+
+    /// The drawings of a table as `bundled` describes it; nil for data that is no table.
+    static func table(_ data: Data) -> [String: SymbolDrawing]? {
+        guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return nil }
         return all.compactMapValues { entry in
             guard let side = (entry["side"] as? NSNumber)?.doubleValue, side > 0 else { return nil }
+            var sizes: [Double: CGSize] = [:]
+            for row in entry["sizes"] as? [[Any]] ?? [] {
+                let numbers = row.compactMap { ($0 as? NSNumber)?.doubleValue }
+                guard numbers.count == 3, numbers[0] > 0 else { continue }
+                sizes[numbers[0]] = CGSize(width: numbers[1], height: numbers[2])
+            }
             return SymbolDrawing(
                 side: side, stroked: entry["stroked"] as? String ?? "", filled: entry["filled"] as? String ?? "",
-                lineWidth: (entry["width"] as? NSNumber)?.doubleValue ?? 1)
+                lineWidth: (entry["width"] as? NSNumber)?.doubleValue ?? 1, sizes: sizes)
         }
-    }()
+    }
 
     private static let circle = "M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 1 0 8 1.5"
     private static let own: [String: String] = [
