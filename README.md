@@ -415,7 +415,9 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   as two of a Mac's windows showed it (where the principal
   items are centred, 3 points past the detail's middle, is a fitted number and no known rule; no overflow menu when
   they do not fit; `accessoryBar` items are drawn with the
-  trailing ones). Everything else (selection,
+  trailing ones). A `Toggle` there (automatic or `.button` style) is an icon button, its symbol alone in a pill filled
+  with the tint while on; an inactive Mac window's grey fill is not drawn (`.tint` does not color switches, checkboxes,
+  `.button` toggles outside a toolbar, prominent buttons or focus rings, which stay in the accent). Everything else (selection,
   menus' measures, alerts, focus rings, checkboxes, pop-ups) is written from memory and fitted to nothing.
 - **Speed** (release, input to the window holding its new list, painting apart): about 4 ms a change in a window of
   some tens of controls; about 3 ms with 500 flat buttons in a scroll view; about 1 ms with 500 AppKit views drawing a

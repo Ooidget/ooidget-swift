@@ -3,8 +3,8 @@ import Testing
 
 @testable import OoidgetDrawnUI
 
-/// A control of a given width, for those not drawn at the Mac's size yet (icon toggles, a menu with no indicator,
-/// the device's pop-up): it keeps their place in the toolbar.
+/// A control of a given width, for those not drawn at the Mac's size yet (a menu with no indicator, the device's
+/// pop-up): it keeps their place in the toolbar.
 private struct StandIn: View {
     let width: Double
     var body: some View { Color.clear.frame(width: width, height: 20) }
@@ -39,6 +39,39 @@ private struct MarkedControl: Primitive {
         [OwnCapsuleNode(DrawnNode({ _, _ in CGSize(width: 75, height: 20) }, { _, _ in }))]
     }
 }
+/// A toggle of the editor's, with state of its own.
+private struct EditorToggle: View {
+    let title: String
+    let symbol: String
+    @State private var on: Bool
+
+    init(_ title: String, _ symbol: String, on: Bool) {
+        self.title = title
+        self.symbol = symbol
+        _on = State(initialValue: on)
+    }
+
+    var body: some View { Toggle(title, systemImage: symbol, isOn: $on) }
+}
+
+/// A toggle of words alone, off, beside a button of the same words to measure them by; and one tinted red, on.
+private struct WordsAndTint: View {
+    @State private var on = false
+
+    var body: some View {
+        NavigationSplitView {
+            Text("side")
+        } detail: {
+            Text("detail")
+        }
+        .toolbar {
+            ToolbarItem { Toggle("Wide words", isOn: $on) }
+            ToolbarItem { Button("Wide words") {} }
+            ToolbarItem { Toggle("Red", systemImage: "iphone", isOn: .constant(true)).tint(.red) }
+        }
+    }
+}
+
 /// The items of tango's editor in its design mode (`EditorView.swift`), with no canvas and no component open.
 private struct Editor: View {
     @State private var columns = NavigationSplitViewVisibility.all
@@ -64,8 +97,8 @@ private struct Editor: View {
                 ToolbarItem(placement: .navigation) { Button("New Chat", systemImage: "square.and.pencil") {} }
             }
             ToolbarItemGroup(placement: .principal) {
-                StandIn(width: 37)
-                StandIn(width: 37)
+                EditorToggle("Canvas", "rectangle.dashed", on: false)
+                EditorToggle("Patches", "point.3.connected.trianglepath.dotted", on: true)
                 Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") {}
             }
             ToolbarSpacer(.fixed, placement: .principal)
@@ -76,8 +109,8 @@ private struct Editor: View {
             }
             ToolbarItem(placement: .primaryAction) { ModePicker() }
             ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) { StandIn(width: 37) }
-            ToolbarItem(placement: .primaryAction) { StandIn(width: 37) }
+            ToolbarItem(placement: .primaryAction) { EditorToggle("Inspector", "sidebar.trailing", on: true) }
+            ToolbarItem(placement: .primaryAction) { EditorToggle("Viewer", "iphone", on: true) }
         }
     }
 }
@@ -189,7 +222,76 @@ private func expect(_ boxes: [CGRect], _ spans: [(x: Double, width: Double)]) {
         //  that they are one capsule, and its centre)
         let principal = capsules(view)[4]
         #expect(abs(principal.midX - 873) <= 1)
-        #expect(!view.texts.contains("Group") && !view.texts.contains("Fit"))
+        for title in ["Group", "Fit", "Canvas", "Patches", "Inspector", "Viewer"] {
+            #expect(!view.texts.contains(title), "\(title)")
+        }
+    }
+
+    /// r9's editor: a toggle is a symbol in a pill of 32 by 28, 4.5 down from the capsule's top, filled while on (its
+    /// accent is that of `editor.jpg`, a key window).
+    @Test(arguments: [false, true]) func theTogglesAreIconButtonsFilledWhileOn(dark: Bool) throws {
+        let size = CGSize(width: 1440, height: 900)
+        let view = try Driven(Editor(), size: size)
+        func pills() -> [CGRect] {
+            view.frame.boxes.filter { $0.role == "toggle-on" }.map(\.frame).sorted { $0.minX < $1.minX }
+        }
+        let titles = ["Canvas", "Patches", "Inspector", "Viewer"]
+        let boxes = try titles.map { try view.element($0, role: "checkbox").frame }
+        #expect(boxes.allSatisfy { $0.width == 32 && $0.height == 28 && $0.minY == 12 }, "\(boxes)")
+        // (the middles, as r9's: Canvas's symbol at 736.75, having no pill while off; the pills of Patches at 774.5
+        //  and of the pair at 1376 and 1413. The Mac parts Canvas from Patches by 37.75, this by a slot's 37)
+        #expect(abs(boxes[0].midX - 736.75) <= 1 && abs(boxes[1].midX - 774.5) <= 1.5, "\(boxes)")
+        #expect(abs(boxes[2].midX - 1376) <= 1 && abs(boxes[3].midX - 1413) <= 1, "\(boxes)")
+        #expect(pills() == [boxes[1], boxes[2], boxes[3]], "\(pills())")
+
+        func accented() -> [CGRect] {
+            Drawn.read(view.host.render(size: size, isDark: dark).bytes).fills.compactMap { box, paint in
+                if case .solid(0x007a_ffff) = paint { box } else { nil }
+            }
+        }
+        #expect(!accented().contains(boxes[0]) && boxes[1...].allSatisfy { accented().contains($0) })
+        for (title, box, on) in [("Canvas", boxes[0], true), ("Patches", boxes[1], false)] {
+            view.click(try view.element(title, role: "checkbox"))
+            #expect(try view.element(title, role: "checkbox").value == (on ? "1" : "0"))
+            #expect(pills().contains(box) == on)
+            #expect(accented().contains(box) == on)
+        }
+        // (no toggle takes keys or the focus, as none of a Mac's toolbar does without full keyboard access)
+    }
+
+    @Test(arguments: [false, true]) func aToggleOfWordsIsAsWideAsItsButtonAndWhiteOnTheAccentWhileOn(dark: Bool) throws
+    {
+        let size = CGSize(width: 900, height: 400)
+        let view = try Driven(WordsAndTint(), size: size)
+        func drawn() -> [Drawn] { Drawn.read(view.host.render(size: size, isDark: dark).bytes) }
+        func words(_ list: [Drawn], in box: CGRect) -> (x: Float, colour: UInt32)? {
+            for case .text(let x, _, _, let colour, _, "Wide words") in list where box.minX...box.maxX ~= Double(x) {
+                return (x, colour)
+            }
+            return nil
+        }
+        let toggle = try view.element("Wide words", role: "checkbox").frame
+        let button = try view.element("Wide words", role: "button").frame
+        #expect(toggle.width == button.width && toggle.height == 28, "\(toggle) beside \(button)")
+        // (8 at each side of the words)
+        let off = try #require(words(drawn(), in: toggle))
+        #expect(abs(Double(off.x) - toggle.minX - 8) < 0.01 && off.colour != 0xffff_ffff, "\(off)")
+
+        view.click(try view.element("Wide words", role: "checkbox"))
+        #expect(try view.element("Wide words", role: "checkbox").value == "1")
+        let list = drawn()
+        #expect(words(list, in: toggle)?.colour == 0xffff_ffff)
+        #expect(list.fills.contains { $0.0 == toggle && $0.1 == .solid(0x007a_ffff) })
+    }
+
+    @Test(arguments: [false, true]) func aTintedTogglesPillIsOfItsTint(dark: Bool) throws {
+        let size = CGSize(width: 900, height: 400)
+        let view = try Driven(WordsAndTint(), size: size)
+        let list = Drawn.read(view.host.render(size: size, isDark: dark).bytes)
+        let box = try view.element("Red", role: "checkbox").frame
+        // (systemRed)
+        let paints = list.fills.filter { $0.0 == box }.map(\.1)
+        #expect(paints == [.solid(dark ? 0xff42_45ff : 0xff38_3cff)], "\(paints)")
     }
 
     /// What r9's editor shows of the two pickers: the selected segment 4 points in from the capsule's side and 4.5

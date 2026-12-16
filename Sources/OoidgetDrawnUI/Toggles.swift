@@ -40,9 +40,15 @@ public struct Toggle<Label: View>: Primitive {
             ]
         }
         var kind = environment.toggleStyle
-        if kind == .automatic { kind = environment.place == .form ? .switch : .checkbox }
+        if kind == .automatic {
+            kind = environment.place == .toolbar ? .button : environment.place == .form ? .switch : .checkbox
+        }
         var content = context.child("label")
-        if kind == .button, isOn.wrappedValue { content.environment.foreground = AnyShapeStyle(Color.accentColor) }
+        if kind == .button, isOn.wrappedValue {
+            // (in a toolbar the fill is the accent and the label lies on it)
+            content.environment.foreground = AnyShapeStyle(
+                environment.place == .toolbar ? Color.white : Color.accentColor)
+        }
         content.environment.place = .plain
         return [
             ToggleNode(
@@ -89,6 +95,13 @@ final class ToggleNode: Node {
     private static let switchBox = CGSize(width: 38, height: 18)
     private static let knob = CGSize(width: 22, height: 12)
 
+    /// A toolbar's toggle button: the pill macOS 27 draws in the capsule's 37 points, 32 by 28 with round ends,
+    /// filled while on (tango's `tasks/mac/windows/r9` for the box; `editor.jpg`, a key window, for the accent with
+    /// a white symbol, where r9's inactive one is grey).
+    private static let pill = CGSize(width: 32, height: 28)
+
+    private var inToolbar: Bool { kind == .button && environment.place == .toolbar }
+
     private var shownLabel: Bool { !environment.labelsHidden }
 
     /// What the control takes beside its label, along the line.
@@ -103,6 +116,11 @@ final class ToggleNode: Node {
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         let inner = label.size(
             Proposal(width: proposal.width.map { max(0, $0 - extra) }, height: proposal.height), measure)
+        if inToolbar {
+            // (a symbol has the pill's width; words are as wide as a toolbar button's)
+            let width = label.find(TextNode.self) == nil ? Self.pill.width : inner.width + 16
+            return CGSize(width: width, height: Self.pill.height)
+        }
         let words = shownLabel ? Double(inner.width) : 0
         // (a switch in a form keeps to the trailing edge)
         let fills = kind == .switch && environment.place == .form
@@ -138,6 +156,22 @@ final class ToggleNode: Node {
         canvas.box("switch", label.words, box)
     }
 
+    private func drawToolbarButton(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let hovered = canvas.interaction.hovered.contains(id)
+        let pressed = canvas.interaction.pressed == id && hovered
+        let radius = Double(rect.height) / 2
+        if on {
+            canvas.fill(rect, canvas.rgba(Color(.tint), tint: environment.tint), radius: radius)
+            canvas.box("toggle-on", label.words, rect)
+            if pressed { canvas.fill(rect, canvas.pick((0x000000, 0.1), (0xffffff, 0.12)), radius: radius) }
+        } else if hovered {
+            // (as a toolbar's button)
+            canvas.fill(
+                rect, canvas.pick((0x000000, pressed ? 0.12 : 0.06), (0xffffff, pressed ? 0.16 : 0.08)), radius: radius)
+        }
+        label.placeAligned(in: rect, .center, &canvas)
+    }
+
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         if !environment.isEnabled { canvas.painter.pushOpacity(0.4) }
         // (the label has the width it was measured at: the box's, less what the control takes)
@@ -145,6 +179,8 @@ final class ToggleNode: Node {
             Proposal(width: max(0, Double(rect.width) - extra), height: Double(rect.height)), canvas.measure)
         let middle = Double(rect.minY) + Double(rect.height - size.height) / 2
         switch kind {
+        case .button where inToolbar:
+            drawToolbarButton(rect, &canvas)
         case .button:
             if on {
                 canvas.fill(rect, canvas.rgba(Color.accentColor.opacity(0.18), tint: environment.tint), radius: 5)
