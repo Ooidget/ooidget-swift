@@ -1,0 +1,2637 @@
+diff --git a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+--- a/ooidget-native/app/CMakeLists.txt
++++ b/ooidget-native/app/CMakeLists.txt
+@@ -198,6 +198,9 @@
+     add_test(NAME ooidget_app_timers_tests COMMAND ooidget_app_timers_tests)
+     # (the file dialogs' requests and answers, no window: the compat layer's dialog types and libdbus come with it)
+     ooidget_app_internal_test(ooidget_app_file_dialog_tests tests/FileDialogsTest.cpp)
++    # (what changed between two draw lists, no window)
++    ooidget_app_internal_test(ooidget_app_list_damage_tests tests/ListDamageTest.cpp)
++    target_include_directories(ooidget_app_list_damage_tests PRIVATE ../tests)   # (OffscreenWindow.h)
+     add_executable(ooidget_app_image_cache_tests tests/ImageCacheTest.cpp src/ImageCache.cpp)
+     target_include_directories(ooidget_app_image_cache_tests PRIVATE src)
+     add_test(NAME ooidget_app_image_cache_tests COMMAND ooidget_app_image_cache_tests)
+diff --git a/ooidget-native/app/src/App.cpp b/ooidget-native/app/src/App.cpp
+--- a/ooidget-native/app/src/App.cpp
++++ b/ooidget-native/app/src/App.cpp
+@@ -344,6 +344,7 @@
+ bool OoWindow::drawList(ooidget_ui::Canvas& c, const std::string& name, const std::vector<uint8_t>& list, Rect at)
+ {
+     const float z = host.zoom() > 0 ? host.zoom() : 1;
++    listAt[name] = at;
+     c.clip(at);
+     c.pushAffine(z, 0, 0, z, at.x, at.y);
+     std::string error;
+@@ -464,14 +465,64 @@
+     BeginPaint(hwnd, &ps);
+     refreshEnvironment();   // (the compositor may settle on its frame, or none, after the window was made)
+     canvas.newPictureBudget = kNewPictures;
+-    if (ready && canvas.begin()) {
+-        drawFrame(canvas);
+-        canvas.end();
+-    }
++    if (ready && canvas.begin()) paintChanges();
+     EndPaint(hwnd, &ps);
+     afterFrame();
+ }
+ 
++namespace {
++// `into` grown to hold r too (empty: nothing)
++void unite(Rect& into, Rect r)
++{
++    if (!(into.w > 0)) {
++        into = r;
++        return;
++    }
++    const float right = std::max(into.x + into.w, r.x + r.w), bottom = std::max(into.y + into.h, r.y + r.h);
++    into.x = std::min(into.x, r.x), into.y = std::min(into.y, r.y);
++    into.w = right - into.x, into.h = bottom - into.y;
++}
++}
++// The frame drawn and shown: a window of draw lists alone again only where they changed
++void OoWindow::paintChanges()
++{
++    Painted now;
++    const auto lists = tooltip.shown() || animation.on ? std::nullopt : slotFills.onlyLists();
++    if (lists) {
++        now = { area(), host.zoom(), canvas.dpi(), host.state, host.hostEnv, *lists };
++        canvas.redrawOnly(redrawn(now).value_or(now.area));
++    }
++    drawFrame(canvas);
++    const bool shownWhole = canvas.end() && !canvas.picturesPending() && !canvas.moreFrames;
++    if (lists && shownWhole && listErrors.empty()) painted_ = std::move(now);
++    else painted_.reset();
++}
++// Where this frame differs from the last one shown: the lists' changes, when nothing else changed; nullopt: anywhere
++std::optional<ooidget_ui::Rect> OoWindow::redrawn(const Painted& now) const
++{
++    if (!painted_) return std::nullopt;
++    const Painted& was = *painted_;
++    if (!was.sameSurroundings(now)) return std::nullopt;
++    const float z = now.zoom > 0 ? now.zoom : 1;
++    Rect out{};
++    for (const auto& [name, list] : now.lists) {
++        const auto before = was.lists.find(name);
++        const auto at = listAt.find(name);
++        if (before == was.lists.end() || at == listAt.end()) return std::nullopt;
++        if (before->second == list) continue;
++        Rect d{};
++        try {
++            d = ooidget_app::listDamage(*before->second, *list);
++        } catch (const std::invalid_argument&) {   // (not to be read: drawn whole, where drawList says why)
++            return std::nullopt;
++        }
++        if (!(d.w > 0 && d.h > 0)) continue;
++        const float left = at->second.x + z * d.x, top = at->second.y + z * d.y;
++        unite(out, { left, top, z * d.w, z * d.h });
++    }
++    return out;
++}
++
+ // what follows a frame: the app told what it shows, a root or themes asked for put on, and the next frames asked for
+ void OoWindow::afterFrame()
+ {
+@@ -1189,6 +1240,7 @@
+     for (OoWindow* window : windows) {
+         if (!window->measures) continue;
+         loadFontAlias(window->canvas, name, path);
++        window->painted_.reset();
+         InvalidateRect(window->hwnd, nullptr, FALSE);
+     }
+     const std::lock_guard<std::mutex> held(fontsLock);
+diff --git a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -94,6 +94,22 @@
+     // a slot filled with a draw list, replacing what filled it; the UI thread's
+     void fillList(const std::string& name, std::vector<uint8_t> bytes);
+     ooidget_app::ListAssets listAssets;   // (the pictures its slots' lists name)
++    // What the last frame on the graphics card showed, to draw the next one only where it differs (redrawn)
++    struct Painted {
++        ooidget_ui::Rect area{};
++        float zoom = 0, dpi = 0;
++        nlohmann::json state, environment;
++        std::map<std::string, ooidget_app::SlotFills::List> lists;
++        bool sameSurroundings(const Painted& o) const
++        {
++            return area.x == o.area.x && area.y == o.area.y && area.w == o.area.w && area.h == o.area.h && zoom == o.zoom && dpi == o.dpi && state == o.state && environment == o.environment &&
++                   lists.size() == o.lists.size();
++        }
++    };
++    std::optional<Painted> painted_;   // (none: the next frame is drawn whole)
++    std::map<std::string, ooidget_ui::Rect> listAt;   // (where each slot's list was drawn last)
++    std::optional<ooidget_ui::Rect> redrawn(const Painted& now) const;
++    void paintChanges();
+     std::map<std::string, std::string> listErrors;   // (by slot: why its list could not be drawn whole at its last frame)
+     // a slot filled with a document, replacing what filled it; the UI thread's. Throws, saying why, when it is not good.
+     void fillDocument(const std::string& name, const char* bundle, const char* root, const char* state);
+diff --git a/ooidget-native/app/src/DrawListApi.cpp b/ooidget-native/app/src/DrawListApi.cpp
+--- a/ooidget-native/app/src/DrawListApi.cpp
++++ b/ooidget-native/app/src/DrawListApi.cpp
+@@ -56,6 +56,7 @@
+     return guard(0, [&] {
+         if (!name || !*name) throw std::invalid_argument("a picture has a name");
+         OoWindow& w = open(window);
++        w.painted_.reset();   // (a list may name it: all drawn anew)
+         if (bytes) w.listAssets.pictures[name] = std::vector<unsigned char>(bytes, bytes + length);
+         // (the window's own canvas drops the bitmap now: a canvas made for a snapshot would be the one to hear of it later)
+         else if (w.listAssets.pictures.erase(name)) ooidget_app::forgetPicture(w.canvas, name);
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -1,6 +1,7 @@
+ // Replays a slot's draw list (DrawList.h) on the canvas.
+ #include "DrawList.h"
+ #include "App.h"   // (FaceScope)
++#include <limits>
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -157,6 +158,7 @@
+ public:
+     Reader(const uint8_t* bytes, size_t length) : at_(bytes), end_(bytes + length) {}
+     bool done() const { return at_ == end_; }
++    const uint8_t* at() const { return at_; }
+     template <class T> T take()
+     {
+         T value;
+@@ -475,6 +477,198 @@
+     }
+ }
+ 
++namespace {
++// ---- what changed between two lists -------------------------------------------------------------------------------------
++struct Span {   // (a box by its edges; nothing: x1 <= x0)
++    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
++    bool empty() const { return !(x1 > x0 && y1 > y0); }
++    void add(const Span& o)
++    {
++        if (o.empty()) return;
++        if (empty()) *this = o;
++        else x0 = std::min(x0, o.x0), y0 = std::min(y0, o.y0), x1 = std::max(x1, o.x1), y1 = std::max(y1, o.y1);
++    }
++    bool meets(const Span& o) const { return !empty() && !o.empty() && x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
++    bool holds(const Span& o) const { return o.x0 >= x0 && o.y0 >= y0 && o.x1 <= x1 && o.y1 <= y1; }
++};
++using Affine = std::array<float, 6>;
++Affine onto(const Affine& m, const Affine& n)   // (m, then n)
++{ return { m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5] }; }
++// r, grown by `by` all round, under m
++Span spanOf(const Affine& m, Rect r, float by)
++{
++    constexpr float kNone = std::numeric_limits<float>::max();
++    Span out{ kNone, kNone, -kNone, -kNone };
++    for (const float x : { r.x - by, r.x + r.w + by })
++        for (const float y : { r.y - by, r.y + r.h + by }) {
++            const float tx = m[0] * x + m[2] * y + m[4], ty = m[1] * x + m[3] * y + m[5];
++            out = { std::min(out.x0, tx), std::min(out.y0, ty), std::max(out.x1, tx), std::max(out.y1, ty) };
++        }
++    return out;
++}
++// A command, and for a push what it holds: its bytes (with all it holds) and the box it can draw in
++struct Node {
++    Command command;
++    const uint8_t* begin;
++    const uint8_t* own;   // (the command's own bytes end; `end`: with what it holds and its pop)
++    const uint8_t* end;
++    Span box;
++    std::vector<Node> held;
++    bool same(const Node& o) const { return end - begin == o.end - o.begin && std::equal(begin, end, o.begin); }
++    bool samePush(const Node& o) const { return isPush(command) && own - begin == o.own - o.begin && std::equal(begin, own, o.begin); }
++};
++constexpr int kDeepest = 500;   // (the tree is read by recursion: a list nested past this is not looked into)
++class Tree {
++public:
++    Tree(const uint8_t* bytes, size_t length) : in_(bytes, length) {}
++    std::vector<Span> effects;   // (the boxes of what reads its surroundings)
++    bool broken = false;   // (not looked into: pushed past kDeepest, or pushes and pops that do not pair)
++    // the commands up to the pop of `push`, or (none) to the end of the list
++    std::vector<Node> read(const Affine& m, std::optional<Command> push = std::nullopt, int depth = 0)
++    {
++        std::vector<Node> out;
++        if (depth > kDeepest) broken = true;
++        if (broken) return out;
++        while (!in_.done()) {
++            Node n;
++            n.begin = in_.at();
++            n.command = in_.take<Command>();
++            if (const auto closed = pushOf(n.command)) {
++                broken = closed != push;
++                popped_ = in_.at();
++                return out;
++            }
++            Affine inner = m;
++            const Span reach = measure(n.command, m, inner);
++            n.own = n.end = in_.at();
++            n.box = reach;
++            if (isPush(n.command)) {
++                n.held = read(inner, n.command, depth + 1);
++                if (broken) return out;
++                n.end = popped_;
++                Span held;
++                for (const Node& h : n.held) held.add(h.box);
++                if (n.command == Command::pushBlur) effects.push_back(n.box);
++                else if (n.command == Command::clip) n.box = { std::max(held.x0, reach.x0), std::max(held.y0, reach.y0), std::min(held.x1, reach.x1), std::min(held.y1, reach.y1) };
++                else n.box = held;
++            } else if (n.command == Command::glass || n.command == Command::backdrop) effects.push_back(n.box);
++            out.push_back(std::move(n));
++        }
++        if (push) broken = true;   // (ended with it open)
++        return out;
++    }
++
++private:
++    // the command's payload read: the box it draws in (a push: what it bounds), and a transform's matrix for what it holds
++    Span measure(Command command, const Affine& m, Affine& inner)
++    {
++        constexpr float kEdge = 2;   // (anti-aliasing)
++        switch (command) {
++        case Command::pushTransform: {
++            Affine t;
++            for (float& v : t) v = in_.number();
++            inner = onto(t, m);
++            return {};
++        }
++        case Command::clip: return spanOf(m, in_.path().bounds(), kEdge);
++        case Command::fill: {
++            const ListPath path = in_.path();
++            in_.paint();
++            return spanOf(m, path.bounds(), kEdge);
++        }
++        case Command::stroke: {
++            const ListPath path = in_.path();
++            const float width = in_.number();
++            in_.take<uint8_t>(), in_.take<uint8_t>(), in_.paint();
++            return spanOf(m, path.bounds(), 5 * width + kEdge);   // (a mitre reaches 10 half widths)
++        }
++        case Command::shadow: {
++            const ListPath path = in_.path();
++            const float sigma = in_.sigma(), dx = in_.number(), dy = in_.number();
++            in_.take<uint32_t>();
++            Rect r = path.bounds();
++            r.x += dx, r.y += dy;
++            return spanOf(m, r, 3 * sigma + kEdge);
++        }
++        case Command::text: {   // (no narrower than the words: no glyph is wider than 1.2 of its size a byte)
++            const float x = in_.number(), baseline = in_.number(), size = in_.number();
++            in_.take<uint16_t>(), in_.take<uint8_t>(), in_.take<uint32_t>(), in_.string();
++            const float width = (float)in_.string().size() * size * 1.2f;
++            return spanOf(m, { x, baseline - 1.5f * size, width, 2.2f * size }, size / 2 + kEdge);
++        }
++        case Command::image: {
++            Rect r;
++            r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
++            in_.take<uint8_t>(), in_.number(), in_.string();
++            return spanOf(m, r, kEdge);
++        }
++        case Command::backdrop: {
++            const ListPath path = in_.path();
++            return spanOf(m, path.bounds(), 3 * in_.sigma() + kEdge);
++        }
++        case Command::glass: {
++            const ListPath path = in_.path();
++            skipRest();
++            return spanOf(m, path.bounds(), kEdge);
++        }
++        case Command::pushBlur: {
++            Rect r;
++            r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
++            in_.sigma();
++            return spanOf(m, r, kEdge);
++        }
++        case Command::pushOpacity: in_.number(); return {};
++        default: throw std::invalid_argument("a draw list has an unknown command");
++        }
++    }
++    void skipRest()   // (a glass's numbers, after its path)
++    {
++        in_.sigma(), in_.sigma();
++        for (int i = 0; i < 11; ++i) in_.number();
++    }
++    Reader in_;
++    const uint8_t* popped_ = nullptr;
++};
++// The boxes of what differs between two lists of nodes: those the ends do not share; a push alike in both is looked
++// into, except a blurred group, which changes all over
++void changed(const std::vector<Node>& a, const std::vector<Node>& b, Span& damage)
++{
++    size_t head = 0, tail = 0;
++    while (head < a.size() && head < b.size() && a[head].same(b[head])) ++head;
++    while (tail < a.size() - head && tail < b.size() - head && a[a.size() - 1 - tail].same(b[b.size() - 1 - tail])) ++tail;
++    const size_t na = a.size() - head - tail, nb = b.size() - head - tail;
++    if (na != nb) {
++        for (size_t i = 0; i < na; ++i) damage.add(a[head + i].box);
++        for (size_t i = 0; i < nb; ++i) damage.add(b[head + i].box);
++        return;
++    }
++    for (size_t i = head; i < head + na; ++i) {
++        const Node &was = a[i], &is = b[i];
++        if (was.same(is)) continue;
++        if (was.samePush(is) && is.command != Command::pushBlur) changed(was.held, is.held, damage);
++        else damage.add(was.box), damage.add(is.box);
++    }
++}
++}
++
++ooidget_ui::Rect listDamage(const std::vector<uint8_t>& before, const std::vector<uint8_t>& after)
++{
++    if (before == after) return {};
++    constexpr Affine as{ 1, 0, 0, 1, 0, 0 };
++    Tree a(before.data(), before.size()), b(after.data(), after.size());
++    const auto was = a.read(as), is = b.read(as);
++    if (a.broken || b.broken) return { -kListLimit, -kListLimit, 2 * kListLimit, 2 * kListLimit };
++    Span damage;
++    changed(was, is, damage);
++    for (bool grown = true; grown;) {   // (an effect touched is drawn again whole, which may touch another)
++        grown = false;
++        for (const Span& e : b.effects)
++            if (damage.meets(e) && !damage.holds(e)) damage.add(e), grown = true;
++    }
++    if (damage.empty()) return {};
++    return { damage.x0, damage.y0, damage.x1 - damage.x0, damage.y1 - damage.y0 };
++}
++
+ void forgetPicture(ooidget_ui::Canvas& canvas, const std::string& name) { ooidget_ui::ShapePainter{ canvas }.forget(name); }
+ 
+ void drawList(ooidget_ui::Canvas& canvas, const uint8_t* bytes, size_t length, const ListAssets& assets)
+diff --git a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -12,6 +12,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <map>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -55,6 +56,11 @@
+ // popped first.
+ void drawList(ooidget_ui::Canvas& canvas, const uint8_t* bytes, size_t length, const ListAssets& assets);
+ 
++// Where the pictures of two lists (both good, drawn under one transform) can differ, in their units: a box around what
++// changed, grown over each glass, backdrop and blurred group it touches, as those read what is around it. Empty: nowhere.
++// A list whose pushes and pops do not pair is changed all over; one that cannot be read throws std::invalid_argument.
++ooidget_ui::Rect listDamage(const std::vector<uint8_t>& before, const std::vector<uint8_t>& after);
++
+ // The decoded bitmap `canvas` holds of the picture `name`, dropped: the picture was taken back.
+ void forgetPicture(ooidget_ui::Canvas& canvas, const std::string& name);
+ 
+diff --git a/ooidget-native/app/src/Slots.cpp b/ooidget-native/app/src/Slots.cpp
+--- a/ooidget-native/app/src/Slots.cpp
++++ b/ooidget-native/app/src/Slots.cpp
+@@ -60,6 +60,17 @@
+     return std::any_of(fills_.begin(), fills_.end(), [](const auto& fill) { return fill.second.document != nullptr; });
+ }
+ 
++std::optional<std::map<std::string, SlotFills::List>> SlotFills::onlyLists() const
++{
++    const std::lock_guard held(lock_);
++    std::map<std::string, List> out;
++    for (const auto& [name, fill] : fills_) {
++        if (!fill.list) return std::nullopt;
++        out[name] = fill.list;
++    }
++    if (out.empty()) return std::nullopt;
++    return out;
++}
+ SlotFills::List SlotFills::findList(const std::string& name) const
+ {
+     const std::lock_guard hold(lock_);
+diff --git a/ooidget-native/app/src/Slots.h b/ooidget-native/app/src/Slots.h
+--- a/ooidget-native/app/src/Slots.h
++++ b/ooidget-native/app/src/Slots.h
+@@ -41,6 +41,8 @@
+     bool filled(const std::string& name) const;
+     using List = std::shared_ptr<const std::vector<uint8_t>>;   // (a draw list's bytes)
+     List findList(const std::string& name) const;
++    // Every slot's list, when lists are all there is to draw (no image, no document); nullopt: something else is
++    std::optional<std::map<std::string, List>> onlyLists() const;
+     [[nodiscard]] Document putList(const std::string& name, List list);
+     bool anyDocument() const;
+     [[nodiscard]] Document put(const std::string& name, std::shared_ptr<const SlotBuffer> buffer);
+diff --git a/ooidget-native/app/tests/ListDamageTest.cpp b/ooidget-native/app/tests/ListDamageTest.cpp
+--- a/ooidget-native/app/tests/ListDamageTest.cpp
++++ b/ooidget-native/app/tests/ListDamageTest.cpp
+@@ -0,0 +1,173 @@
++// listDamage's tests: what of a frame must be drawn again when a draw list changes. No window.
++#include "Headless.h"
++#include "DrawList.h"
++#include "OffscreenWindow.h"
++#include <cstring>
++#include <initializer_list>
++
++using ooidget_app::Command;
++using ooidget_app::listDamage;
++using ooidget_ui::Rect;
++
++using headless::check;
++
++namespace {
++struct List {
++    std::vector<uint8_t> bytes;
++    template <class T> List& put(T value)
++    {
++        const size_t at = bytes.size();
++        bytes.resize(at + sizeof value);
++        std::memcpy(bytes.data() + at, &value, sizeof value);
++        return *this;
++    }
++    List& numbers(std::initializer_list<float> values)
++    {
++        for (const float v : values) put(v);
++        return *this;
++    }
++    List& command(Command c) { return put(c); }
++    List& path(Rect r)
++    {
++        put<uint8_t>(0).put<uint32_t>(5);
++        put<uint8_t>(0).numbers({ r.x, r.y });
++        put<uint8_t>(1).numbers({ r.x + r.w, r.y });
++        put<uint8_t>(1).numbers({ r.x + r.w, r.y + r.h });
++        put<uint8_t>(1).numbers({ r.x, r.y + r.h });
++        return put<uint8_t>(4);
++    }
++    List& fill(Rect r, uint32_t colour) { return command(Command::fill).path(r).put<uint8_t>(0).put(colour); }
++    List& glass(Rect r)
++    {
++        command(Command::glass).path(r);
++        return numbers({ 5, 18, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0 });
++    }
++};
++// (a box holds another, and is at most `slack` wider and taller)
++bool around(Rect box, Rect r, float slack = 4)
++{ return box.x <= r.x && box.y <= r.y && box.x + box.w >= r.x + r.w && box.y + box.h >= r.y + r.h && box.w <= r.w + 2 * slack && box.h <= r.h + 2 * slack; }
++bool nothing(Rect r) { return !(r.w > 0 && r.h > 0); }
++}
++
++// the comparison alone
++static void comparisons()
++{
++    const Rect back{ 0, 0, 800, 600 }, small{ 100, 100, 20, 20 }, far{ 500, 400, 40, 40 };
++    const auto scene = [&](uint32_t colour, Rect at) {
++        List l;
++        l.fill(back, 0xffffffff).fill(at, colour).fill(far, 0x000000ff);
++        return l.bytes;
++    };
++    check(nothing(listDamage({}, {})), "two empty lists");
++    check(nothing(listDamage(scene(1, small), scene(1, small))), "the same list");
++    check(around(listDamage(scene(1, small), scene(2, small)), small), "a colour changed: that shape's box");
++    const Rect moved{ 140, 100, 20, 20 };
++    check(around(listDamage(scene(1, small), scene(1, moved)), { 100, 100, 60, 20 }), "a shape moved: where it was and is");
++    check(around(listDamage({}, List().fill(small, 1).bytes), small), "drawn where nothing was");
++    // (a corner that, grown by the anti-aliasing, lies on the origin)
++    const Rect corner{ 2, 2, 10, 10 };
++    check(around(listDamage(List().fill(corner, 1).bytes, List().fill(corner, 2).bytes), corner), "a box at the origin");
++
++    // a transform that differs: all it holds, where it was and is
++    const auto shifted = [&](float dx) {
++        List l;
++        l.command(Command::pushTransform).numbers({ 1, 0, 0, 1, dx, 0 }).fill(small, 1).command(Command::popTransform);
++        return l.bytes;
++    };
++    check(around(listDamage(shifted(0), shifted(200)), { 100, 100, 220, 20 }), "a transform changed");
++
++    // glass reads what is under it: a change under part of it draws all of it again
++    const Rect pane{ 90, 90, 200, 100 };
++    const auto glazed = [&](uint32_t colour) {
++        List l;
++        l.fill(back, 0xffffffff).fill(small, colour).glass(pane);
++        return l.bytes;
++    };
++    check(around(listDamage(glazed(1), glazed(2)), pane), "under glass: the glass's box");
++    const auto apart = [&](uint32_t colour) {
++        List l;
++        l.fill(far, colour).glass(pane);
++        return l.bytes;
++    };
++    check(around(listDamage(apart(1), apart(2)), far), "away from glass: the change alone");
++
++    // a blurred group changes all over its reach
++    const auto blurred = [&](uint32_t colour) {
++        List l;
++        l.command(Command::pushBlur).numbers({ 80, 80, 80, 80, 4 }).fill(small, colour).command(Command::popBlur);
++        return l.bytes;
++    };
++    check(around(listDamage(blurred(1), blurred(2)), { 80, 80, 80, 80 }), "in a blurred group: its reach");
++
++    // nested past what is looked into: all over
++    const auto deep = [&](uint32_t colour) {
++        List l;
++        for (int i = 0; i < 2000; ++i) l.command(Command::pushOpacity).numbers({ 1 });
++        l.fill(small, colour);
++        for (int i = 0; i < 2000; ++i) l.command(Command::popOpacity);
++        return l.bytes;
++    };
++    check(listDamage(deep(1), deep(2)).w >= ooidget_app::kListLimit, "a list nested very deep");
++    // pushes and pops that do not pair: a change anywhere after them counts as anywhere
++    const auto unclosed = [&](uint32_t colour) {
++        List l;
++        l.command(Command::pushOpacity).numbers({ 1 }).command(Command::pushOpacity).numbers({ 1 }).fill(small, 1).command(Command::popOpacity).fill(far, colour);
++        return l.bytes;
++    };
++    check(listDamage(unclosed(1), unclosed(2)).w >= ooidget_app::kListLimit, "an unclosed push that holds a closed one");
++    const auto stray = [&](uint32_t colour) {
++        List l;
++        l.fill(small, 1).command(Command::popOpacity).fill(far, colour);
++        return l.bytes;
++    };
++    check(listDamage(stray(1), stray(2)).w >= ooidget_app::kListLimit, "a pop with no push");
++}
++
++namespace {
++constexpr unsigned kW = 800, kH = 600;
++// the window's next frame, drawn as a paint draws it (only what changed, where the card can), read back
++std::vector<uint32_t> paint(OoWindow* window)
++{
++    window->canvas.captureNext = true;
++    check(window->canvas.begin(), "a frame begun");
++    window->paintChanges();
++    return window->canvas.captured;
++}
++uint32_t at(const std::vector<uint32_t>& px, Rect r) { return px.size() == (size_t)kW * kH ? px[(size_t)(r.y + r.h / 2) * kW + (size_t)(r.x + r.w / 2)] & 0xffffff : 0x123456; }
++
++// A list the paint cannot read (filled past the public call, which refuses it): drawn as far as drawList draws it, and
++// the next frame paints normally.
++void badLists(const std::vector<uint8_t>& broken, const char* what)
++{
++    OoApp* app = oo_app_new("tests", OOIDGET_APP_FONT);
++    const char* bundle = R"J({ "components": { "scene": { "widget": { "size": [800, 600], "fit": "fill", "layers": [{ "slot": "scene" }] } } } })J";
++    OoWindow* window = oo_window_new_headless(app, (int)kW, (int)kH, bundle, "scene");
++    check(window != nullptr, "a headless window");
++    if (!window) return;
++    offscreen::OffscreenWindow surface(kW, kH);
++    check(window->canvas.initialise(&surface) || window->canvas.initialiseOffscreen(kW, kH, 96), "a canvas");
++    const Rect box{ 100, 100, 50, 50 };
++    window->fillList("scene", List().fill(box, 0x0000ffff).bytes);
++    check(at(paint(window), box) == 0x0000ff, "a good list");
++    std::vector<uint8_t> bad = List().fill(box, 0x00ff00ff).bytes;
++    bad.insert(bad.end(), broken.begin(), broken.end());
++    window->fillList("scene", bad);
++    check(at(paint(window), box) == 0x00ff00, what);
++    check(!window->listErrors.empty() && !window->painted_, "the list's error kept, and the next frame whole");
++    window->fillList("scene", List().fill(box, 0xff0000ff).bytes);
++    check(at(paint(window), box) == 0xff0000 && window->listErrors.empty() && window->painted_.has_value(), "the next frame paints normally");
++    app->addFontFace("Tests", OOIDGET_APP_FONT);
++    check(!window->painted_, "a face added: all drawn anew");
++    oo_window_close(window);
++    oo_app_free(app);
++}
++}
++
++int main()
++{
++    comparisons();
++    badLists(List().command(Command::fill).put<uint8_t>(0).put<uint32_t>(5).bytes, "a list cut short");
++    badLists({ 200 }, "a list with an unknown command");
++    if (headless::failures) std::fprintf(stderr, "%d failures\n", headless::failures);
++    return headless::failures ? 1 : 0;
++}
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -646,6 +646,7 @@
+         }
+     }
+     moreFrames = false;
++    filteredPixels = 0;
+     clipLayers.clear();
+     skOpacity.clear();
+     target->BeginDraw();
+@@ -656,6 +657,17 @@
+     }
+     return true;   // (Direct2D's stack starts empty: so does ours)
+ }
++void Canvas::redrawOnly(Rect changed)
++{
++#if OOIDGET_UI_GL
++    auto* card = target ? d2dshim::gpu::cardOf(*target.Get()) : nullptr;
++    Rect dev;
++    if (!card) return;
++    if (!deviceRect(changed, dev)) dev = {};
++    card->redrawOnly({ dev.x, dev.y, dev.w, dev.h });
++#endif
++    (void)changed;
++}
+ // A frame that could not be made or shown. Kept failing on the graphics card, drawing goes to the software renderer:
+ // slower, but on screen (rebuilding the card's device every frame showed nothing and kept the window busy).
+ void Canvas::failed(long hr)
+@@ -667,6 +679,48 @@
+         failures = 0;
+     }
+ }
++// OOIDGET_UI_FRAME_DUMP: each frame of a window written to the file named, as drawn (on the card, when it is there):
++// width and height as uint32, then premultiplied BGRA, then as uint64 the frame's read-backs from the card, the pixels
++// filtered on the CPU, the pixels shaded by its effects on the card and the pixels of it drawn again (on the card). For
++// tests. Made after the frame is drawn, before it is captured (a capture reads it back, which is not the frame's doing).
++struct Canvas::FrameDump {
++    Canvas& c;
++    const char* path = nullptr;
++    uint64_t cost[4] = {};
++    FrameDump(Canvas& canvas, bool window) : c(canvas)
++    {
++        static const char* const named = std::getenv("OOIDGET_UI_FRAME_DUMP");
++        path = window ? named : nullptr;
++        if (!path) return;
++        c.captureNext = true;
++        cost[1] = c.filteredPixels;
++#if OOIDGET_UI_GL
++        const auto& counts = d2dshim::gpu::counts();
++        cost[0] = counts.readBacks, cost[2] = counts.shaded, cost[3] = counts.redrawn;
++#endif
++    }
++    void beforePresent()
++    {
++#if OOIDGET_UI_GL
++        captured = d2dshim::gpu::counts().readBacks - cost[0];
++#endif
++    }
++    void write()
++    {
++        if (!path) return;
++#if OOIDGET_UI_GL
++        cost[0] = d2dshim::gpu::counts().readBacks - captured;   // (presenting's among them)
++#endif
++        if (FILE* out = std::fopen(path, "wb")) {
++            std::fwrite(&c.capturedW, sizeof c.capturedW, 1, out);
++            std::fwrite(&c.capturedH, sizeof c.capturedH, 1, out);
++            std::fwrite(c.captured.data(), 4, c.captured.size(), out);
++            std::fwrite(cost, sizeof cost, 1, out);
++            std::fclose(out);
++        }
++    }
++    uint64_t captured = 0;
++};
+ bool Canvas::end()
+ {
+     newSpritesThisFrame = 0;
+@@ -679,20 +733,12 @@
+     unclipTo(0);   // never an unbalanced frame (it would show nothing)
+     if (skFrame && !offscreen) showSkiaFrame();
+     auto result = target->EndDraw();
+-    // OOIDGET_UI_FRAME_DUMP: each frame of a window written to the file named, as drawn (on the card, when it is there):
+-    // width and height as uint32, then premultiplied BGRA. For tests.
+-    static const char* const dump = std::getenv("OOIDGET_UI_FRAME_DUMP");
+-    if (dump && !offscreen) captureNext = true;
++    FrameDump dump(*this, !offscreen);
+     if (SUCCEEDED(result) && captureNext) captureFrame();
+-    if (dump && !offscreen && SUCCEEDED(result))
+-        if (FILE* out = std::fopen(dump, "wb")) {
+-            std::fwrite(&capturedW, sizeof capturedW, 1, out);
+-            std::fwrite(&capturedH, sizeof capturedH, 1, out);
+-            std::fwrite(captured.data(), 4, captured.size(), out);
+-            std::fclose(out);
+-        }
+     if (SUCCEEDED(result) && keepFrameNext) keepFrame();
++    dump.beforePresent();
+     result = present(result);
++    if (SUCCEEDED(result)) dump.write();
+     if (FAILED(result)) {
+         sprites.clear();
+         spriteLatest.clear();
+@@ -2768,16 +2814,57 @@
+     return out;
+ }
+ }
+-void Canvas::backdrop(const std::vector<float>& P, float sigma, const std::array<float, 20>& matrix, float refract, float refractWidth)
++#if OOIDGET_UI_GL
++namespace {
++// (an opaque window's surface: its alpha whatever it holds)
++bool opaqueTarget(ID2D1Bitmap1* b) { return b->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE; }
++// an outline (points, units) put on device pixels as a path of lines - dev the box of its points from x0, y0 on, k
++// pixels a unit - and, from the corner `corner`, rounded to a 16th as a bend's map is kept by
++struct DeviceOutline {
++    std::vector<d2dshim::gpu::Op> ops;
++    std::vector<double> points;
++    std::vector<float> inBox;
++    DeviceOutline(const std::vector<float>& P, float x0, float y0, float k, float devX, float devY, int cornerX, int cornerY)
++    {
++        for (size_t i = 0; i + 1 < P.size(); i += 2) {
++            const float x = devX + (P[i] - x0) * k, y = devY + (P[i + 1] - y0) * k;
++            ops.push_back(i ? d2dshim::gpu::Op::Line : d2dshim::gpu::Op::Move);
++            points.insert(points.end(), { x, y });
++            inBox.insert(inBox.end(), { std::round((x - (float)cornerX) * 16) / 16, std::round((y - (float)cornerY) * 16) / 16 });
++        }
++        if (!ops.empty()) ops.push_back(d2dshim::gpu::Op::Close);
++    }
++    d2dshim::gpu::Path path() const { return { ops.data(), ops.size(), points.data() }; }
++};
++}
++#endif
++namespace {
++// an outline's edges (points x, y: two or more)
++struct Edges { float x0, y0, x1, y1; };
++Edges edgesOf(const std::vector<float>& P)
++{
++    Edges e{ P[0], P[1], P[0], P[1] };
++    for (size_t i = 0; i + 1 < P.size(); i += 2) e = { std::min(e.x0, P[i]), std::min(e.y0, P[i + 1]), std::max(e.x1, P[i]), std::max(e.y1, P[i + 1]) };
++    return e;
++}
++// refraction on the CPU: the outline put on device pixels (its point ox, oy at dev's corner, k pixels a unit), and the
++// pixels of W x H from x0, y0 displaced by its map; amount or width 0: none
++void bendPixels(std::vector<uint32_t>& px, int x0, int y0, int W, int H, const std::vector<float>& P, float ox, float oy, float k, Rect dev, float amount, float width)
+ {
+-    if (P.size() < 6) return;
+-    float x0f = P[0], y0f = P[1], x1f = P[0], y1f = P[1];
++    if (!(amount > 0 && width > 0)) return;
++    std::vector<float> dp(P.size());
+     for (size_t i = 0; i + 1 < P.size(); i += 2) {
+-        x0f = std::min(x0f, P[i]);
+-        x1f = std::max(x1f, P[i]);
+-        y0f = std::min(y0f, P[i + 1]);
+-        y1f = std::max(y1f, P[i + 1]);
++        dp[i] = dev.x + (P[i] - ox) * k;
++        dp[i + 1] = dev.y + (P[i + 1] - oy) * k;
+     }
++    const auto map = ooidget_ui::backdrop::refractionMap(dp, x0, y0, 1, W, H, amount, width);
++    ooidget_ui::backdrop::displace(px, W, H, map, 2 * amount);
++}
++}
++void Canvas::backdrop(const std::vector<float>& P, float sigma, const std::array<float, 20>& matrix, float refract, float refractWidth)
++{
++    if (P.size() < 6) return;
++    const auto [x0f, y0f, x1f, y1f] = edgesOf(P);
+     const float pad = 3 * sigma + 1;
+     Rect dev;
+     if (!deviceRect({ x0f - pad, y0f - pad, x1f - x0f + 2 * pad, y1f - y0f + 2 * pad }, dev)) return;
+@@ -2792,6 +2879,14 @@
+     const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize());
+     if (x1 <= x0 || y1 <= y0) return;
+     const UINT W = (UINT)(x1 - x0), H = (UINT)(y1 - y0);
++#if OOIDGET_UI_GL
++    if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
++        const DeviceOutline outline(P, x0f - pad, y0f - pad, k, dev.x, dev.y, x0, y0);
++        card->frost({ x0, y0, (int)W, (int)H }, outline.path(), opaqueTarget(under.Get()), { sigma * k, matrix }, { refract * k, refractWidth * k, outline.inBox });
++        return;
++    }
++#endif
++    filteredPixels += (uint64_t)W * H;
+     target->Flush();
+     std::vector<uint8_t> bytes;
+     if (!readBack(under.Get(), x0, y0, W, H, bytes)) return;
+@@ -2800,15 +2895,7 @@
+     if (under->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE)
+         for (auto& v : px) v |= 0xff000000u;   // (an opaque window: its alpha whatever it holds)
+     ooidget_ui::backdrop::apply(px, (int)W, (int)H, sigma * k, matrix);
+-    if (refract > 0 && refractWidth > 0) {   // (refraction: the map on these device pixels, the outline put on them)
+-        std::vector<float> dp(P.size());
+-        for (size_t i = 0; i + 1 < P.size(); i += 2) {
+-            dp[i] = dev.x + (P[i] - (x0f - pad)) * k;
+-            dp[i + 1] = dev.y + (P[i + 1] - (y0f - pad)) * k;
+-        }
+-        const auto map = ooidget_ui::backdrop::refractionMap(dp, x0, y0, 1, (int)W, (int)H, refract * k, refractWidth * k);
+-        ooidget_ui::backdrop::displace(px, (int)W, (int)H, map, 2 * refract * k);
+-    }
++    bendPixels(px, x0, y0, (int)W, (int)H, P, x0f - pad, y0f - pad, k, dev, refract * k, refractWidth * k);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+     const float s = dx / 96;
+@@ -2899,16 +2986,36 @@
+ #endif
+     return true;
+ }
++#if OOIDGET_UI_GL
++bool Canvas::glassOnCard(const std::vector<float>& P, const Glass& g)
++{
++    auto* card = d2dshim::gpu::cardOf(*target.Get());
++    if (!card) return false;
++    const auto [x0f, y0f, x1f, y1f] = edgesOf(P);
++    Rect dev;
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!(x1f > x0f) || !deviceRect({ x0f, y0f, x1f - x0f, y1f - y0f }, dev) || !targetBitmap(under)) return true;
++    const float k = dev.w / (x1f - x0f);
++    const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize());
++    if (x1 <= x0 || y1 <= y0) return true;
++    // (under a group: what is in the targets it will be laid onto - a `.blur`'s group is a layer of this one)
++    std::vector<d2dshim::gpu::Target*> below;
++    for (size_t i = 0; i < groupDepth; ++i)
++        if (!groups[i].skia && !groups[i].onCard && groups[i].context)
++            if (auto* t = d2dshim::gpu::cardOf(*groups[i].context.Get())) below.push_back(t);
++    const DeviceOutline outline(P, x0f, y0f, k, dev.x, dev.y, x0, y0);
++    card->glass(below, { x0, y0, x1 - x0, y1 - y0 }, outline.path(), opaqueTarget(under.Get()),
++                { g.sigma * k, g.wide * k, g.lift, g.mix, g.black, g.slope, g.saturation, g.curve, g.floor, g.cap, g.early }, { g.bend * k, g.width * k, outline.inBox });
++    return true;
++}
++#endif
+ void Canvas::glass(const std::vector<float>& P, const Glass& g)
+ {
+     if (P.size() < 6 || sk()) return;
+-    float x0f = P[0], y0f = P[1], x1f = P[0], y1f = P[1];
+-    for (size_t i = 0; i + 1 < P.size(); i += 2) {
+-        x0f = std::min(x0f, P[i]);
+-        x1f = std::max(x1f, P[i]);
+-        y0f = std::min(y0f, P[i + 1]);
+-        y1f = std::max(y1f, P[i + 1]);
+-    }
++#if OOIDGET_UI_GL
++    if (glassOnCard(P, g)) return;
++#endif
++    const auto [x0f, y0f, x1f, y1f] = edgesOf(P);
+     Rect dev;
+     if (!(x1f > x0f) || !deviceRect({ x0f, y0f, x1f - x0f, y1f - y0f }, dev)) return;
+     const float k = dev.w / (x1f - x0f);   // (device pixels per unit, here)
+@@ -2920,18 +3027,11 @@
+     const UINT W = (UINT)(x1 - x0), H = (UINT)(y1 - y0);
+     std::vector<uint32_t> px;
+     if (!seen(x0, y0, W, H, px)) return;
++    filteredPixels += (uint64_t)W * H;
+     if (under->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE)
+         for (auto& v : px) v |= 0xff000000u;   // (an opaque window: its alpha whatever it holds)
+     recolour(px, (int)W, (int)H, k, g);
+-    if (g.bend > 0 && g.width > 0) {   // (refraction: the map on these device pixels, the outline put on them)
+-        std::vector<float> dp(P.size());
+-        for (size_t i = 0; i + 1 < P.size(); i += 2) {
+-            dp[i] = dev.x + (P[i] - x0f) * k;
+-            dp[i + 1] = dev.y + (P[i + 1] - y0f) * k;
+-        }
+-        const auto map = ooidget_ui::backdrop::refractionMap(dp, x0, y0, 1, (int)W, (int)H, g.bend * k, g.width * k);
+-        ooidget_ui::backdrop::displace(px, (int)W, (int)H, map, 2 * g.bend * k);
+-    }
++    bendPixels(px, x0, y0, (int)W, (int)H, P, x0f, y0f, k, dev, g.bend * k, g.width * k);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+     const float s = dx / 96;
+@@ -2988,6 +3088,7 @@
+     g.r = r;
+     g.skia = skia;
+     g.filter = filter;
++    g.onCard = false;
+     return g;
+ }
+ // A group's context, and its surface at the size (and DPI) of the one drawn on; false: either not made.
+@@ -3012,6 +3113,22 @@
+         ++groupDepth;
+         return true;
+     }
++#if OOIDGET_UI_GL
++    if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
++        Rect dev;
++        Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++        if (!deviceRect(r, dev) || !targetBitmap(under)) return false;
++        const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize());
++        if (x1 <= x0 || y1 <= y0) return false;
++        const float k = r.w > 0 ? dev.w / r.w : 1;
++        const DeviceOutline outline(clip.size() >= 6 ? clip : std::vector<float>(), r.x, r.y, k, dev.x, dev.y, x0, y0);
++        const d2dshim::gpu::Path mask = outline.path();
++        card->pushFiltered({ x0, y0, x1 - x0, y1 - y0 }, { sigma * k, matrix }, &mask);
++        groupAt(0, r, false, true).onCard = true;
++        ++groupDepth;
++        return true;
++    }
++#endif
+     if (!pushGroup(0, r)) return false;
+     Group& g = groups[groupDepth - 1];
+     g.filter = true;
+@@ -3028,6 +3145,12 @@
+         skf::pop(skFrame);
+         return;
+     }
++#if OOIDGET_UI_GL
++    if (g.onCard) {
++        if (auto* card = d2dshim::gpu::cardOf(*target.Get())) card->popLayer();
++        return;
++    }
++#endif
+     D2D1_MATRIX_3X2_F view;
+     target->GetTransform(&view);
+     target->EndDraw();
+@@ -3065,6 +3188,7 @@
+     const auto [x0, y0, x1, y1] = deviceSpan(dev, size);
+     if (x1 <= x0 || y1 <= y0) return;
+     const UINT W = (UINT)(x1 - x0), H = (UINT)(y1 - y0);
++    filteredPixels += (uint64_t)W * H;
+     std::vector<uint8_t> bytes;
+     if (!readBack(g.bitmap.Get(), x0, y0, W, H, bytes)) return;
+     std::vector<uint32_t> px((size_t)W * H);
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -106,6 +106,11 @@
+     bool captureNext = false;
+     std::vector<uint32_t> captured;
+     unsigned capturedW = 0, capturedH = 0;
++    uint64_t filteredPixels = 0;   // (tests: this frame's pixels filtered on the CPU)
++    // After begin(), before drawing: what of the frame changed since the last one (layout units). On the graphics card only
++    // that is drawn again, the rest kept, and it is the frame's damage; elsewhere all of it is drawn.
++    void redrawOnly(Rect changed);
++    float dpi() const { return scale * 96; }
+     float forcedDpi = 0;   // > 0: render at this DPI whatever the window's (UI tests: "scale")
+     // The interface larger (or smaller) than the system's scale asks (set before initialise): drawn at that resolution,
+     // so every edge still lands on device pixels. A window's DIPs are then its pixels / (dpi / 96 * uiZoom).
+@@ -672,7 +677,9 @@
+         float sigma = 0;
+         std::array<float, 20> matrix{};
+         std::vector<float> clip;
++        bool onCard = false;   // (a filtered group that is a layer of the card's frame: no surface of its own)
+     };
++    struct FrameDump;
+     bool targetBitmap(Microsoft::WRL::ComPtr<ID2D1Bitmap1>& out) const;   // (what the target draws into, as a bitmap)
+     bool readBack(ID2D1Bitmap1* from, int x0, int y0, UINT w, UINT h, std::vector<uint8_t>& out);
+     std::vector<Group> groups;
+@@ -791,6 +798,9 @@
+     void skiaParagraph(IDWriteTextLayout* lay, const skf::Font& f, std::wstring_view s, Rect r, uint32_t c);   // (paragraph's)
+     Group& groupAt(uint8_t mode, Rect r, bool skia, bool filter);   // (pushGroup's and popGroup's)
+     bool seen(int x0, int y0, UINT W, UINT H, std::vector<uint32_t>& px);
++#if OOIDGET_UI_GL
++    bool glassOnCard(const std::vector<float>& outline, const Glass& g);
++#endif
+     bool groupSurface(Group& g, D2D1_SIZE_U size, float dx, float dy);
+     void popFiltered(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+     void popBlended(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+diff --git a/ooidget-native/CMakeLists.txt b/ooidget-native/CMakeLists.txt
+--- a/ooidget-native/CMakeLists.txt
++++ b/ooidget-native/CMakeLists.txt
+@@ -110,7 +110,7 @@
+     endif()
+     pkg_check_modules(OOIDGET_UI_GL IMPORTED_TARGET egl glesv2 wayland-egl)
+     if(OOIDGET_UI_GL_FOUND)
+-        target_sources(ooidget_canvas PRIVATE compat/d2dshim_gl.cpp compat/SceneGles.cpp compat/nanovg/nanovg.c compat/nanovg/nanovg_gles3.c)
++        target_sources(ooidget_canvas PRIVATE compat/d2dshim_gl.cpp compat/d2dshim_gl_effects.cpp compat/SceneGles.cpp compat/nanovg/nanovg.c compat/nanovg/nanovg_gles3.c)
+         set_source_files_properties(compat/nanovg/nanovg.c compat/nanovg/nanovg_gles3.c PROPERTIES COMPILE_OPTIONS "-w;-fvisibility=hidden" COMPILE_DEFINITIONS NVG_NO_STB)   # (vendored: none of it exported by libooidget-ui)
+         target_compile_definitions(ooidget_canvas PUBLIC OOIDGET_UI_GL=1)
+         target_link_libraries(ooidget_canvas PUBLIC PkgConfig::OOIDGET_UI_GL)
+diff --git a/ooidget-native/compat/d2dshim_cairo.cpp b/ooidget-native/compat/d2dshim_cairo.cpp
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -2019,14 +2019,20 @@
+     if (kind == CLSID_D2D1Crop && prop == D2D1_CROP_PROP_RECT) rect = v;
+     return S_OK;
+ }
++static ID2D1Bitmap1* cropped(ID2D1Bitmap1* in, D2D1_VECTOR_4F rect);
+ void ID2D1Effect::GetOutput(ID2D1Image** out)
+ {
+     auto* in = dynamic_cast<ID2D1Bitmap1*>(input.Get());
+-    if (kind != CLSID_D2D1Crop || !in) {
++    if (kind != CLSID_D2D1Crop || !in || in->gpu) {   // (on the card: the crop's rectangle is taken as it is drawn)
+         AddRef();
+         *out = this;
+         return;
+     }
++    *out = cropped(in, rect);
++}
++// a new bitmap of in's pixels within rect (x0, y0, x1, y1), read back first when they are on the card
++static ID2D1Bitmap1* cropped(ID2D1Bitmap1* in, D2D1_VECTOR_4F rect)
++{
+     finished(in);
+     const UINT x0 = (UINT)std::clamp(rect.x, 0.f, (float)in->w), y0 = (UINT)std::clamp(rect.y, 0.f, (float)in->h);
+     const UINT x1 = (UINT)std::clamp(rect.z, (float)x0, (float)in->w), y1 = (UINT)std::clamp(rect.w, (float)y0, (float)in->h);
+@@ -2038,7 +2044,7 @@
+     b->dpiY = in->dpiY;
+     b->px.assign((size_t)b->w * b->h, 0);
+     for (UINT y = y0; y < y1; ++y) std::memcpy(&b->px[(size_t)(y - y0) * b->w], &in->px[(size_t)y * in->w + x0], (size_t)(x1 - x0) * 4);
+-    *out = b;
++    return b;
+ }
+ HRESULT ID2D1Effect::SetValue(UINT prop, UINT v)
+ {
+@@ -2633,10 +2639,6 @@
+ void ID2D1DeviceContext::CopySeen(int x, int y, unsigned w, unsigned h, UINT32* into)
+ {
+     if (impl->surfaces.empty() || !impl->surfaces.front().bmp) return;
+-    if (gpu::Target* g = gpuOf(*this)) {
+-        g->readSeen(x, y, (int)w, (int)h, (uint32_t*)into);
+-        return;
+-    }
+     for (Surface& s : impl->surfaces) {
+         if (!s.bmp) continue;
+         finished(s.bmp.Get());
+@@ -2946,15 +2948,57 @@
+         }
+     }
+ }
++// the widths of the three box passes that make a Gaussian of sigma pixels (W. Jarosz / I. Kutskir)
++static std::array<int, 3> boxWidths(float sigma)
++{
++    const float ideal = std::sqrt(12 * sigma * sigma / 3 + 1);
++    int wl = (int)std::floor(ideal);
++    if (wl % 2 == 0) --wl;
++    const int wu = wl + 2;
++    const float mIdeal = (12 * sigma * sigma - 3 * wl * wl - 12 * wl - 9) / (-4.f * wl - 4);
++    const int mm = (int)std::lround(mIdeal);
++    std::array<int, 3> made{};
++    for (int i = 0; i < 3; ++i) made[i] = std::max(1, i < mm ? wl : wu) | 1;
++    return made;
++}
++#if OOIDGET_UI_GL
++// The blur and shadow effects drawn by the card when both their input and the target are on it, at the world transform;
++// false: not so, the CPU's to do
++static bool cardEffect(ID2D1DeviceContext& dc, ID2D1Effect* e)
++{
++    gpu::Target* g = gpuOf(dc);
++    if (!g) return false;
++    auto* crop = dynamic_cast<ID2D1Effect*>(e->input.Get());
++    auto* in = dynamic_cast<ID2D1Bitmap1*>(crop && crop->kind == CLSID_D2D1Crop ? crop->input.Get() : e->input.Get());
++    if (!in || !in->gpu) return false;
++    gpu::PixelBox from{ 0, 0, (int)in->w, (int)in->h };
++    if (crop) {
++        const int x0 = std::clamp((int)crop->rect.x, 0, from.w), y0 = std::clamp((int)crop->rect.y, 0, from.h);
++        from = { x0, y0, std::clamp((int)crop->rect.z, x0, from.w) - x0, std::clamp((int)crop->rect.w, y0, from.h) - y0 };
++    }
++    gpu::Boxes boxes{};
++    const float sigma = e->sigma * in->dpiX / 96;
++    if (sigma > .05f) {
++        const auto widths = boxWidths(sigma);
++        for (int i = 0; i < 3; ++i) boxes[i] = { widths[i] / 2, widths[i] / 2 };
++    }
++    const D2D1_COLOR_F colour{ e->colour.x, e->colour.y, e->colour.z, e->colour.w };
++    return g->effect(in, from, boxes, e->kind == CLSID_D2D1Shadow ? &colour : nullptr, gpuXf(dc, dc.transform));
++}
++gpu::Target* gpu::cardOf(ID2D1DeviceContext& dc) { return gpuOf(dc); }
++#endif
+ // the blur and shadow effects: a Gaussian of their sigma (three box passes), in the input's pixels; transparent beyond it
+ static ComPtr<ID2D1Bitmap1> rendered(ID2D1Effect* e)
+ {
+-    auto* in = dynamic_cast<ID2D1Bitmap1*>(e->input.Get());
++    ComPtr<ID2D1Bitmap1> in = dynamic_cast<ID2D1Bitmap1*>(e->input.Get());
++    // (a crop of a card bitmap, left for the card to take: the card does not draw this one, so it is taken here)
++    if (auto* crop = dynamic_cast<ID2D1Effect*>(e->input.Get()); crop && crop->kind == CLSID_D2D1Crop)
++        if (auto* from = dynamic_cast<ID2D1Bitmap1*>(crop->input.Get())) in.Attach(cropped(from, crop->rect));
+     if (!in || !in->w || !in->h) return nullptr;
+     auto out = pixelsOf(in->w, in->h, D2D1_ALPHA_MODE_PREMULTIPLIED);
+     out->dpiX = in->dpiX;
+     out->dpiY = in->dpiY;
+-    finished(in);
++    finished(in.Get());
+     out->px = in->px;
+     if (e->kind == CLSID_D2D1Shadow) {   // the shape's alpha, in the shadow's colour
+         const float cr = e->colour.x, cg = e->colour.y, cb = e->colour.z, ca = e->colour.w;
+@@ -2965,14 +3009,7 @@
+     }
+     const float sigma = e->sigma * in->dpiX / 96;   // (DIPs to its pixels)
+     if (sigma <= .05f) return out;
+-    // the three box widths whose passes make this Gaussian (W. Jarosz / I. Kutskir)
+-    const float ideal = std::sqrt(12 * sigma * sigma / 3 + 1);
+-    int wl = (int)std::floor(ideal);
+-    if (wl % 2 == 0) --wl;
+-    const int wu = wl + 2;
+-    const float mIdeal = (12 * sigma * sigma - 3 * wl * wl - 12 * wl - 9) / (-4.f * wl - 4);
+-    const int mm = (int)std::lround(mIdeal);
+-    for (int i = 0; i < 3; ++i) boxBlur(out->px, (int)in->w, (int)in->h, std::max(1, i < mm ? wl : wu) | 1);
++    for (const int width : boxWidths(sigma)) boxBlur(out->px, (int)in->w, (int)in->h, width);
+     return out;
+ }
+ static void replay(ID2D1DeviceContext& dc, ID2D1CommandList* list, const D2D1_MATRIX_3X2_F& world)
+@@ -2994,6 +3031,9 @@
+         return;
+     }
+     if (auto* e = dynamic_cast<ID2D1Effect*>(i)) {
++#if OOIDGET_UI_GL
++        if (cardEffect(*this, e)) return;
++#endif
+         if (auto out = rendered(e)) DrawBitmap(out.Get(), nullptr, 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+         return;
+     }
+@@ -3602,7 +3642,8 @@
+         g->pushClip(b ? rectOf(*b) : gpu::Rect{ -1e6f, -1e6f, 2e6f, 2e6f });
+         x.pushes.push_back({ Push::AxisClip, 1 });
+     } else {
+-        const gpu::Path mv = m ? viewOf(*m) : gpu::Path{};
++        gpu::Path mv = m ? viewOf(*m) : gpu::Path{};
++        if (m) mv.evenOdd = static_cast<ID2D1Geometry*>(mask)->fill == D2D1_FILL_MODE_ALTERNATE;
+         const gpu::Rect br = b ? rectOf(*b) : gpu::Rect{};
+         g->pushLayer(m ? &mv : nullptr, b ? &br : nullptr, opacity);
+         x.pushes.push_back({ Push::Layer, 0 });
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -12,6 +12,7 @@
+ // window): Mesa's surfaceless platform, the frames drawn and read back but never shown.
+ #include "Trace.h"
+ #include "d2dshim_gl.h"
++#include "d2dshim_gl_effects.h"
+ #include "SmokeShader.h"
+ #include "SceneGles.h"
+ #include <EGL/egl.h>
+@@ -26,6 +27,8 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <memory>
++#include <optional>
+ #include <set>
+ #include <string_view>
+ #include <unordered_map>
+@@ -117,6 +120,7 @@
+     PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC windowSurface = nullptr;
+     PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamage = nullptr;
+     SceneGles scene;
++    Effects effects;
+     std::unordered_map<GlyphKey, GlyphTile, GlyphHash> glyphs;
+     int atlasX = 0, atlasY = 0, atlasRow = 0;
+     bool atlasFull = false;
+@@ -189,6 +193,14 @@
+         why = "OpenGL ES is a software renderer here (OOIDGET_UI_GPU=1: drawn by it anyway)";
+         return false;
+     }
++    if (!listed((const char*)glGetString(GL_EXTENSIONS), "GL_EXT_color_buffer_float") && !listed((const char*)glGetString(GL_EXTENSIONS), "GL_EXT_color_buffer_half_float")) {
++        why = "OpenGL ES draws into no half-float framebuffers (the blurs')";
++        return false;
++    }
++    if (!effects.make()) {
++        why = "OpenGL ES does not run the effects' shaders";
++        return false;
++    }
+     if (std::getenv("OOIDGET_UI_GPU_LOG")) std::fprintf(stderr, "ooidget-ui: frames on the GPU - OpenGL ES on %s%s\n", renderer, swapWithDamage ? ", damage swapped" : "");
+     return true;
+ }
+@@ -258,6 +270,8 @@
+     return f;
+ }
+ 
++uint64_t keyOf(int w, int h) { return (uint64_t)w << 32 | (uint64_t)h; }
++
+ // ---- damage: the frame against the one shown, a 16 px tile at a time, on the card ---------------------------------------
+ constexpr int kTile = 16;
+ const char* const kDiffVertex = "#version 300 es\n"
+@@ -366,19 +380,24 @@
+     UINT w = 0, h = 0;
+ };
+ struct Ramp { int linear = 0, radial = 0; };
++struct Clip {
++    Rect r;
++    float radius;
++};
+ struct Layer {
+     Fb fb;
+     std::vector<Op> maskOps;   // (its mask, in the frame's pixels: none when empty)
+     std::vector<double> maskPts;
++    bool maskEvenOdd = false;
++    Path mask() const { return { maskOps.data(), maskOps.size(), maskPts.data(), maskEvenOdd }; }
+     bool bounded = false;
+     Rect bounds;
+     float opacity = 1;
+     int x = 0, y = 0, w = 1, h = 1;
++    // (a filtered one: blurred as it is popped, its own box's pixels - the clips put aside until then)
++    std::unique_ptr<Frost> filter;
++    std::vector<Clip> outer;
+ };   // (x, y, w, h: the part of the frame it covers - its texture as big)
+-struct Clip {
+-    Rect r;
+-    float radius;
+-};
+ auto& gTargets = *new std::set<GlTarget*>;   // (the window targets - never destroyed: a static canvas's bitmaps go at exit, after it would be)
+ Xf then(const Xf& p, const Xf& q)   // (p, then q)
+ { return { p.a * q.a + p.b * q.c, p.a * q.b + p.b * q.d, p.c * q.a + p.d * q.c, p.c * q.b + p.d * q.d, p.tx * q.a + p.ty * q.c + q.tx, p.tx * q.b + p.ty * q.d + q.ty }; }
+@@ -414,16 +433,50 @@
+     }
+     return r > l && b > t ? Rect{ l, t, r - l, b - t } : Rect{};
+ }
+-// a path as NanoVG's current one (one figure, filled: solid - its anti-aliased fringe outward, whichever way it was drawn)
++// whether x, y is inside the figure of the points p[0 .. 2n) (its curves' control points taken as its corners)
++bool inside(const double* p, size_t n, double x, double y)
++{
++    bool in = false;
++    for (size_t a = 0, b = n - 1; a < n; b = a++)
++        if ((p[2 * a + 1] > y) != (p[2 * b + 1] > y) && x < (p[2 * b] - p[2 * a]) * (y - p[2 * a + 1]) / (p[2 * b + 1] - p[2 * a + 1]) + p[2 * a]) in = !in;
++    return in;
++}
++// for each figure of an even-odd path, whether it is a hole: inside an odd number of the others (figures that do not
++// cross, as a shape cut out of a rectangle)
++std::vector<bool> holes(const Path& p)
++{
++    std::vector<std::pair<size_t, size_t>> figures;   // (each one's first point and how many)
++    size_t at = 0;
++    for (size_t i = 0; i < p.count; ++i) {
++        if (p.ops[i] == Op::Move) figures.push_back({ at, 0 });
++        const size_t n = p.ops[i] == Op::Curve ? 3 : p.ops[i] == Op::Close ? 0 : 1;
++        if (!figures.empty()) figures.back().second += n;
++        at += n;
++    }
++    std::vector<bool> out;
++    for (const auto& [first, n] : figures) {
++        bool odd = false;
++        for (const auto& [other, m] : figures)
++            if (other != first && m > 2 && inside(p.pts + 2 * other, m, p.pts[2 * first], p.pts[2 * first + 1])) odd = !odd;
++        out.push_back(odd);
++    }
++    return out;
++}
++// a path as NanoVG's current one (one figure, filled: solid - its anti-aliased fringe outward, whichever way it was drawn;
++// an even-odd mask's: each figure solid or a hole)
+ void addPath(NVGcontext* vg, const Path& p, bool forFill)
+ {
+     nvgBeginPath(vg);
+-    const bool one = forFill && std::count(p.ops, p.ops + p.count, Op::Move) == 1;
++    const size_t figures = (size_t)std::count(p.ops, p.ops + p.count, Op::Move);
++    const bool one = forFill && figures == 1;
++    const std::vector<bool> hole = p.evenOdd && figures > 1 ? holes(p) : std::vector<bool>();
++    size_t figure = 0;
+     const double* q = p.pts;
+     for (size_t i = 0; i < p.count; ++i) switch (p.ops[i]) {
+         case Op::Move:
+             nvgMoveTo(vg, (float)q[0], (float)q[1]);
+             if (one) nvgPathWinding(vg, NVG_SOLID);
++            else if (!hole.empty()) nvgPathWinding(vg, hole[figure++] ? NVG_HOLE : NVG_SOLID);
+             q += 2;
+             break;
+         case Op::Line:
+@@ -492,7 +545,6 @@
+     void endFrame() override;
+     bool present() override;
+     void read(uint32_t* out) override;
+-    void readSeen(int x, int y, int w, int h, uint32_t* into) override;
+     void clear(const D2D1_COLOR_F& c) override;
+     void fill(const Shape& s, const Brush& b, Xf xf, bool aa, int blend) override;
+     void stroke(const Shape& s, const Stroke& st, const Brush& b, Xf xf, bool aa, int blend) override;
+@@ -516,6 +568,12 @@
+     }
+     void pushLayer(const Path* mask, const Rect* bounds, float opacity) override;
+     void popLayer() override;
++    void redrawOnly(Rect changed) override;
++    bool outsideClip(PixelBox box) const;
++    void glass(std::span<Target* const> under, PixelBox box, const Path& mask, bool opaque, const Glass& g, const Bend& bend) override;
++    void frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend) override;
++    void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) override;
++    bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) override;
+     Rect clipBounds() const override;
+     void bitmapGone(ID2D1Bitmap1* b);
+     void rampGone(const ID2D1GradientStopCollection* s);
+@@ -536,11 +594,19 @@
+     bool paintOf(const Brush& b, NVGpaint& p);
+     void paintPath(const Brush& b, const NVGpaint& paint, bool fill);
+     void composite(const Layer& l);
++    void seenIn(Effects::Box& into, PixelBox box) const;
++    Fb spare(int width, int height);
++    void unspare(const Fb& f);
++    Picture pictureOf(const Fb& f) const { return { textureOf(vg, f), f.fbo, f.w, f.h }; }
++    void lay(const Fb& made, PixelBox box, const Path& mask);
++    void nearest(const Fb& f, bool on) const;
++    void popFiltered(Layer l);
+     void readPixels(const Fb& f, int w, int h, std::vector<uint8_t>& into);
+     void cutCorners(float radius);
+     bool surfaceFor(unsigned serial, void* win, bool alpha);
+     void dropSurface();
+     std::vector<EGLint> damage();
++    std::vector<EGLint> damageOfFrame();
+     void keepShown();
+     void swap(const std::vector<EGLint>& rects, bool forceOpaque, float smoked);
+     void smokeTo(float amount);
+@@ -553,11 +619,13 @@
+     Fb frame, shown;   // (shown: the frame presented last, for the damage)
+     Fb tiles;   // (the damage's: a pixel a tile)
+     float smokeShown = 0;   // (the smoke of the frame shown last)
++    std::optional<Rect> changed;   // (this frame's, when it was said: redrawOnly)
++    bool whole = false;   // (the frame's framebuffer holds a frame: one made anew is all to be drawn)
+     unsigned w = 0, h = 0;
+     int ss = 1;   // (supersampling: a bitmap target's texture this many times its size - see createSub)
+     std::vector<Clip> clips;
+     std::vector<Layer> layers;
+-    std::unordered_map<uint64_t, std::vector<Fb>> pool;   // (layers' framebuffers, by their size)
++    Spares<Fb> pool{ 32, 256u << 20 };   // (layers' and effects' framebuffers, by their size)
+     bool inFrame = false;
+     GlTarget* resumes = nullptr;   // (the target whose frame this one's began in the middle of: drawn on again at its end)
+     int queued = 0;
+@@ -593,7 +661,7 @@
+     }
+     if (parent) {   // a bitmap target: its framebuffers go once what was queued with them is drawn
+         std::vector<Fb> fbs{ frame };
+-        for (auto& [k, v] : pool) fbs.insert(fbs.end(), v.begin(), v.end());
++        pool.clear([&](const Fb& f) { fbs.push_back(f); });
+         for (auto& l : layers) fbs.push_back(l.fb);
+         for (auto& f : fbs) {
+             if (parent->inFrame) parent->deadFbs.push_back(f);
+@@ -611,9 +679,7 @@
+ }
+ void GlTarget::dropAll()   // (its framebuffers, all of them)
+ {
+-    for (auto& [k, v] : pool)
+-        for (auto& f : v) drop(vg, f);
+-    pool.clear();
++    pool.clear([&](Fb f) { drop(vg, f); });
+     for (auto& l : layers) drop(vg, l.fb);
+     layers.clear();
+     for (Fb* f : { &frame, &shown, &tiles }) drop(vg, *f);
+@@ -632,6 +698,7 @@
+     h = height;
+     frame = makeFb(vg, (int)w * ss, (int)h * ss);
+     fresh = true;
++    whole = false;
+ }
+ Target* GlTarget::createSub(unsigned width, unsigned height)
+ {
+@@ -797,7 +864,9 @@
+         resumes = drawing;
+     }
+     inFrame = true;
++    if (!parent) counts() = {};
+     scenePrimitives = sceneDraws = sceneOps = legacyOps = 0;
++    changed.reset();
+     if (!parent && dev.atlasFull) {
+         // Retire atlas references between frames. GL preserves the order
+         // between previous draw commands and subsequent uploads.
+@@ -818,6 +887,8 @@
+     while (!layers.empty()) popLayer();
+     flush();
+     inFrame = false;
++    whole = true;
++    if (!parent) counts().redrawn = (uint64_t)(changed ? changed->w * changed->h : (float)w * (float)h);
+     if (sceneSelected() && std::getenv("OOIDGET_UI_SCENE_LOG"))
+         std::fprintf(stderr, "ooidget-ui %s scene: %zu/%zu calls, %zu primitives in %zu draws\n", parent ? "picture" : "surface", sceneOps, sceneOps + legacyOps, scenePrimitives, sceneDraws);
+     handBack();
+@@ -840,42 +911,7 @@
+     glBindFramebuffer(GL_READ_FRAMEBUFFER, f.fbo);
+     glPixelStorei(GL_PACK_ALIGNMENT, 4);
+     glReadPixels(0, 0, fw, fh, GL_RGBA, GL_UNSIGNED_BYTE, into.data());
+-    glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
+-}
+-void GlTarget::readSeen(int bx, int by, int bw, int bh, uint32_t* into)
+-{
+-    if (!vg || !frame) return;
+-    if (dev.active == this && inFrame) {   // (what is queued, drawn first)
+-        const int previous = queued;
+-        flush();
+-        segment();
+-        queued = previous;
+-    }
+-    std::vector<uint8_t> in;
+-    // (fb: lying at fx, fy in the target, fw x fh of its pixels; supersampled, each pixel the mean of its ss x ss)
+-    const auto over = [&](const Fb& fb, int fx, int fy, int fw, int fh) {
+-        const int x0 = std::max(bx, fx), y0 = std::max(by, fy), x1 = std::min(bx + bw, fx + fw), y1 = std::min(by + bh, fy + fh);
+-        if (x1 <= x0 || y1 <= y0) return;
+-        const int tw = (x1 - x0) * ss, th = (y1 - y0) * ss;
+-        in.resize((size_t)tw * th * 4);
+-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
+-        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+-        glReadPixels((x0 - fx) * ss, (y0 - fy) * ss, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, in.data());
+-        const unsigned n = (unsigned)(ss * ss);
+-        for (int y = y0; y < y1; ++y)
+-            for (int x = x0; x < x1; ++x) {
+-                unsigned sum[4] = { 0, 0, 0, 0 };
+-                for (int j = 0; j < ss; ++j)
+-                    for (int i = 0; i < ss; ++i)
+-                        for (int c = 0; c < 4; ++c) sum[c] += in[((size_t)((y - y0) * ss + j) * tw + (x - x0) * ss + i) * 4 + c];
+-                const unsigned a = sum[3] / n;
+-                uint32_t& under = into[(size_t)(y - by) * bw + (x - bx)];
+-                const auto part = [&](unsigned c, int shift) { return std::min(255u, c / n + (((under >> shift) & 255) * (255 - a) + 127) / 255) << shift; };
+-                under = part(sum[3], 24) | part(sum[0], 16) | part(sum[1], 8) | part(sum[2], 0);
+-            }
+-    };
+-    over(frame, 0, 0, (int)w, (int)h);
+-    for (const Layer& l : layers) over(l.fb, l.x, l.y, l.w, l.h);
++    ++counts().readBacks;
+     glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
+ }
+ void GlTarget::read(uint32_t* out)
+@@ -911,6 +947,7 @@
+ {
+     const float r = std::min({ radius, w / 2.f, h / 2.f });
+     if (!(r > 0)) return;
++    const Counts frameCost = counts();   // (this is presenting's work, not a frame of its own)
+     beginFrame();
+     // each corner's square painted over with a gradient round its circle's centre - nothing inside, opaque outside, a
+     // pixel across the edge (cutCorners' coverage, FrameShape.h) - which takes that much of the frame out
+@@ -925,6 +962,7 @@
+             nvgFill(vg);
+         }
+     endFrame();
++    counts() = frameCost;
+ }
+ // the tiles changed since the frame shown last, as damage (all of it: a new surface or size)
+ std::vector<EGLint> GlTarget::damage()
+@@ -961,6 +999,14 @@
+     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+     return rects;
+ }
++// this frame's damage: what was said to have changed, with nothing read back; else the tiles compared
++std::vector<EGLint> GlTarget::damageOfFrame()
++{
++    if (!changed) return damage();
++    if (fresh) return { 0, 0, (EGLint)w, (EGLint)h };
++    if (changed->empty()) return {};
++    return { (EGLint)changed->x, (EGLint)((float)h - changed->y - changed->h), (EGLint)changed->w, (EGLint)changed->h };
++}
+ void GlTarget::keepShown()   // (the frame, now the one shown: the next one's damage against it)
+ {
+     if (!shown) return;
+@@ -1061,7 +1107,7 @@
+         return false;
+     }
+     cutCorners(window->cornerRadius());
+-    std::vector<EGLint> rects = damage();
++    std::vector<EGLint> rects = damageOfFrame();
+     // (smoke moves all of it, whatever changed in the frame under it; the first frame without it too)
+     const float smoked = alpha && window->smoke() > 0 && smokeProgram(dev) ? window->smoke() : 0;   // (an opaque window is shown as it is)
+     if (smoked != smokeShown || (smoked > 0 && !rects.empty())) rects = { 0, 0, (EGLint)w, (EGLint)h };
+@@ -1276,6 +1322,7 @@
+     if (mask && mask->count) {   // (the mask kept: the caller's path goes before the layer is popped)
+         l.maskOps.assign(mask->ops, mask->ops + mask->count);
+         l.maskPts.assign(mask->pts, mask->pts + 2 * pointsOf(*mask));
++        l.maskEvenOdd = mask->evenOdd;
+         area = intersection(area, boxOf(*mask));
+     }
+     l.bounded = bounds != nullptr;
+@@ -1287,11 +1334,7 @@
+     l.y = area.empty() ? 0 : y0;
+     l.w = area.empty() ? 1 : std::max(1, x1 - x0);
+     l.h = area.empty() ? 1 : std::max(1, y1 - y0);
+-    auto& free = pool[((uint64_t)l.w << 32) | (uint64_t)l.h];
+-    if (!free.empty()) {
+-        l.fb = free.back();
+-        free.pop_back();
+-    } else l.fb = makeFb(vg, l.w * ss, l.h * ss);   // (supersampled with its target)
++    l.fb = spare(l.w * ss, l.h * ss);   // (supersampled with its target)
+     layers.push_back(std::move(l));
+     segment();
+     glClearColor(0, 0, 0, 0);
+@@ -1301,9 +1344,10 @@
+ void GlTarget::composite(const Layer& l)
+ {
+     setup({}, true, 0);
+-    NVGpaint p = nvgImagePattern(vg, (float)l.x, (float)l.y, (float)l.w, (float)l.h, 0, l.fb.image, l.opacity);
++    // (its texture may be larger than it: a pixel a pixel)
++    NVGpaint p = nvgImagePattern(vg, (float)l.x, (float)l.y, (float)(l.fb.w / ss), (float)(l.fb.h / ss), 0, l.fb.image, l.opacity);
+     if (l.bounded) nvgIntersectScissor(vg, l.bounds.x, l.bounds.y, l.bounds.w, l.bounds.h);
+-    if (!l.maskOps.empty()) addPath(vg, { l.maskOps.data(), l.maskOps.size(), l.maskPts.data() }, true);
++    if (!l.maskOps.empty()) addPath(vg, l.mask(), true);
+     else {
+         nvgBeginPath(vg);
+         nvgRect(vg, (float)l.x, (float)l.y, (float)l.w, (float)l.h);
+@@ -1317,11 +1361,164 @@
+     flush();
+     Layer l = std::move(layers.back());
+     layers.pop_back();
++    if (l.filter) return popFiltered(std::move(l));
+     segment();
+     composite(l);
+     flush();   // (its framebuffer back to the pool once this is drawn: flushed now)
+     segment();
+-    pool[((uint64_t)l.w << 32) | (uint64_t)l.h].push_back(l.fb);
++    unspare(l.fb);
++}
++
++void GlTarget::redrawOnly(Rect r)
++{
++    // (rounded corners are cut from the whole frame each time)
++    if (!inFrame || window->cornerRadius() > 0) return;
++    if (!whole) r = { 0, 0, (float)w, (float)h };
++    const float x0 = std::max(0.f, std::floor(r.x) - 1), y0 = std::max(0.f, std::floor(r.y) - 1);
++    const float x1 = std::min((float)w, std::ceil(r.x + r.w) + 1), y1 = std::min((float)h, std::ceil(r.y + r.h) + 1);
++    changed = r.empty() || x1 <= x0 || y1 <= y0 ? Rect{} : Rect{ x0, y0, x1 - x0, y1 - y0 };
++    clips.push_back({ *changed, 0 });
++}
++bool GlTarget::outsideClip(PixelBox box) const { return !clips.empty() && intersection(clipBounds(), { (float)box.x, (float)box.y, (float)box.w, (float)box.h }).empty(); }
++// ---- effects ----------------------------------------------------------------------------------------------------------------
++// what shows in the box now: the frame, then each layer still open where it lies
++void GlTarget::seenIn(Effects::Box& into, PixelBox box) const
++{
++    const auto over = [&](const Fb& fb, float x, float y, float fw, float fh) {   // (x, y, fw x fh: where fb lies, in the target's pixels)
++        const Part all{ textureOf(vg, fb), fb.w, fb.h, 0, 0, (float)fb.w, (float)fb.h };
++        dev.effects.put(into, all, x - (float)box.x, y - (float)box.y, fw, fh, true);
++    };
++    over(frame, 0, 0, (float)w, (float)h);
++    for (const Layer& l : layers) over(l.fb, (float)l.x, (float)l.y, (float)(l.fb.w / ss), (float)(l.fb.h / ss));
++}
++// a framebuffer of the layers' pool, at least that big (in steps of 64, so that a layer that moves or breathes keeps
++// one), and back
++Fb GlTarget::spare(int width, int height)
++{
++    width = (width + 63) / 64 * 64;
++    height = (height + 63) / 64 * 64;
++    if (const auto spare = pool.take(keyOf(width, height))) return *spare;
++    return makeFb(vg, width, height);
++}
++void GlTarget::unspare(const Fb& f)
++{
++    // (nothing queued draws with one any more: it was flushed before it came back)
++    if (f) pool.give(keyOf(f.w, f.h), (size_t)f.w * (size_t)f.h * 5, f, [&](Fb old) { drop(vg, old); });
++}
++void GlTarget::nearest(const Fb& f, bool on) const
++{
++    glBindTexture(GL_TEXTURE_2D, textureOf(vg, f));
++    for (const GLenum filter : { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER }) glTexParameteri(GL_TEXTURE_2D, filter, on ? GL_NEAREST : GL_LINEAR);
++    glBindTexture(GL_TEXTURE_2D, 0);
++}
++// an effect's picture (its pixels 0, 0, box.w x box.h) laid over the box, inside the mask and the clips, a pixel a pixel
++// (a supersampled target's ss x ss from each)
++void GlTarget::lay(const Fb& made, PixelBox box, const Path& mask)
++{
++    segment();
++    setup({}, true, 0);
++    const NVGpaint p = nvgImagePattern(vg, (float)box.x, (float)box.y, (float)made.w, (float)made.h, 0, made.image, 1);
++    if (mask.count) addPath(vg, mask, true);
++    else {
++        nvgBeginPath(vg);
++        nvgRect(vg, (float)box.x, (float)box.y, (float)box.w, (float)box.h);
++    }
++    nvgFillPaint(vg, p);
++    nvgFill(vg);
++    nearest(made, true);
++    flush();   // (drawn now: the picture back to the pool)
++    nearest(made, false);
++    segment();
++}
++void GlTarget::glass(std::span<Target* const> under, PixelBox box, const Path& mask, bool opaque, const Glass& g, const Bend& bend)
++{
++    if (!inFrame || box.w <= 0 || box.h <= 0 || outsideClip(box)) return;
++    flush();
++    const Fb made = spare(box.w, box.h);
++    const Boxes widest = filterBoxes(std::max(g.sigma, g.wide));
++    if (const auto seen = made ? dev.effects.box(box.w, box.h, widest) : nullptr) {
++        for (Target* t : under) static_cast<GlTarget*>(t)->seenIn(*seen, box);
++        seenIn(*seen, box);
++        if (opaque) dev.effects.opaque(*seen);
++        dev.effects.glass(*seen, g, bend, pictureOf(made));
++        lay(made, box, mask);
++    } else segment();
++    unspare(made);
++}
++void GlTarget::frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend)
++{
++    if (!inFrame || box.w <= 0 || box.h <= 0 || outsideClip(box)) return;
++    flush();
++    const Fb made = spare(box.w, box.h);
++    if (const auto seen = made ? dev.effects.box(box.w, box.h, filterBoxes(f.sigma)) : nullptr) {
++        seenIn(*seen, box);
++        if (opaque) dev.effects.opaque(*seen);
++        dev.effects.frost(*seen, f, bend, pictureOf(made));
++        lay(made, box, mask);
++    } else segment();
++    unspare(made);
++}
++void GlTarget::pushFiltered(PixelBox reach, const Frost& f, const Path* mask)
++{
++    if (!inFrame) return;
++    flush();
++    Layer l;
++    l.x = reach.x;
++    l.y = reach.y;
++    l.w = std::max(1, reach.w);
++    l.h = std::max(1, reach.h);
++    l.filter = std::make_unique<Frost>(f);
++    if (mask && mask->count) {
++        l.maskOps.assign(mask->ops, mask->ops + mask->count);
++        l.maskPts.assign(mask->pts, mask->pts + 2 * pointsOf(*mask));
++        l.maskEvenOdd = mask->evenOdd;
++    }
++    l.outer = std::exchange(clips, {});
++    l.fb = spare(l.w * ss, l.h * ss);
++    layers.push_back(std::move(l));
++    segment();
++    glClearColor(0, 0, 0, 0);
++    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++}
++void GlTarget::popFiltered(Layer l)
++{
++    clips = std::move(l.outer);
++    const PixelBox box{ l.x, l.y, l.w, l.h };
++    const Fb made = spare(box.w, box.h);
++    if (const auto seen = made && l.fb && !outsideClip(box) ? dev.effects.box(box.w, box.h, filterBoxes(l.filter->sigma)) : nullptr) {
++        const Part drawn{ textureOf(vg, l.fb), l.fb.w, l.fb.h, 0, 0, (float)(box.w * ss), (float)(box.h * ss) };
++        dev.effects.put(*seen, drawn, 0, 0, (float)box.w, (float)box.h, false);
++        dev.effects.frost(*seen, *l.filter, {}, pictureOf(made));
++        lay(made, box, l.mask());
++    } else segment();
++    unspare(made);
++    unspare(l.fb);
++}
++bool GlTarget::effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf)
++{
++    auto* source = bitmap ? static_cast<GlTarget*>((Target*)bitmap->gpu) : nullptr;
++    if (!inFrame || !source || !source->frame || source->vg != vg) return false;
++    if (from.w <= 0 || from.h <= 0) return true;
++    flush();
++    const Fb made = spare(from.w, from.h);
++    if (const auto seen = made ? dev.effects.box(from.w, from.h, boxes) : nullptr) {
++        const float k = (float)source->ss;
++        const Part part{ textureOf(vg, source->frame), source->frame.w, source->frame.h, (float)from.x * k, (float)from.y * k, (float)from.w * k, (float)from.h * k };
++        dev.effects.put(*seen, part, 0, 0, (float)from.w, (float)from.h, false);
++        dev.effects.shadow(*seen, boxes, colour, pictureOf(made));
++        segment();
++        setup(xf, false, 0);
++        nvgBeginPath(vg);
++        nvgRect(vg, 0, 0, (float)from.w, (float)from.h);
++        nvgFillPaint(vg, nvgImagePattern(vg, 0, 0, (float)made.w, (float)made.h, 0, made.image, 1));
++        nvgFill(vg);
++        nearest(made, true);
++        flush();
++        nearest(made, false);
++    }
++    segment();
++    unspare(made);
++    return true;
+ }
+ 
+ void GlTarget::bitmapGone(ID2D1Bitmap1* b)   // (its key: its address in the low 56 bits - a user-space one fits - the flags above)
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compat/d2dshim_gl_effects.cpp
+--- a/ooidget-native/compat/d2dshim_gl_effects.cpp
++++ b/ooidget-native/compat/d2dshim_gl_effects.cpp
+@@ -0,0 +1,493 @@
++// d2dshim_gl_effects.h. A blur is the CPU's three box passes a direction, each dropping what leaves the box as the
++// CPU's do; past a standard deviation of kWidest pixels it is done at a half, a quarter... of the pixels, as one pass
++// of a Gaussian of the same variance.
++#include "d2dshim_gl_effects.h"
++#include "../BackdropFilter.h"
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <vector>
++
++namespace d2dshim::gpu {
++namespace {
++constexpr float kWidest = 10;   // (pixels: the widest blur done at full size)
++constexpr int kMaxFactor = 32, kRound = 64;   // (surfaces: in steps of 64, a multiple of every factor - and reused)
++constexpr int kTaps = 33;   // (a pass's samples, two texels a sample)
++constexpr size_t kMaps = 32;
++
++const char* const kVertex = "#version 300 es\n"
++                            "void main() { gl_Position = vec4(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0, 0.0, 1.0); }\n";
++#define HEAD "#version 300 es\nprecision highp float;\nprecision highp int;\nuniform vec2 at;\nout vec4 o;\n"
++// (a picture's part onto a part of another: at, per: the destination's corner and its source texels a pixel)
++const char* const kPut = HEAD "uniform sampler2D src;\n"
++                              "uniform vec2 from, per, size;\n"
++                              "void main() { o = texture(src, (from + (gl_FragCoord.xy - at) * per) / size); }\n";
++// (half size: a linear sample at the corner of four pixels is their mean)
++const char* const kDown = HEAD "uniform sampler2D src;\n"
++                               "uniform vec2 size;\n"
++                               "void main() { o = texture(src, 2.0 * gl_FragCoord.xy / size); }\n";
++const char* const kConvolve = HEAD "uniform sampler2D src;\n"
++                                   "uniform vec2 size, step_;\n"
++                                   "uniform int taps;\n"
++                                   "uniform float offsets[33], weights[33];\n"
++                                   "void main() {\n"
++                                   "  vec2 uv = gl_FragCoord.xy / size;\n"
++                                   "  vec4 sum = vec4(0.0);\n"
++                                   "  for (int i = 0; i < taps; ++i) sum += weights[i] * texture(src, uv + offsets[i] * step_);\n"
++                                   "  o = sum;\n"
++                                   "}\n";
++// (saturation before the blurs, each channel held under white - the alpha, premultiplied - or over black)
++const char* const kEarly = HEAD "uniform sampler2D src;\n"
++                                "uniform float saturation, early;\n"
++                                "void main() {\n"
++                                "  vec4 c = texelFetch(src, ivec2(gl_FragCoord.xy), 0);\n"
++                                "  float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
++                                "  vec3 v = luma + saturation * (c.rgb - luma);\n"
++                                "  o = vec4(early > 0.0 ? min(v, vec3(c.a)) : max(v, vec3(0.0)), c.a);\n"
++                                "}\n";
++// (where a pixel is taken from: itself, or further in by the bend's map, as feDisplacementMap reads it)
++#define BENT                                                                                                                                                                                           \
++    "uniform sampler2D seen, map;\n"                                                                                                                                                                   \
++    "uniform vec2 size, box;\n"                                                                                                                                                                        \
++    "uniform float pad, bend;\n"                                                                                                                                                                       \
++    "vec2 taken() {\n"                                                                                                                                                                                 \
++    "  vec2 p = floor(gl_FragCoord.xy);\n"                                                                                                                                                             \
++    "  return bend > 0.0 ? floor(p + 0.5 + bend * (texelFetch(map, ivec2(p), 0).rg - 0.5)) : p;\n"                                                                                                     \
++    "}\n"                                                                                                                                                                                              \
++    "bool outside(vec2 q) { return q.x < 0.0 || q.y < 0.0 || q.x >= box.x || q.y >= box.y; }\n"                                                                                                        \
++    "vec4 straight(sampler2D s, vec2 q) {\n"                                                                                                                                                           \
++    "  vec4 c = texture(s, (q + 0.5 + pad) / size);\n"                                                                                                                                                 \
++    "  return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a);\n"                                                                                                                                       \
++    "}\n"
++const char* const kGlass = HEAD BENT "uniform sampler2D face, soft;\n"
++                                     "uniform float lift, mixed, black, slope, saturation, curve, low, high;\n"
++                                     "uniform int two;\n"
++                                     "void main() {\n"
++                                     "  vec2 q = taken();\n"
++                                     "  if (outside(q)) { o = vec4(0.0); return; }\n"
++                                     "  vec3 c = straight(face, q).rgb;\n"
++                                     "  if (two != 0) {\n"
++                                     "    vec3 y = straight(soft, q).rgb;\n"
++                                     "    vec3 lifted = c + abs(lift) * ((lift > 0.0 ? max(c, y) : min(c, y)) - c);\n"
++                                     "    c = (1.0 - mixed) * lifted + mixed * y;\n"
++                                     "  }\n"
++                                     "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
++                                     "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
++                                     "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
++                                     "  o = vec4(clamp(clamp(v, low, max(low, high)), 0.0, 1.0) * a, a);\n"
++                                     "}\n";
++const char* const kFrost = HEAD BENT "uniform sampler2D face;\n"
++                                     "uniform float m[20];\n"
++                                     "void main() {\n"
++                                     "  vec2 q = taken();\n"
++                                     "  if (outside(q)) { o = vec4(0.0); return; }\n"
++                                     "  vec4 c = straight(face, q), v;\n"
++                                     "  for (int r = 0; r < 4; ++r) v[r] = clamp(m[r * 5] * c.r + m[r * 5 + 1] * c.g + m[r * 5 + 2] * c.b + m[r * 5 + 3] * c.a + m[r * 5 + 4], 0.0, 1.0);\n"
++                                     "  o = vec4(v.rgb * v.a, v.a);\n"
++                                     "}\n";
++const char* const kTint = HEAD "uniform sampler2D face;\n"
++                               "uniform vec2 size;\n"
++                               "uniform float pad;\n"
++                               "uniform vec4 colour;\n"
++                               "uniform int tinted;\n"
++                               "void main() {\n"
++                               "  vec4 c = texture(face, (gl_FragCoord.xy + pad) / size);\n"
++                               "  o = tinted != 0 ? vec4(colour.rgb, 1.0) * colour.a * c.a : c;\n"
++                               "}\n";
++
++GLuint compiled(GLenum kind, const char* source)
++{
++    const GLuint s = glCreateShader(kind);
++    glShaderSource(s, 1, &source, nullptr);
++    glCompileShader(s);
++    GLint ok = 0;
++    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
++    if (ok) return s;
++    char log[1024] = {};
++    glGetShaderInfoLog(s, sizeof log, nullptr, log);
++    std::fprintf(stderr, "ooidget-ui: an effect's shader does not compile: %s\n", log);
++    glDeleteShader(s);
++    return 0;
++}
++uint64_t keyOf(int w, int h, bool fine) { return (uint64_t)w << 33 | (uint64_t)h << 1 | (uint64_t)fine; }
++void discard(const Picture& p)
++{
++    glDeleteFramebuffers(1, &p.fbo);
++    glDeleteTextures(1, &p.tex);
++}
++int rounded(int side) { return (side + kRound - 1) / kRound * kRound; }
++void parameters()
++{
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++}
++// how far three boxes reach from a pixel
++int reach(const Boxes& b)
++{
++    int r = 0;
++    for (const auto& [left, right] : b) r += std::max(left, right);
++    return r;
++}
++}
++
++// A blur's passes along one axis, and its factor (the blur at 1 / factor of the pixels): each sample one linear fetch
++// that takes two texels
++struct Effects::Kernel {
++    struct Pass {
++        std::vector<float> offsets, weights;
++        // the texels from `first` on, weighted by w
++        Pass(int first, const std::vector<float>& w)
++        {
++            for (size_t i = 0; i < w.size() && offsets.size() < kTaps; i += 2) {
++                const float a = w[i], b = i + 1 < w.size() ? w[i + 1] : 0;
++                weights.push_back(a + b);
++                offsets.push_back((float)(first + (int)i) + (a + b > 0 ? b / (a + b) : 0));
++            }
++        }
++    };
++    int factor = 1;
++    std::vector<Pass> passes;
++    explicit Kernel(const Boxes& boxes)
++    {
++        float variance = 0;
++        for (const auto& [left, right] : boxes) {
++            const float n = (float)(left + right + 1);
++            variance += (n * n - 1) / 12;
++        }
++        while (factor < kMaxFactor && variance > kWidest * kWidest * (float)(factor * factor)) factor *= 2;
++        if (factor == 1) {
++            for (const auto& [left, right] : boxes)
++                if (left + right) passes.emplace_back(-left, std::vector<float>((size_t)(left + right + 1), 1.f / (float)(left + right + 1)));
++            return;
++        }
++        // (less what the halvings (a box) and the way back up (a tent) add)
++        const float f = (float)factor, v = (variance - (f * f - 1) / 12 - f * f / 6) / (f * f);
++        const int n = std::min((int)std::ceil(3 * std::sqrt(v)), kTaps - 1);
++        std::vector<float> w;
++        float sum = 0;
++        for (int i = -n; i <= n; ++i) {
++            w.push_back(std::exp(-(float)(i * i) / (2 * v)));
++            sum += w.back();
++        }
++        for (float& x : w) x /= sum;
++        passes.emplace_back(-n, w);
++    }
++};
++struct Effects::Level {
++    Picture p;
++    bool own = false;   // (false: the box itself, not blurred)
++};
++
++Effects::~Effects()
++{
++    pool.clear(discard);
++    for (auto& [key, m] : maps) glDeleteTextures(1, &m.tex);
++    for (Program& p : programs)
++        if (p.id) glDeleteProgram(p.id);
++    if (vao) glDeleteVertexArrays(1, &vao);
++}
++bool Effects::make()
++{
++    const char* const sources[Count] = { kPut, kDown, kConvolve, kEarly, kGlass, kFrost, kTint };
++    for (int i = 0; i < Count; ++i) {
++        const GLuint v = compiled(GL_VERTEX_SHADER, kVertex), f = compiled(GL_FRAGMENT_SHADER, sources[i]);
++        if (!v || !f) return false;
++        programs[i].id = glCreateProgram();
++        glAttachShader(programs[i].id, v);
++        glAttachShader(programs[i].id, f);
++        glLinkProgram(programs[i].id);
++        glDeleteShader(v);
++        glDeleteShader(f);
++        GLint ok = 0;
++        glGetProgramiv(programs[i].id, GL_LINK_STATUS, &ok);
++        if (!ok) return false;
++    }
++    glGenVertexArrays(1, &vao);
++    const Picture probe = take(kRound, kRound, true);
++    const bool ok = probe.fbo != 0;
++    give(probe, true);
++    reset();
++    return ok;
++}
++
++Picture Effects::take(int w, int h, bool fine)
++{
++    if (const auto spare = pool.take(keyOf(w, h, fine))) return *spare;
++    Picture p;
++    p.w = w;
++    p.h = h;
++    glGenTextures(1, &p.tex);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, p.tex);
++    glTexStorage2D(GL_TEXTURE_2D, 1, fine ? GL_RGBA16F : GL_RGBA8, w, h);
++    parameters();
++    GLint was = 0;
++    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
++    glGenFramebuffers(1, &p.fbo);
++    glBindFramebuffer(GL_FRAMEBUFFER, p.fbo);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p.tex, 0);
++    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++        glDeleteFramebuffers(1, &p.fbo);
++        glDeleteTextures(1, &p.tex);
++        p = {};
++    }
++    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)was);
++    return p;
++}
++void Effects::give(const Picture& p, bool fine)
++{
++    if (p.fbo) pool.give(keyOf(p.w, p.h, fine), (size_t)p.w * (size_t)p.h * (fine ? 8 : 4), p, discard);
++}
++
++void Effects::use(Shader s)
++{
++    current = s;
++    glUseProgram(programs[s].id);
++}
++GLint Effects::at(const char* name)
++{
++    auto& u = programs[current].uniforms;
++    const auto found = u.find(name);
++    if (found != u.end()) return found->second;
++    return u.emplace(name, glGetUniformLocation(programs[current].id, name)).first->second;
++}
++void Effects::bind(const char* name, int unit, GLuint tex)
++{
++    glActiveTexture(GL_TEXTURE0 + unit);
++    glBindTexture(GL_TEXTURE_2D, tex);
++    glUniform1i(at(name), unit);
++}
++// the program in use, run over `into`'s pixels x, y, w x h
++void Effects::pass(const Picture& into, int x, int y, int w, int h)
++{
++    glBindFramebuffer(GL_FRAMEBUFFER, into.fbo);
++    glViewport(x, y, w, h);
++    glBindVertexArray(vao);
++    glDisable(GL_STENCIL_TEST);
++    glDisable(GL_SCISSOR_TEST);
++    glDisable(GL_CULL_FACE);
++    glUniform2f(at("at"), (float)x, (float)y);
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++    counts().shaded += (uint64_t)w * (uint64_t)h;
++}
++void Effects::reset()
++{
++    glBindVertexArray(0);
++    glUseProgram(0);
++    for (int unit = 3; unit >= 0; --unit) {
++        glActiveTexture(GL_TEXTURE0 + unit);
++        glBindTexture(GL_TEXTURE_2D, 0);
++    }
++}
++
++std::unique_ptr<Effects::Box> Effects::box(int w, int h, const Boxes& widest)
++{
++    const int pad = reach(widest) + (Kernel(widest).factor > 1 ? 2 * kMaxFactor : 2);
++    auto b = std::unique_ptr<Box>(new Box{ *this, take(rounded(w + 2 * pad), rounded(h + 2 * pad), false), w, h, pad });
++    if (!b->p.fbo) return nullptr;
++    GLint was = 0;
++    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
++    glBindFramebuffer(GL_FRAMEBUFFER, b->p.fbo);
++    glDisable(GL_SCISSOR_TEST);
++    glClearColor(0, 0, 0, 0);
++    glClear(GL_COLOR_BUFFER_BIT);
++    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)was);
++    return b;
++}
++void Effects::put(Box& into, const Part& from, float x, float y, float w, float h, bool over)
++{
++    // (the whole pixels of the destination it covers, within the box)
++    const int x0 = std::max(0, (int)std::floor(x)), y0 = std::max(0, (int)std::floor(y));
++    const int x1 = std::min(into.w, (int)std::ceil(x + w)), y1 = std::min(into.h, (int)std::ceil(y + h));
++    if (x1 <= x0 || y1 <= y0 || !(w > 0 && h > 0)) return;
++    use(Put);
++    bind("src", 0, from.tex);
++    const float kx = from.w / w, ky = from.h / h;
++    glUniform2f(at("from"), from.x + ((float)x0 - x) * kx, from.y + ((float)y0 - y) * ky);
++    glUniform2f(at("per"), kx, ky);
++    glUniform2f(at("size"), (float)from.texW, (float)from.texH);
++    if (over) {
++        glEnable(GL_BLEND);
++        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    } else glDisable(GL_BLEND);
++    pass(into.p, into.pad + x0, into.pad + y0, x1 - x0, y1 - y0);
++    reset();
++}
++void Effects::opaque(Box& b)
++{
++    glBindFramebuffer(GL_FRAMEBUFFER, b.p.fbo);
++    glEnable(GL_SCISSOR_TEST);
++    glScissor(b.pad, b.pad, b.w, b.h);
++    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
++    glClearColor(0, 0, 0, 1);
++    glClear(GL_COLOR_BUFFER_BIT);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glDisable(GL_SCISSOR_TEST);
++}
++
++// The kernel's passes across, then down, over `inside` of the source (the rest stays empty): what a pass spreads past it
++// is lost
++Picture Effects::convolved(const Picture& source, const Kernel& k, const PixelBox& inside)
++{
++    Picture from = source, made[2] = { take(source.w, source.h, true), take(source.w, source.h, true) };
++    for (const Picture& p : made) {
++        glBindFramebuffer(GL_FRAMEBUFFER, p.fbo);
++        glDisable(GL_SCISSOR_TEST);
++        glClearColor(0, 0, 0, 0);
++        glClear(GL_COLOR_BUFFER_BIT);
++    }
++    use(Convolve);
++    glDisable(GL_BLEND);
++    glUniform2f(at("size"), (float)source.w, (float)source.h);
++    int next = 0;
++    for (const bool across : { true, false })
++        for (const Kernel::Pass& p : k.passes) {
++            bind("src", 0, from.tex);
++            glUniform2f(at("step_"), across ? 1.f / (float)source.w : 0, across ? 0 : 1.f / (float)source.h);
++            glUniform1i(at("taps"), (GLint)p.offsets.size());
++            glUniform1fv(at("offsets"), (GLsizei)p.offsets.size(), p.offsets.data());
++            glUniform1fv(at("weights"), (GLsizei)p.weights.size(), p.weights.data());
++            pass(made[next], inside.x, inside.y, inside.w, inside.h);
++            from = made[next];
++            next = 1 - next;
++        }
++    give(made[next], true);
++    return from;
++}
++// `source` (the box's size) blurred by the boxes: at its size, or a part of it
++Effects::Level Effects::blurred(GLuint source, const Box& b, const Boxes& boxes)
++{
++    if (!reach(boxes)) return { { source, 0, b.p.w, b.p.h }, false };
++    const Kernel k(boxes);
++    Picture from{ source, 0, b.p.w, b.p.h };
++    bool owned = false;   // (a halved one: floats, as the CPU's)
++    for (int f = 1; f < k.factor; f *= 2) {
++        const Picture half = take(from.w / 2, from.h / 2, true);
++        use(Down);
++        glDisable(GL_BLEND);
++        bind("src", 0, from.tex);
++        glUniform2f(at("size"), (float)from.w, (float)from.h);
++        pass(half, 0, 0, half.w, half.h);
++        if (owned) give(from, true);
++        from = half;
++        owned = true;
++    }
++    // (at full size the box alone; a smaller one's pixels straddle its edges: all of it)
++    Level made{ convolved(from, k, k.factor == 1 ? PixelBox{ b.pad, b.pad, b.w, b.h } : PixelBox{ 0, 0, from.w, from.h }), true };
++    if (owned) give(from, true);
++    return made;
++}
++void Effects::finish(Level& level)
++{
++    if (level.own) give(level.p, true);
++    level = {};
++}
++
++GLuint Effects::bendMap(const Bend& bend, int w, int h)
++{
++    std::string key((const char*)bend.outline.data(), bend.outline.size() * sizeof(float));
++    const float numbers[] = { (float)w, (float)h, bend.amount, bend.width };
++    key.append((const char*)numbers, sizeof numbers);
++    auto found = maps.find(key);
++    if (found == maps.end()) {
++        if (maps.size() >= kMaps) {
++            const auto oldest = std::min_element(maps.begin(), maps.end(), [](const auto& a, const auto& b) { return a.second.used < b.second.used; });
++            glDeleteTextures(1, &oldest->second.tex);
++            maps.erase(oldest);
++        }
++        const auto px = ooidget_ui::backdrop::refractionMap(bend.outline, 0, 0, 1, w, h, bend.amount, bend.width);
++        GLuint tex = 0;
++        glGenTextures(1, &tex);
++        glActiveTexture(GL_TEXTURE0);
++        glBindTexture(GL_TEXTURE_2D, tex);
++        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
++        parameters();
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
++        found = maps.emplace(std::move(key), Map{ tex, 0 }).first;
++    }
++    found->second.used = ++uses;
++    return found->second.tex;
++}
++
++void Effects::sample(const char* name, int unit, const Level& level, const Box& b)
++{
++    bind(name, unit, level.p.tex);
++    glUniform2f(at("size"), (float)b.p.w, (float)b.p.h);
++    glUniform1f(at("pad"), (float)b.pad);
++}
++
++void Effects::glass(Box& seen, const Glass& g, const Bend& bend, const Picture& out)
++{
++    Picture before;
++    GLuint source = seen.p.tex;
++    if (g.early != 0) {
++        before = take(seen.p.w, seen.p.h, true);   // (floats: a channel saturated past white or black stays)
++        use(Early);
++        glDisable(GL_BLEND);
++        bind("src", 0, seen.p.tex);
++        glUniform1f(at("saturation"), g.saturation);
++        glUniform1f(at("early"), g.early);
++        pass(before, 0, 0, before.w, before.h);
++        source = before.tex;
++    }
++    const bool two = g.mix != 0 || g.lift != 0;
++    Level face = blurred(source, seen, filterBoxes(g.sigma));
++    Level soft = two ? blurred(source, seen, filterBoxes(g.wide)) : Level{};
++    const bool bent = bend.amount > 0 && bend.width > 0;
++    const GLuint map = bent ? bendMap(bend, seen.w, seen.h) : 0;
++    use(GlassFace);
++    glDisable(GL_BLEND);
++    sample("face", 1, face, seen);
++    if (two) sample("soft", 2, soft, seen);
++    bind("seen", 0, seen.p.tex);
++    if (bent) bind("map", 3, map);
++    glUniform2f(at("box"), (float)seen.w, (float)seen.h);
++    glUniform1f(at("bend"), bent ? 2 * bend.amount : 0);
++    glUniform1i(at("two"), two);
++    glUniform1f(at("lift"), g.lift);
++    glUniform1f(at("mixed"), g.mix);
++    glUniform1f(at("black"), g.black);
++    glUniform1f(at("slope"), g.slope);
++    glUniform1f(at("saturation"), g.early == 0 ? g.saturation : 1);
++    glUniform1f(at("curve"), g.curve);
++    glUniform1f(at("low"), g.floor);
++    glUniform1f(at("high"), g.cap);
++    pass(out, 0, 0, seen.w, seen.h);
++    finish(face);
++    finish(soft);
++    give(before, true);
++    reset();
++}
++void Effects::frost(Box& seen, const Frost& f, const Bend& bend, const Picture& out)
++{
++    Level face = blurred(seen.p.tex, seen, filterBoxes(f.sigma));
++    const bool bent = bend.amount > 0 && bend.width > 0;
++    const GLuint map = bent ? bendMap(bend, seen.w, seen.h) : 0;
++    use(FrostFace);
++    glDisable(GL_BLEND);
++    sample("face", 1, face, seen);
++    if (bent) bind("map", 3, map);
++    glUniform2f(at("box"), (float)seen.w, (float)seen.h);
++    glUniform1f(at("bend"), bent ? 2 * bend.amount : 0);
++    glUniform1fv(at("m"), 20, f.matrix.data());
++    pass(out, 0, 0, seen.w, seen.h);
++    finish(face);
++    reset();
++}
++void Effects::shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out)
++{
++    Level face = blurred(seen.p.tex, seen, boxes);
++    use(Tint);
++    glDisable(GL_BLEND);
++    sample("face", 1, face, seen);
++    glUniform1i(at("tinted"), colour != nullptr);
++    if (colour) glUniform4f(at("colour"), colour->r, colour->g, colour->b, colour->a);
++    pass(out, 0, 0, seen.w, seen.h);
++    finish(face);
++    reset();
++}
++}
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.h b/ooidget-native/compat/d2dshim_gl_effects.h
+--- a/ooidget-native/compat/d2dshim_gl_effects.h
++++ b/ooidget-native/compat/d2dshim_gl_effects.h
+@@ -0,0 +1,127 @@
++// The effects of a frame on the graphics card (d2dshim_gl.cpp): blurs, shadows, glass and materials as shaders, with the
++// CPU path's recipe (the same boxes, colour math and bend map), so that no pixel is read back. All of it in textures of
++// rows top first, in premultiplied RGBA.
++#pragma once
++#include "d2dshim_gl.h"
++#include <GLES3/gl3.h>
++#include <map>
++#include <memory>
++#include <optional>
++#include <vector>
++#include <string>
++#include <utility>
++
++namespace d2dshim::gpu {
++struct Picture {   // a texture, and a framebuffer on it
++    GLuint tex = 0, fbo = 0;
++    int w = 0, h = 0;
++};
++struct Part {   // (a rectangle of a texture's pixels)
++    GLuint tex = 0;
++    int texW = 0, texH = 0;
++    float x = 0, y = 0, w = 0, h = 0;
++};
++
++// Things given back to be taken again by a key (a framebuffer by its size): the latest given are kept, up to `count`
++// of them and `bytes` in all, the longest idle dropped first
++template <class T> class Spares {
++public:
++    Spares(size_t count, size_t bytes) : most(count), room(bytes) {}
++    std::optional<T> take(uint64_t key)
++    {
++        for (size_t i = idle.size(); i-- > 0;)
++            if (idle[i].key == key) {
++                const T item = idle[i].item;
++                held -= idle[i].size;
++                idle.erase(idle.begin() + (std::ptrdiff_t)i);
++                return item;
++            }
++        return std::nullopt;
++    }
++    template <class Drop> void give(uint64_t key, size_t size, const T& item, Drop&& drop)
++    {
++        idle.push_back({ key, size, item });
++        held += size;
++        while (idle.size() > most || (held > room && idle.size() > 1)) {
++            drop(idle.front().item);
++            held -= idle.front().size;
++            idle.erase(idle.begin());
++        }
++    }
++    template <class Drop> void clear(Drop&& drop)
++    {
++        for (Entry& e : idle) drop(e.item);
++        idle.clear();
++        held = 0;
++    }
++
++private:
++    struct Entry {
++        uint64_t key;
++        size_t size;
++        T item;
++    };
++    std::vector<Entry> idle;   // (the longest idle first)
++    size_t most, room, held = 0;
++};
++
++class Effects {
++public:
++    Effects() = default;
++    Effects(const Effects&) = delete;
++    ~Effects();
++    // false: not on this card (no half-float framebuffers, or a shader that does not compile)
++    bool make();
++
++    // A box of w x h pixels, transparent, with room around it for a blur by boxes: what is put into it, then blurred.
++    struct Box {
++        Effects& fx;
++        Picture p;
++        int w, h, pad;   // (the box's size, and the room around it in p)
++        ~Box() { fx.give(p, false); }
++    };
++    std::unique_ptr<Box> box(int w, int h, const Boxes& widest);
++    // `from` laid into the box at x, y (its pixels), scaled to w x h: over what is there, or in its place
++    void put(Box& into, const Part& from, float x, float y, float w, float h, bool over);
++    void opaque(Box& b);   // (alpha 1: an opaque window's, whatever it holds)
++
++    // What the box holds, as a glass shows it (blurred twice, recoloured, bent), into out's pixels 0, 0, w x h
++    void glass(Box& seen, const Glass& g, const Bend& bend, const Picture& out);
++    // What the box holds, blurred and put through the matrix (a backdrop, `.blur`), into out
++    void frost(Box& seen, const Frost& f, const Bend& bend, const Picture& out);
++    // What the box holds, its alpha in `colour` and blurred (a shadow), or blurred as it is (colour null), into out
++    void shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out);
++
++private:
++    struct Level;
++    struct Kernel;
++    enum Shader { Put, Down, Convolve, Early, GlassFace, FrostFace, Tint, Count };
++    struct Program {
++        GLuint id = 0;
++        std::map<std::string, GLint> uniforms;
++    };
++    Picture take(int w, int h, bool fine);
++    void give(const Picture& p, bool fine);
++    void use(Shader s);
++    GLint at(const char* name);
++    void bind(const char* name, int unit, GLuint tex);
++    void pass(const Picture& into, int x, int y, int w, int h);
++    Level blurred(GLuint source, const Box& b, const Boxes& boxes);
++    Picture convolved(const Picture& source, const Kernel& k, const PixelBox& inside);
++    void finish(Level& level);
++    void sample(const char* name, int unit, const Level& level, const Box& b);
++    GLuint bendMap(const Bend& bend, int w, int h);
++    void reset();   // (GL's state as NanoVG expects it)
++
++    Program programs[Count];
++    Shader current = Put;
++    GLuint vao = 0;
++    Spares<Picture> pool{ 48, 256u << 20 };
++    struct Map {
++        GLuint tex;
++        uint64_t used;
++    };
++    std::map<std::string, Map> maps;
++    uint64_t uses = 0;
++};
++}
+diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -11,6 +11,10 @@
+ #pragma once
+ #include "win32/d2dshim.h"
+ #include "../PrimitiveScene.h"
++#include <algorithm>
++#include <cmath>
++#include <numbers>
++#include <array>
+ #include <span>
+ #include <cstdint>
+ #include <vector>
+@@ -47,6 +51,7 @@
+     const Op* ops = nullptr;
+     size_t count = 0;
+     const double* pts = nullptr;
++    bool evenOdd = false;   // (a mask's: a figure inside another is a hole in it)
+ };
+ struct Stroke {
+     enum class Cap { Butt, Round, Square } cap = Cap::Butt;
+@@ -71,6 +76,38 @@
+     int left, top;
+ };
+ 
++// ---- effects (d2dshim_gl_effects.cpp), in a target's pixels ------------------------------------------------------------
++// The three box passes of a blur, each what it takes to the left and the right of a pixel
++using Boxes = std::array<std::array<int, 2>, 3>;
++// those of a standard deviation of sigma pixels, as BackdropFilter.h's apply takes them
++inline Boxes filterBoxes(float sigma)
++{
++    if (!(sigma >= .25f)) return {};
++    const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f)), h = d / 2;
++    if (d % 2) return { { { h, h }, { h, h }, { h, h } } };
++    return { { { h, h - 1 }, { h - 1, h }, { h, h } } };
++}
++struct PixelBox { int x = 0, y = 0, w = 0, h = 0; };
++struct Glass {   // (Canvas::Glass, its lengths in pixels)
++    float sigma, wide, lift, mix, black, slope, saturation, curve, floor, cap, early;
++};
++struct Frost {   // (a blur, then a colour matrix of straight RGBA: a backdrop's, and `.blur`'s)
++    float sigma;
++    std::array<float, 20> matrix;
++};
++struct Bend {   // (refraction towards the inside, within width of the outline - x, y from the box's corner; amount 0: none)
++    float amount = 0, width = 0;
++    std::vector<float> outline;
++};
++// Tests: what the frame in hand has cost - reads of pixels back from the card, pixels its effects shaded and pixels of
++// the frame drawn again (all of it unless the change was said: redrawOnly)
++struct Counts { uint64_t readBacks = 0, shaded = 0, redrawn = 0; };
++inline Counts& counts()
++{
++    static Counts c;
++    return c;
++}
++
+ class Target {
+ public:
+     virtual ~Target() = default;
+@@ -84,9 +121,6 @@
+     virtual void endFrame() = 0;
+     virtual bool present() = 0;   // the frame to the window (false: it cannot be shown - the window's frames go to the CPU)
+     virtual void read(uint32_t* bgraPremultiplied) = 0;   // the frame's pixels, back from the card
+-    // What shows in the pixels x, y, w x h now, premultiplied BGRA, laid over `into`: the frame, then each layer still
+-    // open where it lies. Only those pixels are read back.
+-    virtual void readSeen(int x, int y, int w, int h, uint32_t* into) = 0;
+     virtual void clear(const D2D1_COLOR_F& c) = 0;
+     virtual void fill(const Shape& s, const Brush& b, Xf xf, bool aa, int blend) = 0;   // (as fill and stroke a path: no path made)
+     virtual void stroke(const Shape& s, const Stroke& st, const Brush& b, Xf xf, bool aa, int blend) = 0;
+@@ -103,6 +137,18 @@
+     virtual void popClip() = 0;
+     virtual void pushLayer(const Path* maskDevice, const Rect* boundsDevice, float opacity) = 0;   // (null: none)
+     virtual void popLayer() = 0;
++    // In a frame, before anything is drawn: only this of it changed since the last (empty: nothing). The rest is kept,
++    // calls are clipped to it, and it is the damage the frame is presented with
++    virtual void redrawOnly(Rect changed) = 0;
++    // The effects. What shows in the box - `under`'s targets (a group's, the window first), then this one, each its
++    // frame and open layers - filtered and drawn back inside the mask (`opaque`: its alpha whatever it holds)
++    virtual void glass(std::span<Target* const> under, PixelBox box, const Path& mask, bool opaque, const Glass& g, const Bend& bend) = 0;
++    virtual void frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend) = 0;
++    // A layer the size of `reach`, whatever the clips; popLayer blurs it as one and lays it within them and the mask
++    virtual void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) = 0;
++    // A card bitmap's pixels `from`, blurred by the boxes (a colour: their alpha in it - a shadow), drawn at xf, a
++    // pixel a pixel. false: the bitmap is not on the card
++    virtual bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) = 0;
+     virtual Rect clipBounds() const = 0;   // what can show now, in its pixels
+     virtual int maxImageSide() const = 0;   // the largest image the card takes, a side (GL_MAX_TEXTURE_SIZE: always asked, > 0)
+ };
+@@ -116,6 +162,7 @@
+ bool drawScene(ID2D1DeviceContext&, std::span<const ooidget_ui::prim::Primitive>);
+ Target* create(HWND window, unsigned width, unsigned height);   // null: no GPU here (OOIDGET_UI_GPU=0, no EGL / GLES 3, a software renderer)
+ bool alive(Target* t);   // (a window target not destroyed since)
++Target* cardOf(ID2D1DeviceContext& dc);   // what a context draws on, on the card (null: on the CPU)
+ void bitmapGone(ID2D1Bitmap1* b);   // (its textures freed)
+ void rampGone(const ID2D1GradientStopCollection* s);
+ #else   // (built without EGL / GLES: no GPU path)
+diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFrame_test.cpp
+--- a/ooidget-native/tests/GpuFrame_test.cpp
++++ b/ooidget-native/tests/GpuFrame_test.cpp
+@@ -10,6 +10,7 @@
+ #include "OoidgetHost.h"
+ #include <filesystem>
+ #include "../compat/d2dshim_gl.h"
++#include "../compat/d2dshim_gl_effects.h"
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdio>
+@@ -573,3 +574,285 @@
+     std::printf("visual conformance: %zu drawable steps across %zu scene cases\n", drawable, cases);
+     CHECK(drawable > 0);
+ }
++
++// ---- the effects: blur, shadows, materials and glass, on the card with no pixel read back -------------------------------
++namespace {
++// a rounded rectangle's outline as points
++std::vector<float> rounded(Rect r, float radius)
++{
++    std::vector<float> out;
++    const float a = std::min({ radius, r.w / 2, r.h / 2 });
++    const float cx[] = { r.x + r.w - a, r.x + r.w - a, r.x + a, r.x + a }, cy[] = { r.y + a, r.y + r.h - a, r.y + r.h - a, r.y + a };
++    for (int corner = 0; corner < 4; ++corner)
++        for (int i = 0; i <= 12; ++i) {
++            const float angle = ((float)corner - 1 + (float)i / 12) * 1.5707963f;
++            out.insert(out.end(), { cx[corner] + a * std::cos(angle), cy[corner] + a * std::sin(angle) });
++        }
++    return out;
++}
++// what the effects are over: hard edges, saturated colours, fine stripes, words
++void busy(Canvas& c)
++{
++    c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++    const uint32_t colours[] = { 0xe02020, 0x20c040, 0x2040e0, 0x101010, 0xf0d020, 0xffffff };
++    for (int y = 0; y < 8; ++y)
++        for (int x = 0; x < 8; ++x) c.fill({ (float)x * 40, (float)y * 40, 40, 40 }, colours[(x + 2 * y) % 6]);
++    for (int i = 0; i < 80; ++i) c.fill({ 320 + (float)i * 8, 0, 4, 320 }, i % 3 ? 0x101010 : 0xd040d0);
++    c.gradient({ 0, 320, (float)W, 280 }, 0xff8000, 0x0040ff, 1, 1, 0);
++    for (int i = 0; i < 9; ++i) c.text({ 20, 330 + (float)i * 30, 900, 28 }, L"Glass over words and pictures - 0123456789 ABCDEFGHIJ", 22, 0x000000, true);
++}
++Canvas::Glass regular(bool dark, float side)
++{
++    Canvas::Glass g;
++    g.sigma = 5;
++    g.wide = 18;
++    g.lift = dark ? -.9f : .9f;
++    g.mix = .4f;
++    g.black = dark ? .08f : .52f;
++    g.slope = dark ? 1.045f : .42f;
++    g.saturation = dark ? 1.1f : 2.2f;
++    if (dark) g.curve = g.black + g.slope - .6f;
++    g.bend = std::min(side / 4, 15.f);
++    g.width = std::min(side / 4, 20.f);
++    return g;
++}
++Canvas::Glass clearGlass(float side)
++{
++    Canvas::Glass g;
++    g.sigma = 12;
++    g.wide = 22;
++    g.mix = .3f;
++    g.black = .28f;
++    g.slope = .675f;
++    g.saturation = 1.33f;
++    g.bend = std::min(side / 3, 27.f);
++    g.width = std::min(side / 2, 20.f);
++    return g;
++}
++Canvas::Glass material(float sigma, bool dark)
++{
++    Canvas::Glass g;
++    g.sigma = sigma;
++    g.early = dark ? -1.f : 1.f;
++    g.black = dark ? .107f : .583f;
++    g.slope = dark ? .376f : .395f;
++    g.saturation = dark ? 2.1f : 2;
++    g.floor = dark ? .107f : 0;
++    g.cap = dark ? 1 : .945f;
++    return g;
++}
++const std::array<float, 20> kAsIs{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
++void glassPane(Canvas& c, Rect r, float radius, const Canvas::Glass& g) { c.glass(rounded(r, radius), g); }
++void blurGroup(Canvas& c, Rect reach, float sigma, const std::function<void()>& draw, const std::vector<float>& clip = {})
++{
++    REQUIRE(c.pushFilter(sigma, kAsIs, clip, reach));
++    draw();
++    c.popGroup();
++}
++void card(Canvas& c, float x, float y)
++{
++    c.fill({ x, y, 90, 60 }, 0x2060c0, 1, 10);
++    c.ellipse(x + 70, y + 20, 22, 18, 0xffd000);
++    c.text({ x + 6, y + 30, 80, 20 }, L"Now playing", 13, 0xffffff, true);
++}
++struct Scene {
++    const char* name;
++    std::function<void(Canvas&)> draw;
++};
++const std::vector<Scene>& scenes()
++{
++    static const std::vector<Scene> all{
++        { "glass-regular",
++          [](Canvas& c) {
++              glassPane(c, { 40, 40, 44, 44 }, 22, regular(false, 44));
++              glassPane(c, { 120, 40, 200, 80 }, 40, regular(false, 80));
++              glassPane(c, { 360, 40, 500, 60 }, 30, regular(true, 60));
++              glassPane(c, { 100, 340, 700, 36 }, 18, regular(false, 36));
++              glassPane(c, { 120, 400, 300, 140 }, 24, regular(true, 140));
++          } },
++        { "glass-clear",
++          [](Canvas& c) {
++              glassPane(c, { 60, 60, 260, 120 }, 30, clearGlass(120));
++              glassPane(c, { 400, 340, 260, 120 }, 60, clearGlass(120));
++          } },
++        { "materials",
++          [](Canvas& c) {
++              glassPane(c, { 30, 40, 300, 90 }, 12, material(60, false));
++              glassPane(c, { 360, 40, 300, 90 }, 12, material(60, true));
++              glassPane(c, { 30, 180, 300, 260 }, 10, material(30, false));
++              glassPane(c, { 420, 300, 500, 90 }, 12, material(60, false));
++              glassPane(c, { 700, 40, 200, 40 }, 8, material(0, false));
++          } },
++        { "backdrop",
++          [](Canvas& c) {
++              c.backdrop(rounded({ 60, 60, 240, 120 }, 20), 8, kAsIs, 12, 16);
++              c.backdrop(rounded({ 380, 340, 240, 120 }, 20), 3, { .5f, 0, 0, 0, 0, 0, .5f, 0, 0, 0, 0, 0, .9f, 0, .1f, 0, 0, 0, 1, 0 });
++          } },
++        { "blur",
++          [](Canvas& c) {
++              blurGroup(c, { 34, 34, 102, 72 }, 2, [&] { card(c, 40, 40); });
++              blurGroup(c, { 170, 10, 150, 120 }, 10, [&] { card(c, 200, 40); });
++              blurGroup(c, { 280, 90, 330, 300 }, 40, [&] { card(c, 400, 210); });
++              blurGroup(c, { 620, 20, 120, 90 }, 6, [&] { card(c, 635, 35); }, rounded({ 635, 35, 90, 60 }, 10));
++              c.fade({ 0, 0, (float)W, (float)H }, .6f);
++              blurGroup(c, { 620, 180, 150, 120 }, 8, [&] { card(c, 650, 210); });
++              c.unclip();
++              c.clip({ 40, 380, 130, 40 });
++              blurGroup(c, { 10, 340, 150, 120 }, 8, [&] { card(c, 40, 370); });
++              c.unclip();
++              blurGroup(c, { -30, 500, 150, 120 }, 8, [&] { card(c, 0, 530); });
++              blurGroup(c, { 850, 500, 150, 130 }, 10, [&] { card(c, 880, 540); });
++          } },
++        { "shadows",
++          [](Canvas& c) {
++              const float sigmas[] = { 2, 8, 24 };
++              for (int i = 0; i < 3; ++i) {
++                  const Rect r{ 80 + (float)i * 260, 360, 150, 90 };
++                  REQUIRE(c.shadowOf(L"shadow" + std::to_wstring(i), r, sigmas[i], 0x000000, [&](Rect at) { c.fill(at, 0xffffff, 1, 16); }, .6f));
++                  c.fill(r, 0xffffff, 1, 16);
++                  REQUIRE(c.blurred(L"soft" + std::to_wstring(i), { r.x, 160, 150, 90 }, sigmas[i], [&](Rect at) { c.fill(at, 0x2040e0, 1, 16); }));
++              }
++          } },
++        { "nested",
++          [](Canvas& c) {
++              REQUIRE(c.pushGroup(0, { 0, 0, (float)W, (float)H }));
++              card(c, 60, 60);
++              glassPane(c, { 90, 70, 200, 70 }, 20, regular(false, 70));
++              c.popGroup();
++              blurGroup(c, { 330, 30, 320, 190 }, 4, [&] {
++                  card(c, 360, 60);
++                  glassPane(c, { 400, 80, 180, 70 }, 20, regular(false, 70));
++              });
++              c.fade({ 0, 0, (float)W, (float)H }, .5f);
++              c.fill({ 100, 380, 200, 100 }, 0xff0000);
++              glassPane(c, { 150, 400, 220, 90 }, 30, regular(false, 90));
++              c.unclip();
++              c.clip({ 500, 380, 140, 60 });
++              glassPane(c, { 480, 360, 240, 100 }, 30, regular(false, 100));
++              c.unclip();
++              glassPane(c, { -20, 560, 200, 80 }, 30, regular(false, 80));
++          } },
++    };
++    return all;
++}
++}
++
++// The card's effects are the CPU's recipe: the same box passes, colour math and bend map. They differ by rounding (8 and
++// 16 bits in other places), by antialiasing at an outline or a shape, and - past a standard deviation of 10 px - by the
++// blur being done at fewer pixels (the materials). The limit, over every pixel of a whole frame: 99.5 % within 8 of
++// 255 levels, 99.9 % within 12, none beyond 24.
++TEST_CASE("GPU frames: effects as the CPU draws them and nothing read back", "[gpu]")
++{
++    if (!onCard()) SKIP("no GPU here (no EGL / GLES 3, OOIDGET_UI_GPU=0, or a software renderer)");
++    offscreen::OffscreenWindow window(W, H);
++    Canvas gpu, cpu;
++    REQUIRE(gpu.initialise(&window));
++    REQUIRE(cpu.initialiseOffscreen(W, H, 96));
++    for (const Scene& scene : scenes()) {
++        INFO(scene.name);
++        const auto frame = [&](Canvas& c) {
++            c.captureNext = true;
++            REQUIRE(c.begin());
++            busy(c);
++            scene.draw(c);
++            if (&c == &gpu) {   // (every frame, the first - which makes its shadows - among them)
++                CHECK(d2dshim::gpu::counts().readBacks == 0);
++                CHECK(gpu.filteredPixels == 0);
++            }
++            REQUIRE(c.end());
++            return Frame{ c.captured, c.capturedW, c.capturedH };
++        };
++        const Frame expected = frame(cpu);
++        frame(gpu);
++        const Frame got = frame(gpu);
++        REQUIRE(got.w == expected.w);
++        keep(std::string(scene.name) + ".gpu", got);
++        keep(std::string(scene.name) + ".cpu", expected);
++        std::vector<int> diffs;
++        diffs.reserve(got.px.size());
++        for (size_t i = 0; i < got.px.size(); ++i) diffs.push_back(channelDiff(got.px[i], expected.px[i]));
++        std::sort(diffs.begin(), diffs.end());
++        const auto at = [&](double q) { return diffs[(size_t)(q * (double)(diffs.size() - 1))]; };
++        std::printf("effects %-14s diff p99 %d, p99.5 %d, p99.9 %d, max %d\n", scene.name, at(.99), at(.995), at(.999), diffs.back());
++        CHECK(at(.995) <= 8);
++        CHECK(at(.999) <= 12);
++        CHECK(diffs.back() <= 24);
++    }
++}
++
++namespace {
++struct Probe : Canvas {
++    using Canvas::d2dDevice;
++    using Canvas::target;
++};
++// a card bitmap, cropped and blurred onto a CPU bitmap on `onto`'s device, its pixel at the middle
++uint32_t cardBitmapBlurredElsewhere(Probe& card, Probe& onto)
++{
++    using Microsoft::WRL::ComPtr;
++    const auto target = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
++    const auto context = [](Probe& c) {
++        ComPtr<ID2D1DeviceContext> made;
++        ComPtr<ID2D1DeviceContext5> out;
++        REQUIRE(SUCCEEDED(c.d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, made.GetAddressOf())));
++        REQUIRE(SUCCEEDED(made.As(&out)));
++        return out;
++    };
++    const auto from = context(card), to = context(onto);
++    ComPtr<ID2D1Bitmap1> source, drawn, read;
++    REQUIRE(SUCCEEDED(from->CreateBitmap(D2D1::SizeU(64, 64), nullptr, 0, target, source.GetAddressOf())));
++    REQUIRE(source->gpu != nullptr);   // (on the card, as the test means it)
++    from->SetTarget(source.Get());
++    from->BeginDraw();
++    from->Clear(D2D1::ColorF(1, 0, 0, 1));
++    from->EndDraw();
++    ComPtr<ID2D1Effect> crop, blur;
++    ComPtr<ID2D1Image> cut;
++    REQUIRE(SUCCEEDED(to->CreateEffect(CLSID_D2D1Crop, crop.GetAddressOf())));
++    REQUIRE(SUCCEEDED(to->CreateEffect(CLSID_D2D1GaussianBlur, blur.GetAddressOf())));
++    crop->SetInput(0, source.Get());
++    crop->SetValue(D2D1_CROP_PROP_RECT, D2D1::Vector4F(0, 0, 40, 40));
++    crop->GetOutput(cut.GetAddressOf());
++    blur->SetInput(0, cut.Get());
++    blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, 2.f);
++    REQUIRE(SUCCEEDED(to->CreateBitmap(D2D1::SizeU(40, 40), nullptr, 0, target, drawn.GetAddressOf())));
++    REQUIRE(onto.begin());   // (in a frame of that window's, as a canvas draws its effects)
++    to->SetTarget(drawn.Get());
++    to->BeginDraw();
++    to->Clear(D2D1::ColorF(0, 0, 0, 0));
++    to->DrawImage(blur.Get());
++    to->EndDraw();
++    REQUIRE(onto.end());
++    D2D1_MAPPED_RECT map;
++    REQUIRE(SUCCEEDED(drawn->Map(D2D1_MAP_OPTIONS_READ, &map)));
++    return *(const uint32_t*)(map.bits + 20 * map.pitch + 20 * 4);
++}
++}
++
++TEST_CASE("GPU frames: a blur the card cannot draw is drawn on the CPU", "[gpu]")
++{
++    if (!onCard()) SKIP("no GPU here");
++    offscreen::OffscreenWindow window(64, 64), other(64, 64);
++    Probe card, cpu, second;
++    REQUIRE(card.initialise(&window));
++    REQUIRE(second.initialise(&other));
++    REQUIRE(cpu.initialiseOffscreen(64, 64, 96));
++    CHECK(cardBitmapBlurredElsewhere(card, cpu) == 0xffff0000u);   // (onto a context not on the card)
++    CHECK(cardBitmapBlurredElsewhere(card, second) == 0xffff0000u);   // (onto another window's)
++}
++
++TEST_CASE("spares: the longest idle dropped, none taken for a size never given", "[gpu]")
++{
++    d2dshim::gpu::Spares<int> spares(2, 100);
++    std::vector<int> dropped;
++    const auto drop = [&](int i) { dropped.push_back(i); };
++    CHECK(!spares.take(1));
++    spares.give(1, 10, 1, drop);
++    spares.give(2, 10, 2, drop);
++    spares.give(3, 10, 3, drop);
++    CHECK(dropped == std::vector<int>{ 1 });   // (past the count)
++    CHECK(spares.take(2) == 2);
++    CHECK(!spares.take(2));
++    spares.give(4, 200, 4, drop);
++    CHECK(dropped == std::vector<int>{ 1, 3 });   // (past the bytes: all but the latest)
++    CHECK(spares.take(4) == 4);
++}

@@ -277,10 +277,24 @@ the host has it.
   as they run, and the adapters do not use it.
 - **`08-draw-list-glass`**: draw commands for glass and materials (`glass`: two blurs, levels and a bend at the edge,
   applied to what shows under an outline, open groups and layers included) and for a group blurred as one (`pushBlur`,
-  `popBlur`). Under a card frame only the pixels under the outline are read back, what is still queued there first.
-  `OOIDGET_UI_FRAME_DUMP` writes each frame of a window to a file, for `tools/gl_glass.sh`, the test of that path.
-  Reading through groups and layers is written for Linux only. Like every draw list, none of it is drawn on a Skia
+  `popBlur`). `OOIDGET_UI_FRAME_DUMP` writes each frame of a window to a file, for `tools/gl_glass.sh`, the test of that
+  path. Reading through groups and layers is written for Linux only. Like every draw list, none of it is drawn on a Skia
   frame, which refuses the list.
+- **`09-card-effects`**: on a graphics card those effects, `.blur` and blurred shadows are shaders over textures, with
+  the CPU path's recipe (the same box passes, color math and bend map), so a frame reads no pixel back. The card path
+  needs `GL_EXT_color_buffer_float` or `GL_EXT_color_buffer_half_float`; without either, windows are drawn on the CPU,
+  and the host says so once. A window of draw lists is drawn again only where a list changed (grown over each glass
+  and blurred group it touches), and that is the damage it is presented with; other windows still compare tiles, which reads a small mask back. It also fixes a
+  shadow drawn around glass showing under it on the card (an even-odd clip lost its hole). The card's pictures are
+  within 8 of 255 levels of the CPU's on 99.5% of a frame, 12 on 99.9% and never past 24, over patterned test frames
+  (`tests/GpuFrame_test.cpp` in the patch) on an RTX 5080, a Ryzen's graphics and llvmpipe. Real frames of Tango's
+  Welcome differ more, at the carousel's rotated, blurred side cards, where rotated and shrunk pictures are sampled. The
+  largest difference is what it was before this patch (188 of 255 at single pixels), but more pixels differ: 99.5% are
+  within 20 (15 before) and 99.9% within 50 (46), and about 3,900 pixels are past 24 (3,020).
+
+  Known costs, left as they are: a glass's bend map is kept by its outline to a sixteenth of a pixel, so glass that
+  moves by parts of a pixel makes it again; each presented frame is copied whole for the next tile comparison; the frame
+  dump's counts are one set for the process, not one a window.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -371,13 +385,13 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   toolbar's capsule blur and recolor what the window drew under them, and glass bends it near the edge. `.blur(radius:)`
   and `RadialGradient` are real. **They are not yet within any limit that holds everywhere** (below). The pictures and
   scripts behind every number here are in tango's `tasks/mac/glass-probe/` and `tasks/linux/glass-timing/`.
-  - **Cost:** the filtering is on the CPU, also where the window is drawn on the graphics card (the pixels under each
-    surface are read back), and is done again each time the window is drawn. On a CPU bitmap at 1x: 0.15 ms for a 44 pt
-    round button, 1.9 ms for a 700 by 36 pt bar, 4 ms for 600 by 90 pt, 15 ms for a 660 by 690 pt menu. One frame of
-    Tango's Welcome window (1000 by 578) with its carousel moving, 4 glass surfaces: 40 ms on the CPU (9 ms of it
-    glass, 19 ms `.blur`), 57 to 65 ms on an RTX 5080 (9 ms glass, 45 to 53 ms `.blur`), 72 to 74 ms on a Ryzen's
-    graphics (12, 58 to 60) and 99 to 108 ms on llvmpipe (12, 70 to 76). `.blur` is slow on the card because the host
-    reads a whole window-sized surface back for each blurred group.
+  - **Cost:** on the CPU the filtering is done again each time the window is drawn: at 1x, 0.15 ms for a 44 pt round
+    button, 1.9 ms for a 700 by 36 pt bar, 4 ms for 600 by 90 pt, 15 ms for a 660 by 690 pt menu. On a graphics card
+    it is shaders (`09-card-effects`). One frame of Tango's Welcome window (1000 by 578) with its carousel moving, 4
+    glass surfaces, median time to draw and present it in the host, before that patch and with it, over several runs
+    on a loaded machine: CPU bitmap 41 to 43 ms and 40 to 50 ms; RTX 5080 56 ms and 1.7 to 2.3 ms; a Ryzen's graphics
+    77 to 88 ms and 4.4 to 4.6 ms; llvmpipe 107 to 125 ms and 27 to 39 ms. These leave out the app's own work before the list reaches the host. A window that does not
+    change draws nothing.
   - **A blur's radius** is its Gaussian's standard deviation in macOS 27.2's own renders for `.blur(radius:)` (10 fits
     10.0 pt), a shadow (10 fits 10.0), the materials (60 fits 54 to 62 pt; ultra thick in light is too faint to fit)
     and the sharp part of `.regular` glass (5 fits 5.5 to 6). `.clear` does not follow it: SwiftUI asks 5.56 and the
