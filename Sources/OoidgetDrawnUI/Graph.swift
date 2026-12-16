@@ -193,6 +193,13 @@ import OoidgetAppKit
         return made
     }
 
+    /// What is kept for the views under `path` is kept through a render that does not ask for them.
+    func keep(under path: String) {
+        for keys in [Array(states.keys), Array(running.keys), Array(present.keys), Array(seen.keys)] {
+            visited.formUnion(keys.filter { $0.hasPrefix(path + "/") || $0.hasPrefix(path + ".") })
+        }
+    }
+
     func startOnce(_ key: String, _ action: @escaping @MainActor () async -> Void) {
         visited.insert(key)
         guard !measuring, running[key] == nil else { return }
@@ -287,7 +294,8 @@ extension String {
     let surface: NSView
     var presentations: [Presentation] = []
     var title: String?
-    var toolbar: [Node] = []
+    var toolbar: [ToolbarEntry] = []
+    var removedToolbarItems: Set<ToolbarDefaultItemKind.Kind> = []
     /// A sidebar's search field: its place is above all of the sidebar, whatever is laid over what asked for it.
     var sidebarSearch: Node?
     /// What the window's parts publish as focused, what they published last frame, and the menu bar's items.
@@ -308,6 +316,7 @@ extension String {
     func finish() {
         presentations = []
         toolbar = []
+        removedToolbarItems = []
         sidebarSearch = nil
         menuItems = []
     }

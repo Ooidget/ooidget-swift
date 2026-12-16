@@ -1,45 +1,10 @@
 public import Foundation
 import OoidgetAppKit
 
-// More of SwiftUI's small types and modifiers: toolbars' items, animations by name, materials, transactions, hover with
+// More of SwiftUI's small types and modifiers: animations by name, materials, transactions, hover with
 // its place, and those that change nothing drawn here.
 
 // MARK: Toolbars
-
-public struct ToolbarItemPlacement: Sendable {
-    let name: String
-    public static let automatic = ToolbarItemPlacement(name: "automatic")
-    public static let principal = ToolbarItemPlacement(name: "principal")
-    public static let navigation = ToolbarItemPlacement(name: "navigation")
-    public static let primaryAction = ToolbarItemPlacement(name: "primaryAction")
-    public static let secondaryAction = ToolbarItemPlacement(name: "secondaryAction")
-    public static let status = ToolbarItemPlacement(name: "status")
-    public static let cancellationAction = ToolbarItemPlacement(name: "cancellationAction")
-    public static let confirmationAction = ToolbarItemPlacement(name: "confirmationAction")
-    public static let destructiveAction = ToolbarItemPlacement(name: "destructiveAction")
-}
-
-/// One item of a toolbar.
-public struct ToolbarItem<Content: View>: View {
-    let content: Content
-    public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-    public var body: some View { content }
-}
-
-public struct SpacerSizing: Sendable {
-    public static let fixed = SpacerSizing()
-    public static let flexible = SpacerSizing()
-}
-/// A gap between toolbar items.
-public struct ToolbarSpacer: View {
-    let sizing: SpacerSizing
-    public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {
-        self.sizing = sizing
-    }
-    public var body: some View { Spacer().frame(width: 8) }
-}
 
 public struct Visibility2: Sendable {}
 
@@ -274,9 +239,7 @@ extension View {
     public func lineLimit(_ limits: ClosedRange<Int>) -> some View { lineLimit(limits.upperBound) }
     public func lineLimit(_ limits: PartialRangeFrom<Int>) -> some View { lineLimit(nil) }
     public func lineLimit(_ limits: PartialRangeThrough<Int>) -> some View { lineLimit(limits.upperBound) }
-    public func toolbar(removing item: ToolbarDefaultItemKind?) -> some View { environment(changing: { _ in }) }
 }
-public enum ToolbarDefaultItemKind: Sendable { case title, sidebarToggle }
 
 /// Glass-edged buttons: drawn as the bordered ones.
 public struct GlassButtonStyle: PrimitiveButtonStyle {

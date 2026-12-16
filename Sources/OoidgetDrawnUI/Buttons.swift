@@ -106,7 +106,6 @@ public struct Button<Label: View>: Primitive {
         let environment = context.environment
         var content = context.child("label")
         content.environment.place = .plain
-        content.environment.iconOnlyLabels = environment.iconOnlyLabels || environment.place == .toolbar
         if role == .destructive, chrome != .borderless { content.environment.foreground = AnyShapeStyle(Color.red) }
         if chrome == .borderless, environment.foreground == nil {
             content.environment.foreground = AnyShapeStyle(role == .destructive ? Color.red : Color.secondary)

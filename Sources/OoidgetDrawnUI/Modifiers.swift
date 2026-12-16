@@ -329,14 +329,6 @@ extension View {
                 node, width: .init(least: Double(min ?? ideal), ideal: Double(ideal), most: Double(max ?? ideal)))
         }
     }
-    public func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View {
-        let items = content()
-        return attached("toolbar") { context in
-            var inner = context.child("items")
-            inner.environment.place = .toolbar
-            context.pass.toolbar += inner.resolve(items)
-        }
-    }
     public func searchable(
         text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: String = "Search"
     ) -> some View {

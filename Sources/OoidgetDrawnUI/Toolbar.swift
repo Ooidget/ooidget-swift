@@ -1,0 +1,399 @@
+// (`toolbar` takes toolbar content or plain views, as Apple's does: two, told apart by what the closure builds)
+// swift-format-ignore-file: AmbiguousTrailingClosureOverload
+
+public import Foundation
+import OoidgetAppKit
+
+// The window's toolbar: what it is said with (`ToolbarItem` and its kin) and how macOS 27 lays it out in the title bar.
+
+/// Where in a toolbar an item goes.
+public struct ToolbarItemPlacement: Sendable {
+    enum Section { case leading, principal, trailing, hidden }
+    let section: Section
+
+    public static let automatic = ToolbarItemPlacement(section: .trailing)
+    public static let principal = ToolbarItemPlacement(section: .principal)
+    public static let status = ToolbarItemPlacement(section: .principal)
+    public static let navigation = ToolbarItemPlacement(section: .leading)
+    public static let primaryAction = ToolbarItemPlacement(section: .trailing)
+    public static let secondaryAction = ToolbarItemPlacement(section: .trailing)
+    public static let confirmationAction = ToolbarItemPlacement(section: .trailing)
+    public static let cancellationAction = ToolbarItemPlacement(section: .trailing)
+    public static let destructiveAction = ToolbarItemPlacement(section: .trailing)
+    /// The Touch Bar's, which there is none of here: not drawn.
+    public static let keyboard = ToolbarItemPlacement(section: .hidden)
+    /// There is no accessory bar under the toolbar: its items are drawn with the trailing ones.
+    public static func accessoryBar<ID: Hashable>(id: ID) -> ToolbarItemPlacement { .automatic }
+}
+
+/// What a toolbar is made of.
+@MainActor @preconcurrency public protocol ToolbarContent {
+    associatedtype Body: ToolbarContent
+    @ToolbarContentBuilder var body: Body { get }
+}
+
+extension Never: ToolbarContent {}
+
+/// An item or a gap, as the toolbar lays it out.
+struct ToolbarEntry {
+    enum Kind {
+        case item(Node)
+        case spacer(SpacerSizing)
+    }
+    let kind: Kind
+    let placement: ToolbarItemPlacement
+    /// Said by a view of the sidebar's: those are laid by the sidebar.
+    let ofSidebar: Bool
+}
+
+/// Toolbar content this module makes entries of itself, rather than through a body.
+protocol ToolbarPrimitive: ToolbarContent where Body == Never {
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry]
+}
+
+extension ToolbarPrimitive {
+    public var body: Never { fatalError("\(Self.self) is drawn by the adapter and has no body") }
+}
+
+extension Context {
+    func toolbarEntries<C: ToolbarContent>(_ content: C, ofSidebar: Bool) -> [ToolbarEntry] {
+        if let primitive = content as? any ToolbarPrimitive { return primitive.entries(self, ofSidebar: ofSidebar) }
+        let own = child("\(C.self)")
+        link(content, own)
+        return own.child("body").toolbarEntries(content.body, ofSidebar: ofSidebar)
+    }
+}
+
+/// One item of a toolbar.
+public struct ToolbarItem<ID, Content: View>: ToolbarContent, ToolbarPrimitive {
+    let placement: ToolbarItemPlacement
+    let content: Content
+    nonisolated(unsafe) let identity: ID
+
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        let nodes = context.resolve(content)
+        guard let first = nodes.first else { return [] }
+        let node =
+            nodes.count == 1 ? first : StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: nodes)
+        return [ToolbarEntry(kind: .item(node), placement: placement, ofSidebar: ofSidebar)]
+    }
+}
+
+extension ToolbarItem where ID == () {
+    public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
+        self.placement = placement
+        self.content = content()
+        identity = ()
+    }
+}
+
+extension ToolbarItem where ID == String {
+    public init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
+        self.placement = placement
+        self.content = content()
+        identity = id
+    }
+    /// Toolbars are not customized here, so what shows by default is all there is to show.
+    public init(
+        id: String, placement: ToolbarItemPlacement = .automatic, showsByDefault: Bool,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(id: id, placement: showsByDefault ? placement : .keyboard, content: content)
+    }
+}
+
+extension ToolbarItem: Identifiable where ID: Hashable {
+    nonisolated public var id: ID { identity }
+}
+
+/// Several items that share a placement.
+public struct ToolbarItemGroup<Content: View>: ToolbarContent, ToolbarPrimitive {
+    let placement: ToolbarItemPlacement
+    let content: Content
+    public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
+        self.placement = placement
+        self.content = content()
+    }
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        context.resolve(content).map {
+            ToolbarEntry(kind: .item($0), placement: placement, ofSidebar: ofSidebar)
+        }
+    }
+}
+
+public struct SpacerSizing: Sendable {
+    let stretches: Bool
+    public static let fixed = SpacerSizing(stretches: false)
+    public static let flexible = SpacerSizing(stretches: true)
+}
+
+/// A break between toolbar items: a fixed one parts their glass, a flexible one also takes the room left.
+public struct ToolbarSpacer: ToolbarContent, ToolbarPrimitive {
+    let sizing: SpacerSizing
+    let placement: ToolbarItemPlacement
+    public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {
+        self.sizing = sizing
+        self.placement = placement
+    }
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        [ToolbarEntry(kind: .spacer(sizing), placement: placement, ofSidebar: ofSidebar)]
+    }
+}
+
+/// A control that has glass of its own outside the principal items: what a `Picker` or a `Menu` comes to in a toolbar,
+/// however it is drawn.
+final class OwnCapsuleNode: Wrapper {}
+
+@resultBuilder @MainActor public enum ToolbarContentBuilder {
+    public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
+    public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> Content { content }
+    public static func buildBlock<each Content: ToolbarContent>(_ content: repeat each Content) -> TupleToolbarContent {
+        var parts: [any ToolbarContent] = []
+        for part in repeat each content { parts.append(part) }
+        return TupleToolbarContent(parts: parts)
+    }
+    public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> OptionalToolbarContent<Content> {
+        OptionalToolbarContent(content: content)
+    }
+    public static func buildEither<First: ToolbarContent, Second: ToolbarContent>(first: First)
+        -> ConditionalToolbarContent<First, Second>
+    { ConditionalToolbarContent(branch: .first(first)) }
+    public static func buildEither<First: ToolbarContent, Second: ToolbarContent>(second: Second)
+        -> ConditionalToolbarContent<First, Second>
+    { ConditionalToolbarContent(branch: .second(second)) }
+    public static func buildLimitedAvailability<Content: ToolbarContent>(_ content: Content) -> Content { content }
+}
+
+public struct TupleToolbarContent: ToolbarContent, ToolbarPrimitive {
+    let parts: [any ToolbarContent]
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        var entries: [ToolbarEntry] = []
+        for (index, part) in parts.enumerated() {
+            entries += context.child("\(index)").toolbarEntries(part, ofSidebar: ofSidebar)
+        }
+        return entries
+    }
+}
+
+public struct OptionalToolbarContent<Content: ToolbarContent>: ToolbarContent, ToolbarPrimitive {
+    let content: Content?
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        content.map { context.child("some").toolbarEntries($0, ofSidebar: ofSidebar) } ?? []
+    }
+}
+
+public struct ConditionalToolbarContent<First: ToolbarContent, Second: ToolbarContent>: ToolbarContent,
+    ToolbarPrimitive
+{
+    enum Branch {
+        case first(First)
+        case second(Second)
+    }
+    let branch: Branch
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        switch branch {
+        case .first(let content): context.child("first").toolbarEntries(content, ofSidebar: ofSidebar)
+        case .second(let content): context.child("second").toolbarEntries(content, ofSidebar: ofSidebar)
+        }
+    }
+}
+
+extension View {
+    public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View {
+        let items = content()
+        return toolbarAttached { $0.toolbarEntries(items, ofSidebar: $1) }
+    }
+    /// Plain views as items, each placed automatically.
+    @_disfavoredOverload public func toolbar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let group = ToolbarItemGroup(content: content)
+        return toolbarAttached { group.entries($0, ofSidebar: $1) }
+    }
+    private func toolbarAttached(_ entries: @escaping @MainActor (Context, Bool) -> [ToolbarEntry]) -> some View {
+        attached("toolbar") { context in
+            let ofSidebar = context.environment.inSidebarColumn
+            var inner = context.child("items")
+            inner.environment.place = .toolbar
+            inner.environment.iconOnlyLabels = true
+            context.pass.toolbar += entries(inner, ofSidebar)
+        }
+    }
+    public func toolbar(removing item: ToolbarDefaultItemKind?) -> some View {
+        attached("toolbarRemoving") { context in
+            if let item { context.pass.removedToolbarItems.insert(item.kind) }
+        }
+    }
+}
+
+public struct ToolbarDefaultItemKind: Sendable {
+    enum Kind { case title, sidebarToggle, search }
+    let kind: Kind
+    public static let title = ToolbarDefaultItemKind(kind: .title)
+    public static let sidebarToggle = ToolbarDefaultItemKind(kind: .sidebarToggle)
+    public static let search = ToolbarDefaultItemKind(kind: .search)
+}
+
+/// The title bar of a split view as macOS 27 lays it: after the window's controls the navigation items and the title;
+/// by the sidebar's edge its own items and its toggle; the principal items centred over the detail; the rest at the
+/// trailing edge, or, with nothing principal to push them there, after the sidebar's. Items next to one another share
+/// one glass capsule. The measures are those of tango's `tasks/mac/windows/r9` (editor and Extensions).
+@MainActor struct ToolbarBar {
+    // (measures in points, from tango's `tasks/mac/windows/r9`: "editor" and "extensions" are its pictures)
+    static let height = 52.0
+    private static let capsule = 37.0
+    private static let top = 7.5
+    /// Between two capsules (editor: the sidebar's three).
+    private static let gap = 7.0
+    /// Past the items of a capsule that holds more than one (editor: the inspector and Viewer pair, 77.5 wide, which
+    /// is two of 37 and twice this).
+    private static let inset = 1.75
+    /// Where the first item begins, past the window's controls (editor), and a title with no item before it
+    /// (extensions).
+    private static let leading = 95.5
+    private static let titleLeading = 109.0
+    /// The sidebar's items begin this far past its edge (editor, whose sidebar has items of its own).
+    private static let pastSidebar = 19.5
+    /// Its toggle, with no items of the sidebar's own, begins this far short of the edge (extensions).
+    private static let toggleShortOfSidebar = 10.0
+    private static let dividerGap = 7.5
+    /// The principal items are centred on the detail less this much at its leading side, so 3 past the detail's
+    /// middle. A constant, not a rule: centred between their neighbours (853) or in the window (720) they would be far
+    /// off in the editor (873). It holds within 1 point there and in `tasks/mac/windows`' `editor-canvas-view-selected`
+    /// (872) and `agents-mode` (722, no sidebar). Extensions has no principal item.
+    private static let principalInset = 6.0
+    private static let trailing = 7.5
+
+    let entries: [ToolbarEntry]
+    let toggle: Node?
+    let title: String?
+    let frame: CGRect
+    /// The sidebar's width; nil when it is not shown.
+    let sidebar: Double?
+
+    private typealias Capsule = [(node: Node, size: CGSize)]
+
+    private func capsules(_ entries: [ToolbarEntry], merging: Bool, _ measure: TextMeasuring) -> [Capsule] {
+        var made: [Capsule] = [[]]
+        for entry in entries {
+            switch entry.kind {
+            case .spacer(let sizing):
+                // (in the principal items macOS 27 keeps one capsule across a fixed spacer)
+                if sizing.stretches || !merging { made.append([]) }
+            case .item(let node):
+                let size = node.size(Proposal(width: nil, height: nil), measure)
+                if size.width <= 0 { continue }
+                // (outside the principal items, a picker or a menu has glass of its own)
+                let alone = !merging && node.find(OwnCapsuleNode.self) != nil
+                if alone { made.append([]) }
+                made[made.count - 1].append((node, size))
+                if alone { made.append([]) }
+            }
+        }
+        return made.filter { !$0.isEmpty }
+    }
+
+    private func slot(_ size: CGSize) -> Double { max(Self.capsule, Double(size.width)) }
+
+    private func width(_ items: Capsule) -> Double {
+        items.reduce(items.count > 1 ? 2 * Self.inset : 0) { $0 + slot($1.size) }
+    }
+
+    private func width(_ capsules: [Capsule]) -> Double {
+        capsules.reduce(0) { $0 + width($1) } + Self.gap * Double(max(capsules.count - 1, 0))
+    }
+
+    /// The capsules from `x` on; returns where the last one ends.
+    @discardableResult
+    private func draw(_ capsules: [Capsule], at x: Double, _ canvas: inout PaintCanvas) -> Double {
+        var left = x
+        for items in capsules {
+            let box = CGRect(x: left, y: Double(frame.minY) + Self.top, width: width(items), height: Self.capsule)
+            let outline = Outline(box, radius: Self.capsule / 2)
+            canvas.outside(outline) { $0.shadow(box, radius: outline.radius, alpha: 0.1, blur: 8, y: 1) }
+            canvas.backdrop(outline, .glass(.regular, dark: canvas.appearance._isDark, size: box.size))
+            var at = left + (items.count > 1 ? Self.inset : 0)
+            for (node, size) in items {
+                let room = slot(size)
+                node.place(
+                    CGRect(
+                        x: at + (room - Double(size.width)) / 2, y: Double(box.midY - size.height / 2),
+                        width: Double(size.width), height: Double(size.height)), &canvas)
+                at += room
+            }
+            left = Double(box.maxX) + Self.gap
+        }
+        return capsules.isEmpty ? x : left - Self.gap
+    }
+
+    private func drawTitle(_ title: String, at x: Double, _ canvas: inout PaintCanvas) -> Double {
+        let font = Font(size: 15, weight: 700)
+        let box = CGRect(
+            x: x, y: Double(frame.minY) + (Self.height - font.line.height) / 2, width: canvas.width(title, font),
+            height: font.line.height)
+        canvas.text(title, x: x, top: Double(box.minY), font: font, canvas.rgba(.primary))
+        canvas.texts.append(title)
+        canvas.element("title", title, box)
+        return Double(box.maxX)
+    }
+
+    /// The window controls' side: the navigation items and the title. Returns where they end, nil when there are none.
+    private func drawLeading(_ canvas: inout PaintCanvas) -> Double? {
+        let items = entries.filter { $0.placement.section == .leading }
+        let navigation = capsules(items, merging: false, canvas.measure)
+        var end = navigation.isEmpty ? nil : draw(navigation, at: Double(frame.minX) + Self.leading, &canvas)
+        if let title {
+            let after = end.map { $0 + Self.titleLeading - Self.leading }
+            end = drawTitle(title, at: after ?? Double(frame.minX) + Self.titleLeading, &canvas)
+        }
+        return end
+    }
+
+    /// The sidebar's items and toggle, and the line after them. Returns where the next item may begin.
+    private func drawSidebarItems(after end: Double?, _ canvas: inout PaintCanvas) -> Double {
+        let next = end.map { $0 + Self.gap } ?? Double(frame.minX) + Self.leading
+        var shown = capsules(
+            entries.filter { $0.ofSidebar && $0.placement.section == .trailing }, merging: false, canvas.measure)
+        let owns = !shown.isEmpty
+        if let toggle { shown.append([(toggle, toggle.size(Proposal(width: nil, height: nil), canvas.measure))]) }
+        guard !shown.isEmpty else { return next }
+        let edge = sidebar.map {
+            Double(frame.minX) + $0 + (owns ? Self.pastSidebar : -Self.toggleShortOfSidebar)
+        }
+        let last = draw(shown, at: max(next, edge ?? next), &canvas)
+        let line = CGRect(x: last + Self.dividerGap, y: Double(frame.minY) + 12, width: 1, height: 28)
+        canvas.fill(line, canvas.rgba(.separator))
+        return Double(line.maxX) + Self.dividerGap
+    }
+
+    func draw(_ canvas: inout PaintCanvas) {
+        // (the title bar's material, behind the window: as the window's own fill, in `ViewHost`)
+        canvas.fill(frame, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
+        canvas.fill(
+            CGRect(x: frame.minX, y: frame.maxY - 1, width: frame.width, height: 1), canvas.rgba(.separator))
+        var next = drawSidebarItems(after: drawLeading(&canvas), &canvas)
+
+        let own = entries.filter { !$0.ofSidebar || $0.placement.section != .trailing }
+        let principal = capsules(
+            own.filter { $0.placement.section == .principal }, merging: true, canvas.measure)
+        let rest = own.filter { $0.placement.section == .trailing }
+        // (a flexible spacer among the trailing items says which go to the edge)
+        let cut = rest.firstIndex { if case .spacer(let sizing) = $0.kind { sizing.stretches } else { false } }
+        let following = cut.map { Array(rest[..<$0]) } ?? (principal.isEmpty ? rest : [])
+        let pinned = cut.map { Array(rest[($0 + 1)...]) } ?? (principal.isEmpty ? [] : rest)
+        let before = capsules(following, merging: false, canvas.measure)
+        if !before.isEmpty { next = draw(before, at: next, &canvas) + Self.gap }
+
+        let atEdge = capsules(pinned, merging: false, canvas.measure)
+        var limit = Double(frame.maxX) - Self.trailing
+        if !atEdge.isEmpty {
+            let start = limit - width(atEdge)
+            draw(atEdge, at: start, &canvas)
+            limit = start - Self.gap
+        }
+        if !principal.isEmpty {
+            let detail = Double(frame.minX) + (sidebar ?? 0) + Self.principalInset
+            let centred = (detail + Double(frame.maxX) - width(principal)) / 2
+            // (kept clear of what is on either side, as far as there is room)
+            draw(principal, at: max(next, min(centred, limit - width(principal))), &canvas)
+        }
+    }
+}

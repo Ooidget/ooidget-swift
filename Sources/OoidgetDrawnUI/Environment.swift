@@ -68,6 +68,8 @@ public struct EnvironmentValues {
     var leastWeight: Int?
     var stackAxis: Axis?
     var place = Place.plain
+    /// Within a split view's sidebar, whatever container the view is in there.
+    var inSidebarColumn = false
     var collectsItems = false
     var custom: [ObjectIdentifier: Any] = [:]
 

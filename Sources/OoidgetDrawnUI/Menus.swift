@@ -20,13 +20,10 @@ public struct Menu<Label: View, Content: View>: Primitive {
             }
         }
         var inner = context.child("label")
-        inner.environment.iconOnlyLabels = context.environment.place == .toolbar
         inner.environment.place = .plain
-        return [
-            PopupNode(
-                id: context.path, label: inner.single(label), items: items, value: nil,
-                environment: context.environment)
-        ]
+        let button = PopupNode(
+            id: context.path, label: inner.single(label), items: items, value: nil, environment: context.environment)
+        return [context.environment.place == .toolbar ? OwnCapsuleNode(button) : button]
     }
 }
 extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
@@ -124,6 +121,8 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
         let popup = PopupNode(
             id: context.path, label: NamedNode(shown, name: value), items: items, value: value,
             environment: context.environment)
+        // (a toolbar shows no label beside a picker; a picker drawn another way is marked here all the same)
+        if context.environment.place == .toolbar { return [OwnCapsuleNode(popup)] }
         if context.environment.labelsHidden { return [popup] }
         let name = TextNode(spans: [Span(text: title)], environment: context.environment)
         return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [name, popup])]
