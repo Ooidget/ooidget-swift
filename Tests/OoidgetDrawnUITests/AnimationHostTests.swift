@@ -60,18 +60,26 @@ import Testing
 
 private struct Coming: View {
     let model: Model
-    let transition: AnyTransition
+    /// Nil names none.
+    let transition: AnyTransition?
     var body: some View {
         ZStack {
             if model.shown {
-                Rectangle().fill(Color.black).frame(width: 100, height: 60).transition(transition)
+                if let transition {
+                    box.transition(transition)
+                } else {
+                    box
+                }
             }
         }
         .frame(width: 300, height: 200)
     }
+    private var box: some View { Rectangle().fill(Color.black).frame(width: 100, height: 60) }
 }
 
-private let transitions: [String: AnyTransition] = [
+private let transitions: [String: AnyTransition?] = [
+    // (only its way in was recorded)
+    "(none)": nil,
     "opacity": .opacity,
     "scale": .scale,
     "scale(0.85)+opacity": .scale(scale: 0.85).combined(with: .opacity),
@@ -105,15 +113,17 @@ private struct Recorded: Decodable {
     /// progress.
     @Test(arguments: transitions.keys.sorted()) func comesAndGoesAsApplesDoes(name: String) throws {
         let recorded = try #require(try recording("transitions", Recorded.self).transitions[name])
+        if name != "(none)" { #expect(recorded.keys.count == 2) }
         let model = Model()
         let stage = try Stage(Coming(model: model, transition: try #require(transitions[name])))
         var worst = (opacity: 0.0, points: 0.0)
         for (direction, shown, start) in [("insertion", true, 200.0), ("removal", false, 300.0)] {
+            guard let rows = recorded[direction] else { continue }
             _ = stage.frame(at: start - 1)
             stage.clock.now = start
             withAnimation(.linear(duration: 0.5)) { model.shown = shown }
             _ = stage.frame(at: start)
-            for row in try #require(recorded[direction]) {
+            for row in rows {
                 let progress = shown ? row[1] : row[1] - 1
                 // (a pixel is no help where almost nothing of it is left)
                 guard row[2] > 0.03, row[5] > 2, progress < 1 else { continue }

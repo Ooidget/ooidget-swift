@@ -25,9 +25,12 @@ extension CGSize {
 /// A node of the laid-out tree: it answers a proposal with a size, then draws itself where it is put.
 @MainActor class Node {
     private var sizes: [(Proposal, CGSize)] = []
+    /// Nil for nearly every node. A wrapper has what it wraps says.
+    var traits: Traits?
 
     /// `measured`, once for each proposal: containers ask the same again and again.
-    final func size(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+    /// Only a wrapper that sizes as its content may override this: an override goes round the memory of sizes.
+    func size(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         if let known = sizes.first(where: { $0.0 == proposal }) { return known.1 }
         let size = measured(proposal, measure)
         sizes.append((proposal, size))
@@ -61,7 +64,11 @@ extension Node {
 /// A node around one other, which it sizes and places as itself unless a subclass says otherwise.
 class Wrapper: Node {
     let content: Node
-    init(_ content: Node) { self.content = content }
+    init(_ content: Node) {
+        self.content = content
+        super.init()
+        traits = content.traits
+    }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { content.place(rect, &canvas) }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { content.baseline(size, measure) }

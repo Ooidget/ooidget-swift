@@ -431,7 +431,7 @@ struct Identified<Content: View>: Primitive, IdentityBearing {
     let content: Content
     let identity: String
     func nodes(_ context: Context) -> [Node] {
-        context.child("id " + Context.step(identity)).resolve(content)
+        context.holding(content, as: "id " + Context.step(identity))
     }
 }
 

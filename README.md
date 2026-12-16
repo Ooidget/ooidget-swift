@@ -351,10 +351,12 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   time is what a modifier sets (`opacity`, `scaleEffect`, `offset`, `rotationEffect`, `position`, a fixed `frame`,
   `padding`, `shadow`) and the colors of shapes and text. Curves, changes made while others run, transitions and color
   mixing are tested against recordings of SwiftUI on macOS 27.2 (`Tests/OoidgetDrawnUITests/Animations`).
-- **Not animated:** a view that moves or resizes only because the layout around it changed jumps; one that comes or
-  goes with no `.transition` appears or disappears at once (SwiftUI fades it); gradients, images, corner radii, fonts
-  and `frame`'s limits change at once; `blendDuration` is ignored; a view on its way out is drawn over any sheet that
-  is up.
+- **Not animated:** a view that moves or resizes only because the layout around it changed jumps; gradients, images,
+  corner radii, fonts and `frame`'s limits change at once; `blendDuration` is ignored; a view on its way out is drawn
+  over any sheet that is up. A view with no `.transition` that comes or goes with an `if`, `switch`, `ForEach` or
+  `.id()` fades, except one with `matchedGeometryEffect`, a `Section`, a `GridRow` or a tab, which come and go at
+  once. That SwiftUI fades it out too is assumed (only the way in is recorded). A `List`'s rows fade here; what macOS
+  does with them was not checked.
 - **Does nothing, silently:** `dropDestination` (never called: the host delivers no drags), `mask`, `textSelection`,
   `listStyle`, `formStyle`, `contentShape`, `contentTransition`, `symbolEffect`, `allowsHitTesting`, `monospacedDigit`,
   `searchable`'s `placement`, `.toolbar` outside a `NavigationSplitView` (its items are not drawn), a toolbar item

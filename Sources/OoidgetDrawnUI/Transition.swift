@@ -86,6 +86,8 @@ extension PaintCanvas {
 /// A view as it was last drawn, for it to be shown going once it is gone.
 struct Likeness {
     let bytes: [UInt8]
+    /// Where they were in their frame.
+    let range: Range<Int>
     let pictures: Set<String>
     let rect: CGRect
     let visible: CGRect
@@ -115,9 +117,147 @@ struct Transitioned<Content: View>: Primitive {
         let identity = (content as? any IdentityBearing).map { "/" + Context.step($0.identity) } ?? ""
         return nodes.enumerated().map { index, node in
             let key = inner.path + identity + "/~\(index)"
-            context.graph.appear(key, in: inner.path, transition, by: context.animation)
+            if context.graph.appear(key, in: inner.path, transition, by: context.animation) {
+                node.membersComeWithAnother(in: context.graph)
+            }
             return TransitionNode(node, key: key, graph: context.graph)
         }
+    }
+}
+
+/// One thing an `if`, a `ForEach` or an `.id()` holds: where that is, and which.
+struct Member: Hashable {
+    let site: String
+    let name: String
+}
+
+/// A member on its way in, or out as copies of what it drew.
+struct Fade {
+    var motion: Motion
+    /// The frame it began in.
+    var born: Int
+    var copies: [Likeness] = []
+}
+
+/// Where a member's node was drawn in a frame.
+struct Drawing {
+    let member: Member
+    let traits: Traits?
+    let bytes: Range<Int>
+    let rect: CGRect
+    let visible: CGRect
+    let layer: Int
+}
+
+/// What a node, and the modifiers around it, say about how it comes and goes.
+final class Traits {
+    /// It has a way of its own: a `.transition`, or a matched name, which moves from the old view to the new (a copy
+    /// left fading where the old was would show both).
+    let ownWay: Bool
+    /// Its `.transaction`, which what is outside cannot see.
+    let change: ((inout Transaction) -> Void)?
+
+    init(ownWay: Bool, change: ((inout Transaction) -> Void)?) {
+        self.ownWay = ownWay
+        self.change = change
+    }
+}
+
+extension Traits? {
+    /// What a change by `animation` goes by, for a node with these.
+    func animation(_ animation: Animation?) -> Animation? {
+        guard let change = self?.change else { return animation }
+        var transaction = Transaction(animation: animation)
+        change(&transaction)
+        return transaction.effective
+    }
+}
+
+extension Node {
+    /// Not one that its container takes apart, nor one with a way of its own.
+    fileprivate var fadesByDefault: Bool {
+        // (all final: their types are compared, which is quicker than a cast, for this is asked of every row)
+        let kind = ObjectIdentifier(type(of: self))
+        return kind != ObjectIdentifier(SectionNode.self) && kind != ObjectIdentifier(TabNode.self)
+            && kind != ObjectIdentifier(GridRowNode.self) && kind != ObjectIdentifier(ItemNode.self)
+            && traits?.ownWay != true
+    }
+
+    /// What is inside a member that fades in does not come in by itself.
+    fileprivate func comesWithAnother(in graph: Graph) {
+        if let inner = self as? TransitionNode { graph.comesWithAnother(inner.key) }
+        for child in children { child.comesWithAnother(in: graph) }
+    }
+
+    /// The members drawn inside a view that comes in by a transition of its own come with it.
+    fileprivate func membersComeWithAnother(in graph: Graph) {
+        if let inner = self as? FadeNode { graph.staysWithAnother(inner.member) }
+        for child in children { child.membersComeWithAnother(in: graph) }
+    }
+}
+
+// A view that comes or goes in an animated change with no `.transition` of its own fades, as SwiftUI's does (R11's
+// "(none)": opacity is the progress).
+extension Context {
+    /// `view`, which this place holds by a condition or an id, as its one member `name`. Nil holds nothing.
+    func holding(_ view: (any View)?, as name: String) -> [Node] {
+        let nodes = view.map { child(name).resolve($0) } ?? []
+        guard !environment.collectsItems else { return nodes }
+        let member = Member(site: path, name: name)
+        let fading = nodes.map { $0.fading(as: member, graph) }
+        if graph.holds(path, view == nil ? [] : [name], by: animation).contains(name) { comes(fading[...], as: member) }
+        return fading
+    }
+
+    /// The nodes of a member that was not here at the last frame.
+    func comes(_ nodes: ArraySlice<Node>, as member: Member) {
+        for case let node as FadeNode in nodes {
+            graph.comes(member, by: node.traits.animation(animation))
+            node.content.comesWithAnother(in: graph)
+        }
+    }
+}
+
+extension Node {
+    /// This node, to be faded as part of `member` if it fades at all.
+    func fading(as member: Member, _ graph: Graph) -> Node {
+        fadesByDefault ? FadeNode(self, member: member, graph: graph) : self
+    }
+}
+
+/// A node of a member: faded while that comes, and noted where it is drawn, for when it goes.
+final class FadeNode: Wrapper {
+    let member: Member
+    let graph: Graph
+    private let first: Double
+    /// What the content said of itself. A `.transaction` outside stamps this node too, but the change it goes by here
+    /// has that one in it already.
+    private let within: Traits?
+
+    init(_ content: Node, member: Member, graph: Graph) {
+        self.member = member
+        self.graph = graph
+        first = content.priority
+        within = content.traits
+        super.init(content)
+    }
+
+    // (stacks ask as they sort, over and over: asked once here rather than down through the content each time)
+    override var priority: Double { first }
+
+    // (it sizes as its content, which remembers: a second memory for every row would only cost)
+    override func size(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
+
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let seen = graph.fading(member)
+        if let seen { canvas.painter.pushOpacity(min(max(seen, 0), 1)) }
+        let start = canvas.painter.bytes.count
+        content.place(rect, &canvas)
+        graph.drew(
+            Drawing(
+                member: member, traits: within, bytes: start..<canvas.painter.bytes.count, rect: rect,
+                visible: canvas.visible, layer: canvas.layer))
+        if seen != nil { canvas.painter.popOpacity() }
     }
 }
 
@@ -129,6 +269,7 @@ final class TransitionNode: Wrapper {
         self.key = key
         self.graph = graph
         super.init(content)
+        traits = Traits(ownWay: true, change: content.traits?.change)
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
@@ -144,8 +285,8 @@ final class TransitionNode: Wrapper {
         graph.drew(
             key,
             Likeness(
-                bytes: Array(canvas.painter.bytes[drawn]), pictures: canvas.pictures, rect: rect, visible: visible,
-                layer: canvas.layer))
+                bytes: Array(canvas.painter.bytes[drawn]), range: drawn, pictures: canvas.pictures, rect: rect,
+                visible: visible, layer: canvas.layer))
     }
 }
 
@@ -179,6 +320,7 @@ final class MatchedNode: Wrapper {
         graph = context.graph
         animation = context.animation
         super.init(content)
+        traits = Traits(ownWay: true, change: content.traits?.change)
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {

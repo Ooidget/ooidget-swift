@@ -183,7 +183,16 @@ struct Transacting<Content: View>: Primitive {
         change(&transaction)
         inner.environment.transaction = transaction
         context.graph.animatedHere(inner.path, transaction.effective)
-        return inner.resolve(content)
+        let nodes = inner.resolve(content)
+        // (a view that comes or goes has this said of it too, seen from where it is held)
+        for node in nodes {
+            let (outer, within) = (change, node.traits?.change)
+            node.traits = Traits(ownWay: node.traits?.ownWay ?? false) {
+                outer(&$0)
+                within?(&$0)
+            }
+        }
+        return nodes
     }
 }
 

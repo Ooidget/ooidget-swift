@@ -291,6 +291,7 @@ public struct RenderedFrame {
         } onChange: {
             signal.raise()
         }
+        graph.drewFrame(canvas.painter.bytes, canvas.pictures)
         graph.endRender()
         // (menus read what was focused a frame ago: another frame when what is published has changed)
         let changedFocus = Set(pass.focused.values.keys) != Set(focused.values.keys)

@@ -27,6 +27,17 @@ import OoidgetAppKit
     private var presences: [String: Presence] = [:]
     /// Where views with a transition began to come in this frame: those inside come with them.
     private var entering: [String] = []
+
+    // The default fade. An `if`, a `ForEach` or an `.id()` is a site, and what it holds are its members: only their
+    // names are kept from frame to frame. A fade is made when a member comes or goes in an animated change.
+    private var members: [String: [String]] = [:]
+    private var membersBefore: [String: [String]] = [:]
+    private var fades: [Member: Fade] = [:]
+    /// Where each member's nodes were drawn, in this frame and the last, and the last frame itself: the copy of a view
+    /// that goes is cut from it.
+    private var drawn: [Drawing] = []
+    private var drawnBefore: [Drawing] = []
+    private var lastFrame: (bytes: [UInt8], pictures: Set<String>) = ([], [])
     /// `matchedGeometryEffect`'s sources by name: where each is shown this frame and was the last, and which are here.
     private var matched: [String: [String: CGRect]] = [:]
     private var matchedBefore: [String: [String: CGRect]] = [:]
@@ -48,6 +59,7 @@ import OoidgetAppKit
     /// Whether anything is still moving, so that another frame is wanted.
     var isAnimating: Bool {
         motions.values.contains { $0.motion.isMoving } || presences.values.contains { $0.leaving || $0.motion.isMoving }
+            || fades.values.contains { $0.motion.isMoving }
     }
 
     /// Where the value kept as `key` is now on its way to `target`, going by `animation` if that is new.
@@ -84,9 +96,10 @@ import OoidgetAppKit
 
     /// A view with a transition is there this frame: new since the last, it comes in; on its way out, it turns back. One
     /// inside another that is coming in just comes with it, as SwiftUI plays only the outer one's. `scope` is the path the
-    /// view's own content is under.
-    func appear(_ key: String, in scope: String, _ transition: AnyTransition, by animation: Animation?) {
-        guard !measuring else { return }
+    /// view's own content is under. Says whether it began to come in.
+    func appear(_ key: String, in scope: String, _ transition: AnyTransition, by animation: Animation?) -> Bool {
+        guard !measuring else { return false }
+        var began = false
         visited.insert(key)
         var presence = presences[key] ?? Presence(transition: transition, scope: scope, born: asking)
         if presences[key] == nil, renders > 0, let animation, !entering.contains(where: { scope.isWithin($0) }) {
@@ -97,6 +110,7 @@ import OoidgetAppKit
             presence.motion = Motion([0])
             presence.motion.go(to: [1], by: animation, at: now)
             entering.append(scope)
+            began = true
         }
         if presence.leaving { presence.motion.go(to: [1], by: animation, at: now) }
         presence.transition = transition
@@ -104,6 +118,77 @@ import OoidgetAppKit
         // (only what is drawn this frame can be shown going)
         presence.likeness = nil
         presences[key] = presence
+        return began
+    }
+
+    /// A view inside one that fades in comes with it.
+    func comesWithAnother(_ key: String) {
+        guard !measuring, presences[key]?.born == asking else { return }
+        presences[key]?.motion = Motion([1])
+    }
+
+    /// What a site holds this frame. Members gone since the last begin to fade out; the new ones are given back, for
+    /// `comes`.
+    func holds(_ site: String, _ now: [String], by animation: Animation?) -> Set<String> {
+        guard !measuring else { return [] }
+        let before = membersBefore[site]
+        members[site] = now
+        guard renders > 0, let before, before != now else { return [] }
+        let gone = Set(before).subtracting(now)
+        if !gone.isEmpty { goes(gone, from: site, by: animation) }
+        return Set(now).subtracting(before)
+    }
+
+    /// A new member fades in, or one on its way out turns back.
+    func comes(_ member: Member, by animation: Animation?) {
+        var fade = fades[member] ?? Fade(motion: Motion([0]), born: asking)
+        if fades[member] == nil, animation == nil { return }
+        fade.motion.go(to: [1], by: animation, at: now)
+        fade.copies = []
+        fades[member] = fade
+    }
+
+    /// The member comes with a view around it, which has a transition of its own.
+    func staysWithAnother(_ member: Member) {
+        if fades[member]?.born == asking { fades[member] = nil }
+    }
+
+    private func goes(_ gone: Set<String>, from site: String, by animation: Animation?) {
+        var found: [String: [Drawing]] = [:]
+        for drawing in drawnBefore where drawing.member.site == site && gone.contains(drawing.member.name) {
+            found[drawing.member.name, default: []].append(drawing)
+        }
+        for name in gone {
+            let member = Member(site: site, name: name)
+            // (only what was drawn can be shown going; its own `.transaction` has the last word)
+            guard let drawings = found[name], let animation = drawings[0].traits.animation(animation) else {
+                fades[member] = nil
+                continue
+            }
+            var fade = fades[member] ?? Fade(motion: Motion([1]), born: asking)
+            fade.born = asking
+            fade.motion.go(to: [0], by: animation, at: now)
+            fade.copies = drawings.map {
+                Likeness(
+                    bytes: Array(lastFrame.bytes[$0.bytes]), range: $0.bytes, pictures: lastFrame.pictures,
+                    rect: $0.rect, visible: $0.visible, layer: $0.layer)
+            }
+            fades[member] = fade
+        }
+    }
+
+    /// How much of a member is seen, when it is on its way.
+    func fading(_ member: Member) -> Double? {
+        if fades.isEmpty || measuring { return nil }
+        return fades[member]?.motion.value(at: now)[0]
+    }
+
+    func drew(_ drawing: Drawing) {
+        drawn.append(drawing)
+    }
+
+    func drewFrame(_ bytes: [UInt8], _ pictures: Set<String>) {
+        lastFrame = (bytes, pictures)
     }
 
     /// The transition of a view that is there, and how far it has come.
@@ -129,13 +214,21 @@ import OoidgetAppKit
         var going: [(Likeness, AnyTransition, Double)] = []
         // (an outer view's likeness holds the inner ones': those say nothing of their own. Outer ones come first)
         var gone: [String] = []
+        // (what begins to fade out this frame holds what is drawn inside it; a transition around it holds it)
+        let fading = fades.values.filter { $0.born == asking }.flatMap { $0.copies.map(\.range) }
+        var asked: [Range<Int>] = []
         for key in presences.keys.sorted(by: { ($0.count, $0) < ($1.count, $1) }) where !visited.contains(key) {
             guard var presence = presences[key] else { continue }
             let within = gone.contains { presence.scope.isWithin($0) }
             if !presence.leaving {
                 let scope = scopes.filter { key.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }
                 let animation = scope.map(\.animation) ?? passAnimation
-                if let animation, !within {
+                // (`.identity` leaves at once)
+                let range = presence.likeness?.range
+                let held = range.map { range in fading.contains { $0 != range && $0.holds(range) } } ?? false
+                // (however a view with a transition goes, `.identity` among the ways, no default fade shows it too)
+                if let range, !held { asked.append(range) }
+                if let animation, !within, !held, !presence.transition.removal.isEmpty {
                     presence.leaving = true
                     presence.motion.go(to: [0], by: animation, at: now)
                 }
@@ -148,6 +241,20 @@ import OoidgetAppKit
             }
             presences[key] = presence
             going.append((likeness, presence.transition, value))
+        }
+        for member in fades.keys.sorted(by: { ($0.site, $0.name) < ($1.site, $1.name) }) {
+            guard var fade = fades[member], !fade.copies.isEmpty else { continue }
+            if fade.born == asking {
+                fade.copies.removeAll { copy in asked.contains { $0.holds(copy.range) } }
+            }
+            let value = fade.motion.value(at: now)[0]
+            // (a copy goes with its site: a container that goes takes what was fading in it)
+            guard fade.motion.isMoving, !fade.copies.isEmpty, members[member.site] != nil else {
+                fades[member] = nil
+                continue
+            }
+            fades[member] = fade
+            going += fade.copies.map { ($0, .opacity, value) }
         }
         return going
     }
@@ -235,6 +342,9 @@ import OoidgetAppKit
         visited = []
         scopes = []
         entering = []
+        members = [:]
+        drawn = []
+        drawn.reserveCapacity(drawnBefore.count)
         matched = [:]
         sources = [:]
         sought = []
@@ -262,6 +372,15 @@ import OoidgetAppKit
         if sought.contains(where: { matched[$0] != nil && matched[$0] != matchedBefore[$0] }) {
             afterRender.append { [weak self] in self?.invalidate() }
         }
+        // (one that has come is at rest: nothing is kept for it)
+        if !fades.isEmpty {
+            for member in Array(fades.keys) {
+                _ = fades[member]?.motion.value(at: now)
+                if fades[member]?.motion.isMoving == false { fades[member] = nil }
+            }
+        }
+        membersBefore = members
+        drawnBefore = drawn
         matchedBefore = matched
         renders += 1
     }
@@ -276,7 +395,17 @@ import OoidgetAppKit
         for disappeared in leaving { disappeared() }
         motions = [:]
         presences = [:]
+        fades = [:]
+        membersBefore = [:]
+        drawnBefore = []
+        lastFrame = ([], [])
         matchedBefore = [:]
+    }
+}
+
+extension Range where Bound == Int {
+    fileprivate func holds(_ other: Range<Int>) -> Bool {
+        lowerBound <= other.lowerBound && upperBound >= other.upperBound
     }
 }
 

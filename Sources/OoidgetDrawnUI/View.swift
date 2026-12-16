@@ -88,8 +88,8 @@ public struct _ConditionalContent<First: View, Second: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         // (each branch has an identity of its own, so its state does not pass to the other)
         switch branch {
-        case .first(let view): context.child("first").resolve(view)
-        case .second(let view): context.child("second").resolve(view)
+        case .first(let view): context.holding(view, as: "first")
+        case .second(let view): context.holding(view, as: "second")
         }
     }
 }
@@ -99,7 +99,7 @@ extension Optional: View where Wrapped: View {
 }
 
 extension Optional: Primitive where Wrapped: View {
-    func nodes(_ context: Context) -> [Node] { map { context.child("some").resolve($0) } ?? [] }
+    func nodes(_ context: Context) -> [Node] { context.holding(map { $0 }, as: "some") }
 }
 
 public struct EmptyView: Primitive {
@@ -131,13 +131,46 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
     private static func name(_ id: ID) -> String { Context.step(String(reflecting: id)) }
 
     func nodes(_ context: Context) -> [Node] {
-        data.flatMap { element in
+        let inMenu = context.environment.collectsItems
+        let graph = context.graph
+        var names: [String] = []
+        var all: [Node] = []
+        /// Where each element's nodes end.
+        var ends: [Int] = []
+        names.reserveCapacity(data.count)
+        ends.reserveCapacity(data.count)
+        all.reserveCapacity(data.count)
+        for element in data {
             let id = id(element)
-            let nodes = context.child(Self.name(id)).resolve(content(element))
-            guard context.environment.elementsTagViews else { return nodes }
-            // (a `ForEach` inside this one has given its own)
-            return nodes.map { $0.find(ElementTagNode.self) == nil ? ElementTagNode($0, tag: id) : $0 }
+            let name = Self.name(id)
+            var nodes = context.child(name).resolve(content(element))
+            if !inMenu {
+                let member = Member(site: context.path, name: name)
+                // (in place: no second array for every element)
+                for index in nodes.indices { nodes[index] = nodes[index].fading(as: member, graph) }
+            }
+            if context.environment.elementsTagViews {
+                // (a `ForEach` inside this one has given its own)
+                nodes = nodes.map { $0.find(ElementTagNode.self) == nil ? ElementTagNode($0, tag: id) : $0 }
+            }
+            all += nodes
+            names.append(name)
+            ends.append(all.count)
         }
+        if !inMenu {
+            let new = graph.holds(context.path, names, by: context.animation)
+            if !new.isEmpty {
+                var start = 0
+                for (name, end) in zip(names, ends) {
+                    if new.contains(name) {
+                        let nodes = all[start..<end].map { $0 is ElementTagNode ? $0.children[0] : $0 }
+                        context.comes(nodes[...], as: Member(site: context.path, name: name))
+                    }
+                    start = end
+                }
+            }
+        }
+        return all
     }
 }
 
