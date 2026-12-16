@@ -21,7 +21,9 @@ public struct Modified<Content: View>: Primitive {
             // (a modifier goes on a section's rows, not around the section, which its container takes apart)
             if let section = node as? SectionNode {
                 let rows = section.rows.enumerated().map { wrap($1, own($0, of: section.rows.count, mine)) }
-                return SectionNode(header: section.header, rows: rows, footer: section.footer)
+                let made = SectionNode(header: section.header, rows: rows, footer: section.footer)
+                made.scrollRequests = section.scrollRequests
+                return made
             }
             return node is ItemNode && !items ? node : wrap(node, mine)
         }
@@ -207,19 +209,21 @@ extension View {
         wrapped { node, context in
             let shape = context.mover("shadow").value([Double(radius), Double(x), Double(y)])
             let tint = context.mover("shadow color")
+            let box = context.placing
             // (glass is seen through: its shadow is cast around its shape only, and is of that shape)
             let glass = node.find(GlassNode.self)
             return AroundNode(node) { node, rect, canvas in
                 let cast = tint.color(canvas.rgba(color))
+                let shown = box.frame(rect)
                 if let glass {
-                    let outline = Outline(glass.shape, in: rect)
+                    let outline = Outline(glass.shape, in: shown)
                     // (fitted around the glass of the Welcome window: the radius is the Gaussian's standard deviation)
                     canvas.outside(outline) {
                         $0.painter.shadow(outline.path, cast, sigma: shape[0], dx: shape[1], dy: shape[2])
                     }
                 } else {
                     // (the shadow of the view's box, not of its outline)
-                    canvas.painter.shadow(.rounded(rect, 8), cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
+                    canvas.painter.shadow(.rounded(shown, 8), cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
                 }
                 node.place(rect, &canvas)
             }
@@ -227,11 +231,18 @@ extension View {
     }
     public func clipShape<S: Shape>(_ shape: S) -> some View {
         let radius = Double(shape._cornerRadius)
-        return around { node, rect, canvas in
-            if radius >= 0 {
-                canvas.clipped(rect, radius: radius, continuous: shape._continuousCorners) { node.place(rect, &$0) }
-            } else {
-                canvas.clipped(to: shape.path(in: rect), in: rect) { node.place(rect, &$0) }
+        return wrapped { node, context in
+            let mover = context.placing
+            return AroundNode(node) { node, rect, canvas in
+                // (the clip goes by the layout motion; what is in it moves by its own)
+                let clip = mover.frame(rect)
+                if radius >= 0 {
+                    canvas.clipped(clip, radius: radius, continuous: shape._continuousCorners) {
+                        node.place(rect, &$0)
+                    }
+                } else {
+                    canvas.clipped(to: shape.path(in: clip), in: clip) { node.place(rect, &$0) }
+                }
             }
         }
     }
@@ -243,7 +254,7 @@ extension View {
     public func allowsHitTesting(_ allows: Bool) -> some View { environment(changing: { _ in }) }
     /// Glass under the view, in the shape: what is behind shows through, softened and bent at the edge.
     public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
-        wrapped { node, _ in GlassNode(node, glass: glass, shape: shape) }
+        wrapped { node, context in GlassNode(node, glass: glass, shape: shape, mover: context.placing) }
     }
     public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
     /// Accepted: no scroll bars are drawn.
@@ -255,9 +266,10 @@ extension View {
         let words = String(text)
         return wrapped { node, context in
             let id = context.path + "/help"
+            let placing = context.placing
             return AroundNode(node) { node, rect, canvas in
                 node.place(rect, &canvas)
-                canvas.region(id, rect) { $0.tooltip = words }
+                canvas.region(id, placing.frame(rect)) { $0.tooltip = words }
             }
         }
     }
@@ -305,8 +317,9 @@ extension View {
     public func onHover(perform action: @escaping @MainActor (Bool) -> Void) -> some View {
         wrapped { node, context in
             let id = context.path + "/hover"
+            let placing = context.placing
             return AroundNode(node) { node, rect, canvas in
-                canvas.region(id, rect) { $0.hover = action }
+                canvas.region(id, placing.frame(rect)) { $0.hover = action }
                 node.place(rect, &canvas)
             }
         }
@@ -385,8 +398,9 @@ extension View {
             let id = context.path + "/context"
             let items = context.child("context").items(content)
             let interaction = context.interaction
+            let placing = context.placing
             return AroundNode(node) { node, rect, canvas in
-                canvas.region(id, rect) {
+                canvas.region(id, placing.frame(rect)) {
                     $0.context = { point in interaction.menu = OpenMenu(items: items, origin: point) }
                 }
                 node.place(rect, &canvas)
@@ -431,7 +445,8 @@ struct Identified<Content: View>: Primitive, IdentityBearing {
     let content: Content
     let identity: String
     func nodes(_ context: Context) -> [Node] {
-        context.holding(content, as: "id " + Context.step(identity))
+        let name = Context.step(identity)
+        return context.scrollTargets(context.holding(content, as: "id " + name), named: name)
     }
 }
 

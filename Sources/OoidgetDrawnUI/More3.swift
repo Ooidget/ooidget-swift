@@ -37,10 +37,12 @@ extension View {
     public func focusable(_ isFocusable: Bool = true) -> some View {
         wrapped { node, context in
             let id = context.path + "/focusable"
+            let placing = context.placing
             return AroundNode(node) { node, rect, canvas in
                 // (before the content's parts: they lie over it)
                 if isFocusable {
-                    canvas.region(id, rect) { $0.keys = KeyTaker(key: { _, _, _ in false }, tabs: false) }
+                    let shown = placing.frame(rect)
+                    canvas.region(id, shown) { $0.keys = KeyTaker(key: { _, _, _ in false }, tabs: false) }
                 }
                 node.place(rect, &canvas)
             }

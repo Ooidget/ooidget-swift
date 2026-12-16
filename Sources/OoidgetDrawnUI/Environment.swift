@@ -77,6 +77,8 @@ public struct EnvironmentValues {
     var isSelectedTag: (@MainActor (AnyHashable) -> Bool)?
     var leastWeight: Int?
     var stackAxis: Axis?
+    /// What the scroll view around here is to do beside scrolling; what is inside it starts with nothing.
+    var scrolling = ScrollBehavior()
     var place = Place.plain
     /// Within a split view's sidebar, whatever container the view is in there.
     var inSidebarColumn = false

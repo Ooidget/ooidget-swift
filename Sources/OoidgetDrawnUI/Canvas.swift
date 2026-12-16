@@ -25,6 +25,16 @@ import OoidgetCoreGraphics
     /// Places to be checked against a reference, apart from the elements (`RenderedFrame.boxes`).
     private(set) var boxes: [Element] = []
     var texts: [String] = []
+    /// The scroll views around what is being placed, and where the views a `scrollTo` asks for were put.
+    var scrollViews: [EnclosingScroll] = []
+    var scrollTargets: [Int: ScrollTarget] = [:]
+    /// How far the containers around have been moved from where they are laid out: a `scrollTo` goes by the layout,
+    /// not by what is on its way there.
+    var shift = CGPoint.zero
+    /// What the scroll callbacks are to be told of this frame.
+    var scrollObservations: [@MainActor () -> Void] = []
+    /// The callbacks a scroll view of this frame has taken.
+    var claimedObservers: Set<ObjectIdentifier> = []
     private(set) var lines: [TextLine] = []
     var missingSymbols: [String] = []
 

@@ -51,7 +51,8 @@ extension NSViewRepresentable {
         }
         return [
             NativeNode(
-                view: kept.view, id: context.path, surface: context.pass.surface, resized: context.graph.invalidate)
+                view: kept.view, id: context.path, surface: context.pass.surface, mover: context.placing,
+                resized: context.graph.invalidate)
         ]
     }
 }
@@ -62,10 +63,12 @@ final class NativeNode: Node {
     private let id: String
     private let surface: NSView
     private let resized: () -> Void
+    private let mover: Mover
     /// The view's own size as it was measured.
     private var own: CGSize?
 
-    init(view: NSView, id: String, surface: NSView, resized: @escaping () -> Void) {
+    init(view: NSView, id: String, surface: NSView, mover: Mover, resized: @escaping () -> Void) {
+        self.mover = mover
         self.view = view
         self.id = id
         self.surface = surface
@@ -94,13 +97,17 @@ final class NativeNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         if view.superview !== surface { surface.addSubview(view) }
+        let place = rect
+        let rect = mover.frame(place)
         // (the surface is flipped: SwiftUI's places are its own)
+        if view.frame.size != rect.size { view.setFrameSize(rect.size) }
         view.frame = rect
         view.layoutSubtreeIfNeeded()
         let drawn = Self.drawing(view, on: surface)
         canvas.pictures.formUnion(drawn.pictures)
         // (a view that learns its own size as it is laid out: another frame gives it that)
-        if let own, intrinsic != own { resized() }
+        // (not on the way to its place, where every frame is another size: at the end of it)
+        if rect == place, let own, intrinsic != own { resized() }
         canvas.clipped(rect) {
             let start = $0.painter.bytes.count
             $0.painter.append(drawn.bytes, reaching: rect)
@@ -188,7 +195,7 @@ extension NSViewControllerRepresentable {
         }
         return [
             NativeNode(
-                view: kept.controller.view, id: context.path, surface: context.pass.surface,
+                view: kept.controller.view, id: context.path, surface: context.pass.surface, mover: context.placing,
                 resized: context.graph.invalidate)
         ]
     }

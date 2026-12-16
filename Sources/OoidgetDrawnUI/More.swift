@@ -157,13 +157,6 @@ extension View {
     public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
         environment(changing: { _ in })
     }
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View {
-        environment(changing: { _ in })
-    }
-    public func onScrollGeometryChange<T: Equatable>(
-        for type: T.Type, of transform: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void
-    ) -> some View { environment(changing: { _ in }) }
-
     /// A view along an edge of this one, which gives up that room.
     public func safeAreaInset<V: View>(
         edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil,
@@ -197,12 +190,6 @@ public struct ScrollEdgeEffectStyle: Sendable {
     public static let soft = ScrollEdgeEffectStyle()
     public static let hard = ScrollEdgeEffectStyle()
 }
-public enum ScrollPhase: Sendable { case idle, tracking, interacting, decelerating, animating }
-public struct ScrollGeometry: Equatable, Sendable {
-    public var contentOffset: CGPoint
-    public var contentSize: CGSize
-    public var containerSize: CGSize
-}
 extension ScrollIndicatorVisibility {
     public static let automatic = ScrollIndicatorVisibility()
 }
@@ -230,10 +217,12 @@ extension View {
     ) -> some View {
         wrapped { node, context in
             let id = context.path + "/continuous-hover"
+            let placing = context.placing
             return AroundNode(node) { node, rect, canvas in
-                canvas.region(id, rect) {
+                let shown = placing.frame(rect)
+                canvas.region(id, shown) {
                     $0.hover = { inside in if !inside { action(.ended) } }
-                    $0.moved = { point in action(.active(CGPoint(x: point.x - rect.minX, y: point.y - rect.minY))) }
+                    $0.moved = { point in action(.active(CGPoint(x: point.x - shown.minX, y: point.y - shown.minY))) }
                 }
                 node.place(rect, &canvas)
             }

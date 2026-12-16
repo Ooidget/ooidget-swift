@@ -93,15 +93,6 @@ extension View {
     }
     public func lineLimit(_ limit: Int?, reservesSpace: Bool) -> some View { lineLimit(limit) }
     public func lineLimit(_ limits: ClosedRange<Int>, reservesSpace: Bool) -> some View { lineLimit(limits.upperBound) }
-
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void)
-        -> some View
-    { environment(changing: { _ in }) }
-}
-public struct ScrollPhaseChangeContext: Sendable {
-    public var geometry: ScrollGeometry {
-        ScrollGeometry(contentOffset: .zero, contentSize: .zero, containerSize: .zero)
-    }
 }
 
 extension HierarchicalShapeStyle {

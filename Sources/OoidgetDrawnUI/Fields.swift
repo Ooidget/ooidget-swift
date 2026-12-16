@@ -38,7 +38,9 @@ public struct TextField<Label: View>: Primitive {
         self.init(title, text: text, prompt: prompt)
     }
     func nodes(_ context: Context) -> [Node] {
-        [FieldNode(title: title, text: text, prompt: prompt?.string ?? title, secure: false, context: context)]
+        let field = FieldNode(
+            title: title, text: text, prompt: prompt?.string ?? title, secure: false, context: context)
+        return [MovedNode(field, context.placing)]
     }
 }
 
@@ -52,7 +54,9 @@ public struct SecureField<Label: View>: Primitive {
         self.prompt = prompt
     }
     func nodes(_ context: Context) -> [Node] {
-        [FieldNode(title: title, text: text, prompt: prompt?.string ?? title, secure: true, context: context)]
+        let field = FieldNode(
+            title: title, text: text, prompt: prompt?.string ?? title, secure: true, context: context)
+        return [MovedNode(field, context.placing)]
     }
 }
 

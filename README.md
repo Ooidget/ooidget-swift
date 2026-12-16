@@ -365,12 +365,42 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   time is what a modifier sets (`opacity`, `scaleEffect`, `offset`, `rotationEffect`, `position`, a fixed `frame`,
   `padding`, `shadow`) and the colors of shapes and text. Curves, changes made while others run, transitions and color
   mixing are tested against recordings of SwiftUI on macOS 27.2 (`Tests/OoidgetDrawnUITests/Animations`).
-- **Not animated:** a view that moves or resizes only because the layout around it changed jumps; gradients, images,
-  corner radii, fonts and `frame`'s limits change at once; `blendDuration` is ignored; a view on its way out is drawn
-  over any sheet that is up. A view with no `.transition` that comes or goes with an `if`, `switch`, `ForEach` or
-  `.id()` fades, except one with `matchedGeometryEffect`, a `Section`, a `GridRow` or a tab, which come and go at
-  once. That SwiftUI fades it out too is assumed (only the way in is recorded). A `List`'s rows fade here; what macOS
-  does with them was not checked.
+- **Layout changes** made under `withAnimation` or `.animation(_:value:)` are animated. Shapes, symbols, pictures,
+  canvases, controls, AppKit views, clips, shadows and glass move and resize; text moves, already wrapped as it will
+  be at the end. Stacks and the selectable rows of a list move with all that is in them, so what comes into one on its
+  way comes there too (a stack that was empty leads nothing). What is seen is what is pressed. The layout itself is made
+  at once. Checked against the springs and curves above, not against a recording of a layout change on a Mac.
+  - **Cost** (release, CPU, the app's own work for a frame, against the build before, which did not animate these):
+
+    | 500 rows | nothing moving | on the way, one moving | all moving | first frame of the change |
+    |---|---|---|---|---|
+    | buttons in a stack | 3.70 ms (+3%) | 3.79 ms (+4%) | 3.81 ms (+4%) | 7.98 ms (+7%) |
+    | a list that selects | 2.52 ms (+4%) | 2.62 ms (+7%) | 2.68 ms (+10%) | 5.98 ms (+18%) |
+
+    (The first frame of a change is two passes.)
+  - **Gaps:** text is aligned in the width it will have; a selected row slides with its highlight, which macOS may
+    move at once (unverified); rows of a grouped form, cells of a grid and untagged rows are no containers, so what
+    comes into one of those on its way comes where it ends. A scroll view's offset is taken out of every view's
+    place, so a `.transaction` with a constant animation moves no view as it is scrolled; the offset itself still
+    springs when that `.transaction` is outside the scroll view.
+- **Not animated:** a grouped form's boxes, a list's alternate row backgrounds, sheet and popover panels and the
+  toolbar's and split view's own backgrounds change at once, as do gradients, images, corner radii and
+  fonts; `blendDuration` is ignored; a view on its way out is drawn over any sheet that is up, and does not move with
+  the stack it left. A view with no `.transition` that comes or goes with an `if`, `switch`, `ForEach` or `.id()`
+  fades, except one with `matchedGeometryEffect`, a `Section`, a `GridRow` or a tab, which come and go at once. That
+  SwiftUI fades it out too is assumed (only the way in is recorded). A `List`'s rows fade here; what macOS does with
+  them was not checked.
+- **Scrolling to a view:** `ScrollViewReader`'s `scrollTo` finds a view by `.id()` or its `ForEach` element's id and
+  moves every scroll view around it (with no anchor, as little as shows it), along the animation inside
+  `withAnimation`. Lazy stacks are made whole, so a view far out of sight is found too. It is made to SwiftUI's
+  documented behavior; no recording checks it, nor how SwiftUI treats scroll views around the nearest one.
+- **Scroll position:** `onScrollGeometryChange`, `onScrollPhaseChange` and `defaultScrollAnchor` work, on the
+  first scroll view found under them; neither they nor the anchor pass into scroll views nested in that one
+  (unverified on a Mac). As on macOS 27.2, the geometry's action runs once at the first layout, with the old and the
+  new value both the current one; the phases' action does not. The phases are `interacting` (from a wheel's notch until
+  0.15 s pass without one), `animating` and `idle`; a wheel says nothing of `tracking` or `decelerating`, and there
+  is no `velocity`. `ScrollGeometry.contentInsets` is always zero. An offset that an anchor or a shorter content
+  moves goes by the animation in force. Of this only the first layout's call is checked against a Mac.
 - **Does nothing, silently:** `dropDestination` (never called: the host delivers no drags), `mask`, `textSelection`,
   `listStyle`, `formStyle`, `contentShape`, `contentTransition`, `symbolEffect`, `allowsHitTesting`, `monospacedDigit`,
   `searchable`'s `placement`, `.toolbar` outside a `NavigationSplitView` (its items are not drawn), a toolbar item

@@ -324,8 +324,16 @@ final class MatchedNode: Wrapper {
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let box = isSource ? graph.show(name, key, in: rect, by: animation) : graph.box(of: name) ?? rect
+        // (its motion is from a place to a place of the whole layout: what moves the containers is left out of it)
+        let shift = graph.layout.shift
+        let target = rect.offsetBy(dx: -shift.x, dy: -shift.y)
+        let box = isSource ? graph.show(name, key, in: target, by: animation) : graph.box(of: name) ?? target
+        let outside = graph.layout.anchor(at: box.origin)
+        let moved = canvas.shift
+        canvas.shift = .zero
         content.place(box, &canvas)
+        canvas.shift = moved
+        graph.layout.leave(outside)
     }
 }
 

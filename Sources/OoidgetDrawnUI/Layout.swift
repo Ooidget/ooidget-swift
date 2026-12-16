@@ -6,9 +6,12 @@ final class StackNode: Node {
     let spacing: Double
     let alignment: Alignment
     let parts: [Node]
+    /// What moves it, with all that is in it.
+    private let mover: Mover?
     override var children: [Node] { parts }
 
-    init(axis: Axis, spacing: Double, alignment: Alignment, children: [Node]) {
+    init(axis: Axis, spacing: Double, alignment: Alignment, children: [Node], mover: Mover? = nil) {
+        self.mover = mover
         self.axis = axis
         self.spacing = spacing
         self.alignment = alignment
@@ -67,6 +70,11 @@ final class StackNode: Node {
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        guard let mover else { return arrange(rect, &canvas) }
+        mover.container(rect, &canvas) { arrange($0, &$1) }
+    }
+
+    private func arrange(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let sizes = sizes(Proposal(rect.size), canvas.measure)
         let baselines = zip(parts, sizes).map { $0.baseline($1, canvas.measure) }
         let deepest = baselines.max() ?? 0
@@ -94,8 +102,10 @@ final class StackNode: Node {
 final class ZStackNode: Node {
     let parts: [Node]
     let alignment: Alignment
+    private let mover: Mover?
     override var children: [Node] { parts }
-    init(_ parts: [Node], alignment: Alignment) {
+    init(_ parts: [Node], alignment: Alignment, mover: Mover? = nil) {
+        self.mover = mover
         self.parts = parts
         self.alignment = alignment
     }
@@ -104,6 +114,10 @@ final class ZStackNode: Node {
         return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
     }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        guard let mover else { return arrange(rect, &canvas) }
+        mover.container(rect, &canvas) { arrange($0, &$1) }
+    }
+    private func arrange(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         for part in parts { part.placeAligned(in: rect, alignment, &canvas) }
     }
 }

@@ -143,7 +143,7 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
         for element in data {
             let id = id(element)
             let name = Self.name(id)
-            var nodes = context.child(name).resolve(content(element))
+            var nodes = context.scrollTargets(context.child(name).resolve(content(element)), named: name)
             if !inMenu {
                 let member = Member(site: context.path, name: name)
                 // (in place: no second array for every element)

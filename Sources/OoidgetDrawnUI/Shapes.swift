@@ -193,6 +193,7 @@ final class ShapeNode: Node {
     }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         var style = style ?? AnyShapeStyle(Color.primary)
+        let rect = mover?.frame(rect) ?? rect
         guard rect.width > 0, rect.height > 0 else { return }
         if let mover, style._gradient == nil, style._material == nil, style._radial == nil {
             style = AnyShapeStyle(Color(mover.color(canvas.rgba(style._color, tint: tint))))

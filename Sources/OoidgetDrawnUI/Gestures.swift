@@ -159,15 +159,18 @@ public struct SpatialTapGesture: Gesture {
 final class GestureNode: Wrapper {
     let id: String
     let target = GestureTarget()
-    init(_ content: Node, id: String) {
+    private let mover: Mover
+    init(_ content: Node, id: String, mover: Mover) {
         self.id = id
+        self.mover = mover
         super.init(content)
     }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let target = target
-        let origin = rect.origin
+        let shown = mover.frame(rect)
+        let origin = shown.origin
         func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }
-        canvas.region(id, rect) {
+        canvas.region(id, shown) {
             $0.down = { point in for down in target.downs { down(local(point)) } }
             $0.drag = { point in for move in target.moves { move(local(point)) } }
             $0.up = { point in for up in target.ups { up(local(point)) } }
@@ -179,7 +182,8 @@ final class GestureNode: Wrapper {
 extension View {
     private func gestured<G: Gesture>(_ gesture: G) -> some View {
         wrapped { node, context in
-            let holder = node as? GestureNode ?? GestureNode(node, id: context.path + "/gesture")
+            let holder =
+                node as? GestureNode ?? GestureNode(node, id: context.path + "/gesture", mover: context.placing)
             let memory: GestureMemory = context.graph.storage(
                 context.path + "/gesture-memory", initial: GestureMemory()
             ).value

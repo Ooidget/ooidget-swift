@@ -46,7 +46,8 @@ public struct Menu<Label: View, Content: View>: Primitive {
             environment.menuStyle == .borderlessButton
             || (environment.menuStyle == .button && [.plain, .borderless].contains(environment.buttonStyle._kind))
         button.showsIndicator = environment.menuIndicator != .hidden
-        return [environment.place == .toolbar ? OwnCapsuleNode(button) : button]
+        let moved = MovedNode(button, context.placing)
+        return [environment.place == .toolbar ? OwnCapsuleNode(moved) : moved]
     }
 }
 extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
@@ -174,7 +175,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
             var inner = context.environment
             inner.place = inner.place == .toolbar ? .toolbar : .plain
             let control = SegmentedNode(id: context.path, title: title, segments: segments(parts), environment: inner)
-            return labelled(control, title: title, context.environment)
+            return labelled(MovedNode(control, context.placing), title: title, context.environment)
         }
         let items = options(parts, context.environment)
         let value = items.first { $0.selected }?.title ?? ""
@@ -182,7 +183,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
         let popup = PopupNode(
             id: context.path, label: NamedNode(shown, name: value), items: items, value: value,
             environment: context.environment)
-        return labelled(popup, title: title, context.environment)
+        return labelled(MovedNode(popup, context.placing), title: title, context.environment)
     }
 
     /// The value a part of the content stands for: a tag of its own goes before the one its `ForEach` gave.

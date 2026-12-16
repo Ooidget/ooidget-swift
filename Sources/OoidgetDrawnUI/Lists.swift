@@ -20,6 +20,7 @@ public struct List<SelectionValue: Hashable, Content: View>: Primitive {
         var inner = context.child("list")
         if inner.environment.place != .sidebar { inner.environment.place = .list }
         inner.environment.stackAxis = .vertical
+        inner.environment.scrolling = ScrollBehavior()
         let bound = selection.map { binding in
             ListSelection(
                 isSelected: { ($0.base as? SelectionValue).map { $0 == binding.wrappedValue } ?? false },
@@ -27,8 +28,10 @@ public struct List<SelectionValue: Hashable, Content: View>: Primitive {
         }
         inner.environment.isSelectedTag = bound?.isSelected
         let sections = SectionNode.split(inner.resolve(content))
-        let rows = RowsNode(id: context.path, sections: sections, selection: bound, environment: inner.environment)
-        return [ScrollNode(id: context.path + "/scroll", axis: .vertical, rows)]
+        let rows = RowsNode(
+            id: context.path, sections: sections, selection: bound, environment: inner.environment,
+            mover: context.placing)
+        return [ScrollNode(id: context.path + "/scroll", axis: .vertical, context: context, rows)]
     }
 }
 
@@ -49,7 +52,12 @@ final class RowsNode: Node {
     let sections: [SectionNode]
     let selection: ListSelection?
     let environment: EnvironmentValues
-    init(id: String, sections: [SectionNode], selection: ListSelection?, environment: EnvironmentValues) {
+    /// What a row's motion goes by.
+    private let mover: Mover
+    init(
+        id: String, sections: [SectionNode], selection: ListSelection?, environment: EnvironmentValues, mover: Mover
+    ) {
+        self.mover = mover
         self.id = id
         self.sections = sections
         self.selection = selection
@@ -68,6 +76,7 @@ final class RowsNode: Node {
     private enum Part {
         case header(Node, CGRect)
         case row(Node, CGRect, number: Int)
+        case target([Int], CGRect)
     }
 
     private func layout(_ width: Double, _ measure: TextMeasuring) -> (parts: [Part], height: Double) {
@@ -77,8 +86,9 @@ final class RowsNode: Node {
         var number = 0
         let inner = width - 2 * margin - 2 * metrics.inset
         for (index, section) in sections.enumerated() {
+            if section.header != nil, index > 0 { y += metrics.between }
+            let start = y
             if let header = section.header {
-                if index > 0 { y += metrics.between }
                 let size = header.size(Proposal(width: inner, height: nil), measure)
                 let height = max(Double(size.height), Self.headerHeight)
                 let top = y + (height - Double(size.height)) / 2
@@ -99,6 +109,10 @@ final class RowsNode: Node {
                     .row(row, CGRect(x: margin, y: y, width: width - 2 * margin, height: height), number: number))
                 y += height
                 number += 1
+            }
+            if !section.scrollRequests.isEmpty {
+                parts.append(
+                    .target(section.scrollRequests, CGRect(x: margin, y: start, width: width, height: y - start)))
             }
         }
         return (parts, y + 4)
@@ -132,17 +146,28 @@ final class RowsNode: Node {
         let focused = canvas.interaction.focus == id || canvas.interaction.focus == nil
         for part in layout(Double(rect.width), canvas.measure).parts {
             switch part {
+            case .target(let requests, let frame):
+                canvas.foundScrollTarget(requests, frame.offsetBy(dx: rect.minX, dy: rect.minY))
             case .header(let node, let frame):
                 node.place(frame.offsetBy(dx: rect.minX, dy: rect.minY), &canvas)
             case .row(let node, let relative, let number):
-                place(node, relative.offsetBy(dx: rect.minX, dy: rect.minY), number, focused: focused, &canvas)
+                let frame = relative.offsetBy(dx: rect.minX, dy: rect.minY)
+                let tag = node.find(UnselectableNode.self) == nil ? node.find(TagNode.self)?.tag : nil
+                // (a row that can be selected moves whole, so that what is pressed is what is seen)
+                guard selection != nil, let tag else {
+                    place(node, tag, frame, number, focused: focused, &canvas)
+                    continue
+                }
+                mover.container(frame, &canvas, tag: tag) {
+                    place(node, tag, $0, number, focused: focused, &$1)
+                }
             }
         }
     }
 
-    private func place(_ row: Node, _ frame: CGRect, _ number: Int, focused: Bool, _ canvas: inout PaintCanvas) {
-        let selectable = row.find(UnselectableNode.self) == nil
-        let tag = selectable ? row.find(TagNode.self)?.tag : nil
+    private func place(
+        _ row: Node, _ tag: AnyHashable?, _ frame: CGRect, _ number: Int, focused: Bool, _ canvas: inout PaintCanvas
+    ) {
         let selected = tag.map { selection?.isSelected($0) ?? false } ?? false
         if environment.alternatingRows, number % 2 == 1 {
             canvas.fill(frame, canvas.pick((0x000000, 0.035), (0xffffff, 0.04)), radius: 5)
@@ -165,9 +190,18 @@ final class RowsNode: Node {
                 }
             }
         }
+        // (a `scrollTo` shows the whole row, not only what is in it)
+        if let target = row.scrollTarget { canvas.foundScrollTarget(target.requests, frame) }
         canvas.element("row", row.words, frame, selected: selected)
         if selected, focused { canvas.emphasis = .white }
         row.placeAligned(in: frame.insetBy(dx: metrics.inset, dy: 0), .leading, &canvas)
         canvas.emphasis = nil
+    }
+}
+
+extension Node {
+    /// The mark of a `scrollTo` on this node itself, whatever else is around it.
+    fileprivate var scrollTarget: ScrollTargetNode? {
+        self as? ScrollTargetNode ?? (self as? Wrapper)?.content.scrollTarget
     }
 }

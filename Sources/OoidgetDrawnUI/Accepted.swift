@@ -41,12 +41,6 @@ public struct SymbolEffectOptions: Sendable {
     public func speed(_ speed: Double) -> SymbolEffectOptions { self }
 }
 
-public struct ScrollAnchorRole: Sendable {
-    public static let initialOffset = ScrollAnchorRole()
-    public static let sizeChanges = ScrollAnchorRole()
-    public static let alignment = ScrollAnchorRole()
-}
-
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
@@ -141,11 +135,6 @@ extension View {
     { environment(changing: { _ in }) }
     /// Accepted: symbols are drawn in one colour.
     public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(changing: { _ in }) }
-    /// Accepted: scroll views start at their top.
-    public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { environment(changing: { _ in }) }
-    public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
-        environment(changing: { _ in })
-    }
     public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { environment(changing: { _ in }) }
     /// Accepted: a list or a field leaves on Escape by its own rules.
     public func onExitCommand(perform action: (@MainActor () -> Void)?) -> some View { environment(changing: { _ in }) }

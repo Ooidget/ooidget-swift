@@ -50,11 +50,10 @@ public struct Toggle<Label: View>: Primitive {
                 environment.place == .toolbar ? Color.white : Color.accentColor)
         }
         content.environment.place = .plain
-        return [
-            ToggleNode(
-                id: context.path, label: content.single(label), kind: kind, on: isOn.wrappedValue,
-                environment: environment, flip: flip)
-        ]
+        let toggle = ToggleNode(
+            id: context.path, label: content.single(label), kind: kind, on: isOn.wrappedValue,
+            environment: environment, flip: flip)
+        return [MovedNode(toggle, context.placing)]
     }
 }
 extension Toggle where Label == Text {

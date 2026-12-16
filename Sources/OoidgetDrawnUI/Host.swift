@@ -89,6 +89,16 @@ public struct RenderedFrame {
         self.size = size
         isDark = dark
         measure = HostTextMeasure(application)
+        later = { [weak application] seconds, done in
+            do {
+                let ms = max(1, Int((seconds * 1000).rounded(.up)))
+                let timer = try application?.startTimer(ms: ms) { MainActor.assumeIsolated(done) }
+                return { timer?.cancel() }
+            } catch {
+                _Desktop._report("a scroll view is not told its scrolling is over: \(error)")
+                return {}
+            }
+        }
         graph.changed = { [weak self] in self?.wasChanged() }
         interaction.changed = { [weak self] in self?.wasChanged() }
         interaction.chooseFiles = { types, multiple, done in
@@ -248,16 +258,50 @@ public struct RenderedFrame {
         return asked
     }
 
+    /// What the last pass's scroll views have to tell their callbacks.
+    private var scrollObservations: [@MainActor () -> Void] = []
+    /// The callbacks never came to rest.
+    private(set) var saidScrollUnsettled = false
+
+    /// Runs something after some seconds, and gives what calls that off. (A test puts its own in.)
+    var later: (@MainActor (Double, @escaping @MainActor () -> Void) -> @MainActor () -> Void)?
+    /// The frame asked for when the first turning wheel is due to rest.
+    private var wheelRest: (due: Double, cancel: @MainActor () -> Void)?
+
+    /// One frame when a wheel's scrolling is over, for its callbacks to be told: none are drawn until then.
+    private func awaitWheelRest() {
+        let due = interaction.wheeled.values.min()
+        guard due != wheelRest?.due else { return }
+        wheelRest?.cancel()
+        wheelRest = nil
+        guard let due, let later else { return }
+        let cancel = later(due - graph.now) { [weak self] in
+            self?.wheelRest = nil
+            self?.changed?()
+        }
+        wheelRest = (due, cancel)
+    }
+
     private func settled() -> RenderedFrame {
         var frame = pass()
-        for _ in 0..<Self.settleLimit where !graph.afterRender.isEmpty {
-            let pending = graph.afterRender
-            graph.afterRender = []
+        // (whether the last callbacks told changed something, so that there is more to tell them)
+        var restless = false
+        for _ in 0..<Self.settleLimit where !graph.afterRender.isEmpty || !scrollObservations.isEmpty {
+            // (the scroll callbacks wait for what the frame asked to have run, which may scroll: they hear of a
+            //  frame that stands)
+            let told = graph.afterRender.isEmpty
+            let pending = told ? scrollObservations : graph.afterRender
+            if told { scrollObservations = [] } else { graph.afterRender = [] }
             let before = graph.changes
             for action in pending { action() }
+            if told { restless = graph.changes != before }
             if graph.changes != before { frame = pass() }
         }
         if !graph.afterRender.isEmpty { sayUnsettled() }
+        if restless, !scrollObservations.isEmpty, !saidScrollUnsettled {
+            saidScrollUnsettled = true
+            _Desktop._report("a scroll callback's action tried to update multiple times per frame")
+        }
         return frame
     }
 
@@ -285,12 +329,25 @@ public struct RenderedFrame {
         pass.animation = deferred ?? Transactions.animation
         deferred = nil
         graph.beginRender()
+        interaction.seeking = interaction.scrollRequests
+        interaction.scrollRequests = []
         withObservationTracking {
             _ = frames.count
             draw(pass, environment, &canvas)
         } onChange: {
             signal.raise()
         }
+        // (what was for a scroll view that was not placed is for none)
+        interaction.scrollAnimations = [:]
+        // (a scroll view asked to move is drawn where it was: the frame is made again)
+        if interaction.meetScrollRequests(canvas.scrollTargets) {
+            graph.afterRender.append { [graph] in graph.invalidate() }
+        }
+        interaction.seeking = []
+        scrollObservations = canvas.scrollObservations
+        // (a scroll view that went while a wheel turned it has no more to say)
+        interaction.wheeled = interaction.wheeled.filter { $0.value.isFinite && $0.value > graph.now }
+        awaitWheelRest()
         graph.drewFrame(canvas.painter.bytes, canvas.pictures)
         graph.endRender()
         // (menus read what was focused a frame ago: another frame when what is published has changed)
@@ -365,6 +422,8 @@ public struct RenderedFrame {
     public func close() {
         closed = true
         graph.close()
+        interaction.wheeled = [:]
+        awaitWheelRest()
         moving?(false)
     }
 

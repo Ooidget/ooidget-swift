@@ -369,11 +369,14 @@ final class TextNode: Node {
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        // (the lines are those of the box it is going to: a text is not wrapped anew on the way)
+        let width = Double(rect.width)
+        let rect = mover?.frame(rect) ?? rect
         guard !canvas.isOutOfSight(rect) else { return }
-        let lines = lines(Double(rect.width), canvas.measure)
+        let lines = lines(width, canvas.measure)
         let base = environment.foreground?._color ?? .primary
         for (index, line) in lines.enumerated() {
-            let free = Double(rect.width) - width(line, canvas.measure)
+            let free = width - self.width(line, canvas.measure)
             let shift =
                 environment.textAlignment == .center ? free / 2 : environment.textAlignment == .trailing ? free : 0
             let top = Double(rect.minY) + lineHeight * Double(index)

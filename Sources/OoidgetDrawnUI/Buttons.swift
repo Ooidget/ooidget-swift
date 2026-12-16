@@ -104,15 +104,18 @@ public struct Button<Label: View>: Primitive {
         if !environment.isEnabled { run = {} }
         if let style = environment.customButtonStyle {
             let node = styled(style, pressed: pressed, context)
-            return [ButtonNode(id: id, label: node, chrome: .custom, role: role, environment: environment, action: run)]
+            let button = ButtonNode(
+                id: id, label: node, chrome: .custom, role: role, environment: environment, action: run)
+            button.mover = context.placing
+            return [button]
         }
         let chrome = chrome(in: environment)
         let content = labelContext(context, chrome: chrome)
-        return [
-            ButtonNode(
-                id: id, label: content.single(label), chrome: chrome, role: role, environment: environment, action: run,
-                prominentContent: { content.with { $0.foreground = AnyShapeStyle(Color.white) }.single(label) })
-        ]
+        let button = ButtonNode(
+            id: id, label: content.single(label), chrome: chrome, role: role, environment: environment, action: run,
+            prominentContent: { content.with { $0.foreground = AnyShapeStyle(Color.white) }.single(label) })
+        button.mover = context.placing
+        return [button]
     }
 
     private func chrome(in environment: EnvironmentValues) -> ButtonChrome {
@@ -170,6 +173,7 @@ final class ButtonNode: Node {
     let environment: EnvironmentValues
     let action: @MainActor () -> Void
     var shortcut: KeyboardShortcut?
+    var mover: Mover?
     private let prominentContent: (@MainActor () -> Node)?
     private lazy var inverted = prominentContent?()
 
@@ -277,7 +281,7 @@ final class ButtonNode: Node {
     }
 
     /// The chrome and the label, as the pointer is on them.
-    private func drawFace(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+    private func drawFace(_ rect: CGRect, laidOutIn size: CGSize, _ canvas: inout PaintCanvas) {
         let hovered = canvas.interaction.hovered.contains(id)
         let pressed = canvas.interaction.pressed == id && hovered
         let prominent = chrome == .prominent || (chrome == .bordered && shortcut == .defaultAction)
@@ -285,17 +289,24 @@ final class ButtonNode: Node {
         let faded = chrome == .borderless && pressed
         if faded { canvas.painter.pushOpacity(0.6) }
         let content = prominent ? inverted ?? label : label
-        content.placeAligned(in: rect.insetBy(dx: round ? 0 : padding.x, dy: 0), .center, &canvas)
+        let inset = round ? 0 : padding.x
+        let words = content.size(Proposal(width: max(0, size.width - 2 * inset), height: size.height), canvas.measure)
+        content.place(
+            CGRect(
+                x: rect.midX - words.width / 2, y: rect.midY - words.height / 2, width: words.width,
+                height: words.height), &canvas)
         if faded { canvas.painter.popOpacity() }
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let size = rect.size
+        let rect = mover?.frame(rect) ?? rect
         // (a bordered button's label is words and symbols; a custom one may hold anything)
         if bordered, canvas.isOutOfSight(rect) { return }
         let enabled = environment.isEnabled
         let dimmed = !enabled && chrome != .custom
         if dimmed { canvas.painter.pushOpacity(0.4) }
-        drawFace(rect, &canvas)
+        drawFace(rect, laidOutIn: size, &canvas)
         if dimmed { canvas.painter.popOpacity() }
         canvas.region(id, rect) {
             $0.press = enabled ? action : nil
@@ -316,11 +327,11 @@ public struct Link<Label: View>: Primitive {
         let open = context.environment.openURL
         let url = destination
         let content = context.child("label").with { $0.foreground = AnyShapeStyle(Color.accentColor) }.single(label)
-        return [
-            ButtonNode(
-                id: context.path, label: content, chrome: .plain, role: nil, environment: context.environment,
-                action: { open(url) })
-        ]
+        let link = ButtonNode(
+            id: context.path, label: content, chrome: .plain, role: nil, environment: context.environment,
+            action: { open(url) })
+        link.mover = context.placing
+        return [link]
     }
 }
 extension Link where Label == Text {

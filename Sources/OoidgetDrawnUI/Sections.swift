@@ -5,6 +5,8 @@ final class SectionNode: Node {
     let header: Node?
     let rows: [Node]
     let footer: Node?
+    /// The `scrollTo`s that ask for this section.
+    var scrollRequests: [Int] = []
     init(header: Node?, rows: [Node], footer: Node?) {
         self.header = header
         self.rows = rows
@@ -112,8 +114,9 @@ public struct Form<Content: View>: Primitive {
         var inner = context.child("form")
         inner.environment.place = .form
         inner.environment.stackAxis = .vertical
+        inner.environment.scrolling = ScrollBehavior()
         let sections = SectionNode.split(inner.resolve(content))
-        return [ScrollNode(id: context.path, axis: .vertical, GroupedNode(sections))]
+        return [ScrollNode(id: context.path, axis: .vertical, context: context, GroupedNode(sections))]
     }
 }
 
@@ -135,6 +138,7 @@ final class GroupedNode: Node {
     private struct Layout {
         var boxes: [(frame: CGRect, separators: [Double])] = []
         var blocks: [Block] = []
+        var targets: [(requests: [Int], frame: CGRect)] = []
         var height = 0.0
     }
 
@@ -151,6 +155,7 @@ final class GroupedNode: Node {
         }
         for (index, section) in sections.enumerated() {
             if index > 0 { y += Self.between(section) }
+            let start = y
             if let header = section.header { y += add(header, inner, x: Self.margin + Self.inset) + Self.headerGap }
             let top = y
             var separators: [Double] = []
@@ -174,6 +179,10 @@ final class GroupedNode: Node {
                 y += Self.footerGap
                 y += add(footer, inner, x: Self.margin + Self.inset)
             }
+            if !section.scrollRequests.isEmpty {
+                let frame = CGRect(x: Self.margin, y: start, width: outer, height: y - start)
+                layout.targets.append((section.scrollRequests, frame))
+            }
         }
         layout.height = y + Self.margin
         return layout
@@ -186,6 +195,9 @@ final class GroupedNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let layout = layout(Double(rect.width), canvas.measure)
+        for target in layout.targets {
+            canvas.foundScrollTarget(target.requests, target.frame.offsetBy(dx: rect.minX, dy: rect.minY))
+        }
         for box in layout.boxes {
             let frame = box.frame.offsetBy(dx: rect.minX, dy: rect.minY)
             canvas.fill(frame, canvas.pick((0x000000, 0.031), (0xffffff, 0.031)), radius: 12)

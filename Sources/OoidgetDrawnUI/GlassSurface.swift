@@ -82,16 +82,20 @@ extension PaintCanvas {
 final class GlassNode: Wrapper {
     let glass: Glass
     let shape: any Shape
+    private let mover: Mover
 
-    init(_ content: Node, glass: Glass, shape: any Shape) {
+    init(_ content: Node, glass: Glass, shape: any Shape, mover: Mover) {
+        self.mover = mover
         self.glass = glass
         self.shape = shape
         super.init(content)
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let shown = mover.frame(rect)
         if !glass.isIdentity {
-            canvas.backdrop(Outline(shape, in: rect), .glass(glass, dark: canvas.appearance._isDark, size: rect.size))
+            let outline = Outline(shape, in: shown)
+            canvas.backdrop(outline, .glass(glass, dark: canvas.appearance._isDark, size: shown.size))
         }
         content.place(rect, &canvas)
     }

@@ -29,6 +29,14 @@ struct OpenMenu {
     var focusReported: [String: Bool] = [:]
     var edits: [String: TextEdit] = [:]
     var scrolls: [String: CGPoint] = [:]
+    /// The `scrollTo`s asked for since the last frame, those the frame being made looks for, and by what a scroll view
+    /// they move gets there.
+    var scrollRequests: [ScrollRequest] = []
+    var seeking: [ScrollRequest] = []
+    var scrollAnimations: [String: Animation?] = [:]
+    var saidSecondScrollView = false
+    /// The scroll views a wheel is turning, each until when it is taken to be.
+    var wheeled: [String: Double] = [:]
     /// The menu that is open; the one closed or replaced is told once.
     var menu: OpenMenu? {
         didSet {

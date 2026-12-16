@@ -486,19 +486,6 @@ final class FitNode: Node {
     }
 }
 
-// MARK: Scrolling to a view
-
-/// Scrolls to a view by its id: not done here yet, a scroll view keeps where it is.
-@MainActor public struct ScrollViewProxy {
-    public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) {}
-}
-
-public struct ScrollViewReader<Content: View>: View {
-    let content: (ScrollViewProxy) -> Content
-    public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content }
-    public var body: some View { content(ScrollViewProxy()) }
-}
-
 // MARK: Presenting and changing
 
 extension View {

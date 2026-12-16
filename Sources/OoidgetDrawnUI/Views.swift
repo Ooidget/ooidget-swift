@@ -8,7 +8,11 @@ private let defaultSpacing: CGFloat = 8
     _ axis: Axis, _ spacing: CGFloat?, _ alignment: Alignment, _ content: any View, _ context: Context
 ) -> [Node] {
     let children = context.with { $0.stackAxis = axis }.resolve(content)
-    return [StackNode(axis: axis, spacing: Double(spacing ?? defaultSpacing), alignment: alignment, children: children)]
+    return [
+        StackNode(
+            axis: axis, spacing: Double(spacing ?? defaultSpacing), alignment: alignment, children: children,
+            mover: context.placing)
+    ]
 }
 
 public struct HStack<Content: View>: Primitive {
@@ -47,7 +51,9 @@ public struct ZStack<Content: View>: Primitive {
         self.alignment = alignment
         self.content = content()
     }
-    func nodes(_ context: Context) -> [Node] { [ZStackNode(context.resolve(content), alignment: alignment)] }
+    func nodes(_ context: Context) -> [Node] {
+        [ZStackNode(context.resolve(content), alignment: alignment, mover: context.placing)]
+    }
 }
 
 /// Views as one, to a modifier or a builder; their container lays them out.
@@ -69,7 +75,8 @@ public struct Divider: Primitive {
     public init() {}
     func nodes(_ context: Context) -> [Node] {
         if context.environment.collectsItems { return [ItemNode(MenuItem())] }
-        return [DividerNode(across: context.environment.stackAxis ?? .vertical)]
+        let line = DividerNode(across: context.environment.stackAxis ?? .vertical)
+        return [MovedNode(line, context.placing)]
     }
 }
 
@@ -116,12 +123,14 @@ public struct Image: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let environment = context.environment
         if let picture {
-            return [PictureNode(image: picture.image, natural: picture.size, resizable: isResizable)]
+            let node = PictureNode(image: picture.image, natural: picture.size, resizable: isResizable)
+            return [MovedNode(node, context.placing)]
         }
         return [
             SymbolNode(
                 name: symbol, size: (environment.font ?? .body).size,
-                color: environment.foreground?._color ?? .primary, tint: environment.tint)
+                color: environment.foreground?._color ?? .primary, tint: environment.tint,
+                mover: context.placing)
         ]
     }
 }
@@ -189,11 +198,13 @@ final class SymbolNode: Node {
     let font: Double
     let color: Color
     let tint: Color?
-    init(name: String, size: Double, color: Color, tint: Color?) {
+    let mover: Mover?
+    init(name: String, size: Double, color: Color, tint: Color?, mover: Mover? = nil) {
         self.name = name
         font = size
         self.color = color
         self.tint = tint
+        self.mover = mover
     }
     /// The side of the square a stand-in is drawn on at a point size: a line of text's height.
     static func side(_ font: Double) -> Double { (font * 1.2).rounded() }
@@ -208,6 +219,7 @@ final class SymbolNode: Node {
     }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { room }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let rect = mover?.frame(rect) ?? rect
         // (the drawing keeps its own square, which may reach past a narrow room, and shrinks only with the room)
         let room = room
         let drawn = Self.side(font) * min(1, Double(rect.width / room.width), Double(rect.height / room.height))
@@ -375,9 +387,10 @@ struct Spinner: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let side = context.environment.controlSize == .small ? 12.0 : 20.0
         let size: @MainActor (Proposal, TextMeasuring) -> CGSize = { _, _ in CGSize(width: side, height: side) }
+        let placing = context.placing
         return [
             DrawnNode(size) { rect, canvas in
-                canvas.fill(rect, canvas.rgba(.quaternary), radius: side / 2)
+                canvas.fill(placing.frame(rect), canvas.rgba(.quaternary), radius: side / 2)
             }
         ]
     }
@@ -441,7 +454,8 @@ extension View {
         guard let label = node as? LabelNode, let row = label.content as? StackNode, row.axis == .horizontal,
             row.children.count == 2, let symbol = row.children[0].find(SymbolNode.self)
         else { return node }
-        let large = SymbolNode(name: symbol.name, size: 36, color: symbol.color, tint: symbol.tint)
+        let large = SymbolNode(
+            name: symbol.name, size: 36, color: symbol.color, tint: symbol.tint, mover: symbol.mover)
         return label.arranged(
             StackNode(axis: .vertical, spacing: 20, alignment: .center, children: [large, row.children[1]]))
     }

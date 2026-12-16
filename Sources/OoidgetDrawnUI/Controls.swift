@@ -60,9 +60,10 @@ public struct Slider<Label: View>: Primitive {
                     $0.up = { _ in editing?(false) }
                 }
             })
-        if context.environment.labelsHidden { return [slider] }
+        let moved = MovedNode(slider, context.placing)
+        if context.environment.labelsHidden { return [moved] }
         let words = context.child("label").single(label)
-        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [words, slider])]
+        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [words, moved])]
     }
 }
 extension Slider where Label == EmptyView {
@@ -298,6 +299,7 @@ public struct Canvas<Symbols: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         let renderer = renderer
         let tint = context.environment.tint
+        let placing = context.placing
         return [
             DrawnNode(
                 { proposal, _ in
@@ -306,6 +308,7 @@ public struct Canvas<Symbols: View>: Primitive {
                         height: proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? 10)
                 },
                 { rect, canvas in
+                    let rect = placing.frame(rect)
                     var drawing = GraphicsContext()
                     renderer(&drawing, rect.size)
                     canvas.clipped(rect) { canvas in

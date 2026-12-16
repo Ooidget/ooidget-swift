@@ -1,7 +1,7 @@
 /// How a change goes from the old value to the new: a timing curve over a duration, or a spring. The constants are
 /// SwiftUI's, and are checked against its recorded curves (Tests/OoidgetDrawnUITests/Animations).
-public struct Animation: Sendable, Equatable {
-    enum Timing: Sendable, Equatable {
+public struct Animation: Sendable, Hashable {
+    enum Timing: Sendable, Hashable {
         /// A cubic Bézier from (0, 0) to (1, 1), over a duration.
         case curve(x1: Double, y1: Double, x2: Double, y2: Double, duration: Double)
         /// SwiftUI's spring by `response` and damping: a unit mass stepped in time (`FluidSpring`). A change made
@@ -11,7 +11,7 @@ public struct Animation: Sendable, Equatable {
         case physical(omega: Double, ratio: Double, velocity: Double)
     }
 
-    struct Repeat: Sendable, Equatable {
+    struct Repeat: Sendable, Hashable {
         /// Nil repeats for ever.
         var count: Int?
         var autoreverses: Bool

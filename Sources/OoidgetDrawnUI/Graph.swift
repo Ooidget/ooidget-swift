@@ -25,6 +25,8 @@ import OoidgetAppKit
     /// Counts the frames begun.
     private var asking = 0
     private var presences: [String: Presence] = [:]
+    /// Views moved or resized by layout alone.
+    var layout = LayoutMotions()
     /// Where views with a transition began to come in this frame: those inside come with them.
     private var entering: [String] = []
 
@@ -59,7 +61,7 @@ import OoidgetAppKit
     /// Whether anything is still moving, so that another frame is wanted.
     var isAnimating: Bool {
         motions.values.contains { $0.motion.isMoving } || presences.values.contains { $0.leaving || $0.motion.isMoving }
-            || fades.values.contains { $0.motion.isMoving }
+            || fades.values.contains { $0.motion.isMoving } || layout.isMoving
     }
 
     /// Where the value kept as `key` is now on its way to `target`, going by `animation` if that is new.
@@ -339,6 +341,7 @@ import OoidgetAppKit
 
     func beginRender() {
         asking += 1
+        if !measuring { layout.begin() }
         visited = []
         scopes = []
         entering = []
@@ -364,6 +367,7 @@ import OoidgetAppKit
         states = states.filter { visited.contains($0.key) }
         seen = seen.filter { visited.contains($0.key) }
         motions = motions.filter { $0.value.asked == asking }
+        layout.end()
         // (a transition moves on whether or not its view was drawn, or one out of sight would never be over)
         for key in presences.keys where visited.contains(key) {
             _ = presences[key]?.motion.value(at: now)
@@ -394,6 +398,7 @@ import OoidgetAppKit
         present = [:]
         for disappeared in leaving { disappeared() }
         motions = [:]
+        layout = LayoutMotions()
         presences = [:]
         fades = [:]
         membersBefore = [:]
