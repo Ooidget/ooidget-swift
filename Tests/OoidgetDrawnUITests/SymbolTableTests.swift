@@ -25,7 +25,9 @@ import Testing
         // (sorted by size; a row of a size of nothing or not nine numbers long is left out)
         #expect(plus.inks.map(\.size) == [12, 13])
         #expect(plus.inks[1].box == CGRect(x: 1.875, y: 1, width: 10.125, height: 11))
-        #expect(plus.inks[1].alignX == 0 && plus.inks[1].alignWidth == 13.5 && plus.inks[1].image == CGSize(width: 14, height: 13))
+        #expect(
+            plus.inks[1].alignX == 0 && plus.inks[1].alignWidth == 13.5
+                && plus.inks[1].image == CGSize(width: 14, height: 13))
     }
 
     private func drawing(stroked: CGRect? = nil, filled: CGRect? = nil, inks: [SymbolInk]) -> SymbolDrawing {
@@ -37,7 +39,9 @@ import Testing
         var found = CGRect.null
         if let b = drawing.strokedBox {
             let (a, c) = (placed.point(b.minX, b.minY, in: box), placed.point(b.maxX, b.maxY, in: box))
-            found = found.union(CGRect(x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y).insetBy(dx: -placed.line / 2, dy: -placed.line / 2))
+            found = found.union(
+                CGRect(x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y).insetBy(
+                    dx: -placed.line / 2, dy: -placed.line / 2))
         }
         if let b = drawing.filledBox {
             let (a, c) = (placed.point(b.minX, b.minY, in: box), placed.point(b.maxX, b.maxY, in: box))
@@ -47,7 +51,9 @@ import Testing
     }
 
     @MainActor @Test func aStrokedDrawingsInkWithItsRealStrokeHasTheMeasuredArea() {
-        let row = SymbolInk(size: 13, image: CGSize(width: 14, height: 13), box: CGRect(x: 2, y: 1, width: 10, height: 10), alignX: 0, alignWidth: 13.5)
+        let row = SymbolInk(
+            size: 13, image: CGSize(width: 14, height: 13), box: CGRect(x: 2, y: 1, width: 10, height: 10), alignX: 0,
+            alignWidth: 13.5)
         let made = drawing(stroked: CGRect(x: 0, y: 0, width: 10, height: 10), inks: [row])
         // (13 points sit in a square of 16)
         let square = CGRect(x: 0, y: 0, width: 16, height: 16)
@@ -62,13 +68,16 @@ import Testing
     }
 
     @MainActor @Test func filledShapesAreMeasuredAsTheyAreAndTheUnionIsFitted() {
-        let row = SymbolInk(size: 13, image: CGSize(width: 14, height: 13), box: CGRect(x: 1, y: 1, width: 12, height: 10))
+        let row = SymbolInk(
+            size: 13, image: CGSize(width: 14, height: 13), box: CGRect(x: 1, y: 1, width: 12, height: 10))
         let filled = drawing(filled: CGRect(x: 0, y: 0, width: 24, height: 20), inks: [row])
         let square = CGRect(x: 0, y: 0, width: 16, height: 16)
         var ink = inkBox(filled, filled.placement(inSquare: square), in: square)
         #expect(abs(ink.width - 12) < 1e-6 && abs(ink.height - 10) < 1e-6)
         // (a stroked part beyond the filled one grows the box by the line; the area is the measured one)
-        let both = drawing(stroked: CGRect(x: 0, y: 0, width: 24, height: 20), filled: CGRect(x: 4, y: 4, width: 4, height: 4), inks: [row])
+        let both = drawing(
+            stroked: CGRect(x: 0, y: 0, width: 24, height: 20), filled: CGRect(x: 4, y: 4, width: 4, height: 4),
+            inks: [row])
         let placed = both.placement(inSquare: square)
         ink = inkBox(both, placed, in: square)
         #expect(abs((ink.width * ink.height).squareRoot() - (12.0 * 10).squareRoot()) < 1e-6)
@@ -76,7 +85,9 @@ import Testing
 
     @MainActor @Test func anImageIsCenteredByItsImageAndASquareByTheAlignmentRect() {
         // (a badge overhangs: the image is 18 wide, the alignment rect 14 of it from x 1; the ink is the image's)
-        let row = SymbolInk(size: 13, image: CGSize(width: 18, height: 14), box: CGRect(x: 1, y: 1, width: 16, height: 12), alignX: 1, alignWidth: 14)
+        let row = SymbolInk(
+            size: 13, image: CGSize(width: 18, height: 14), box: CGRect(x: 1, y: 1, width: 16, height: 12), alignX: 1,
+            alignWidth: 14)
         let made = drawing(filled: CGRect(x: 0, y: 0, width: 16, height: 12), inks: [row])
         let square = CGRect(x: 0, y: 0, width: 16, height: 16)
         let bySquare = inkBox(made, made.placement(inSquare: square), in: square)
@@ -88,7 +99,10 @@ import Testing
     }
 
     @MainActor @Test func theNearestMeasuredSizeIsScaledAndAnUnmeasuredDrawingFillsItsSquare() {
-        let rows = [12.0].map { SymbolInk(size: $0, image: CGSize(width: $0, height: $0), box: CGRect(x: 1, y: 1, width: $0 - 2, height: $0 - 2)) }
+        let rows = [12.0].map {
+            SymbolInk(
+                size: $0, image: CGSize(width: $0, height: $0), box: CGRect(x: 1, y: 1, width: $0 - 2, height: $0 - 2))
+        }
         let made = drawing(filled: CGRect(x: 0, y: 0, width: 10, height: 10), inks: rows)
         // (a square of 14 is a 12 point line of text's, and one of 7 half of it: the same row at half the size)
         #expect(abs(made.placement(inSquare: CGRect(x: 0, y: 0, width: 14, height: 14)).scale - 1) < 1e-6)
