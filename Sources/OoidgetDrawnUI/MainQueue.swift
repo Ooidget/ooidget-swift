@@ -41,9 +41,6 @@ enum MainQueue {
                 done.signal()
             }) {
                 done.wait()
-                // (the host takes posted work before it paints: with work still queued, the next turn is posted a
-                //  moment later, so that a frame that waits is painted first)
-                usleep(1000)
                 while poll(&waited, 1, -1) < 0 {
                     guard errno == EINTR else {
                         FileHandle.standardError.write(

@@ -75,37 +75,76 @@ public enum _CGPictures {
 extension CGImage {
     /// The picture as an uncompressed 32-bit TGA, straight alpha, rows from the top: no compression, so it is made and
     /// read in about the time a copy takes. Nil for a picture wider or taller than a TGA holds.
+    ///
+    /// A live picture is made into one at each change, so this is written to be quick without optimization too: a debug
+    /// build's checks on closures and buffers made a pixel-by-pixel copy take 80 ms a megapixel.
     public func _tgaFile() -> Data? {
         guard width <= 65535, height <= 65535, let layout = Bitmap.Layout(bitmapInfo) else { return nil }
+        // (the rows are read straight from memory: a picture with fewer pixels than it says is no picture)
+        guard width > 0, height > 0, pixels.count >= (height - 1) * bytesPerRow + width * 4 else { return nil }
         var file = Data(count: 18 + width * height * 4)
         file.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
             let header: [UInt8] = [
                 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(width & 255), UInt8(width >> 8), UInt8(height & 255),
                 UInt8(height >> 8), 32, 0x28,
             ]
-            for (index, byte) in header.enumerated() { out[index] = byte }
+            out.copyBytes(from: header)
             pixels.withUnsafeBufferPointer { from in
-                var to = 18
+                guard let pixels = from.baseAddress else { return }
+                let rows = out.bindMemory(to: UInt8.self).baseAddress! + header.count
                 for y in 0..<height {
-                    var at = y * bytesPerRow
-                    for _ in 0..<width {
-                        let alpha = layout.skipsAlpha ? 255 : Int(from[at + layout.alpha])
-                        func part(_ index: Int) -> UInt8 {
-                            let value = Int(from[at + index])
-                            guard !layout.skipsAlpha, alpha < 255 else { return UInt8(value) }
-                            return alpha == 0 ? 0 : UInt8(min(255, (value * 255 + alpha / 2) / alpha))
-                        }
-                        out[to] = part(layout.blue)
-                        out[to + 1] = part(layout.green)
-                        out[to + 2] = part(layout.red)
-                        out[to + 3] = UInt8(alpha)
-                        to += 4
-                        at += 4
-                    }
+                    Self.writeRow(rows + y * width * 4, from: pixels + y * bytesPerRow, count: width * 4, layout)
                 }
             }
         }
         return file
+    }
+
+    /// A row of `count` bytes into a TGA's order (blue, green, red, alpha), its colors straight.
+    private static func writeRow(
+        _ to: UnsafeMutablePointer<UInt8>, from: UnsafePointer<UInt8>, count: Int, _ layout: Bitmap.Layout
+    ) {
+        let (blue, green, red, alpha) = (layout.blue, layout.green, layout.red, layout.alpha)
+        // (in the file's order already, as what a GPU draws is: copied whole)
+        if (blue, green, red, alpha) == (0, 1, 2, 3) {
+            to.update(from: from, count: count)
+        } else {
+            var at = 0
+            while at < count {
+                to[at] = from[at + blue]
+                to[at + 1] = from[at + green]
+                to[at + 2] = from[at + red]
+                to[at + 3] = from[at + alpha]
+                at &+= 4
+            }
+        }
+        // (then only what is not opaque is made straight)
+        let skipsAlpha = layout.skipsAlpha
+        var at = 0
+        while at < count {
+            let cover = to[at + 3]
+            if cover != 255 {
+                if skipsAlpha {
+                    to[at + 3] = 255
+                } else if cover == 0 {
+                    // (all around a shape: no loop and no division for it)
+                    to[at] = 0
+                    to[at + 1] = 0
+                    to[at + 2] = 0
+                } else {
+                    let cover = Int(cover)
+                    to[at] = straight(to[at], cover)
+                    to[at + 1] = straight(to[at + 1], cover)
+                    to[at + 2] = straight(to[at + 2], cover)
+                }
+            }
+            at &+= 4
+        }
+    }
+
+    /// A premultiplied channel of a pixel as covered as `cover` (1...254), straight.
+    private static func straight(_ value: UInt8, _ cover: Int) -> UInt8 {
+        UInt8(min(255, (Int(value) * 255 + cover / 2) / cover))
     }
 
     /// A name made of the picture's size, layout and pixels: equal for pictures that are the same, whatever object holds

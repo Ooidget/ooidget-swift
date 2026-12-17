@@ -1,0 +1,326 @@
+diff --git a/ooidget-native/app/CMakeLists.txt b/ooidget-native/app/CMakeLists.txt
+--- a/ooidget-native/app/CMakeLists.txt
++++ b/ooidget-native/app/CMakeLists.txt
+@@ -192,6 +192,8 @@
+     add_executable(ooidget_app_post_queue_tests tests/PostQueueTest.cpp)
+     target_include_directories(ooidget_app_post_queue_tests PRIVATE src)
+     add_test(NAME ooidget_app_post_queue_tests COMMAND ooidget_app_post_queue_tests)
++    # (the window layer's timers heard while its queue never empties, no window)
++    ooidget_app_internal_test(ooidget_app_loop_timer_tests tests/LoopTimerTest.cpp)
+     add_executable(ooidget_app_timers_tests tests/TimersTest.cpp src/Timers.cpp)
+     target_include_directories(ooidget_app_timers_tests PRIVATE src)
+     target_link_libraries(ooidget_app_timers_tests PRIVATE Threads::Threads)
+diff --git a/ooidget-native/app/src/App.cpp b/ooidget-native/app/src/App.cpp
+--- a/ooidget-native/app/src/App.cpp
++++ b/ooidget-native/app/src/App.cpp
+@@ -393,8 +393,8 @@
+     if (slotFrameAsked.exchange(true)) return;
+     const std::weak_ptr<int> still = alive;
+     const bool posted = app->post([this, still] {
+-        if (still.expired()) return;
+-        slotFrameAsked = false;
++        // (a frame painted since the fill has shown it: nothing to ask for)
++        if (still.expired() || !slotFrameAsked.exchange(false)) return;
+         if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
+     });
+     if (!posted) slotFrameAsked = false;   // (no window to wake: none to draw on)
+@@ -486,6 +486,7 @@
+ // The frame drawn and shown: a window of draw lists alone again only where they changed
+ void OoWindow::paintChanges()
+ {
++    slotFrameAsked = false;   // (this frame shows what the slots hold now)
+     Painted now;
+     const auto lists = tooltip.shown() || animation.on ? std::nullopt : slotFills.onlyLists();
+     if (lists) {
+@@ -1001,7 +1002,12 @@
+     case WM_GETMINMAXINFO: minimumSize(*reinterpret_cast<MINMAXINFO*>(lp)); return 0;
+     case WM_PAINT: paint(); return 0;
+     case WM_TIMER: timer(wp); return 0;
+-    case kPosted: app->runPosted(); return 0;
++    case kPosted: {
++        OoApp* const running = app;   // (the work may close this window)
++        running->runPosted();
++        running->paintWaiting();
++        return 0;
++    }
+     case WM_CLOSE:
+         if (surfaceGone(wp) || mayClose()) close();
+         return 0;
+@@ -1144,7 +1150,7 @@
+         last = was && windows.empty();
+         // (work still waiting: woken through the next window, so its message is not lost with this one; with none
+         //  left, oo_app_free runs it)
+-        if (woke && !last && posted.size()) PostMessageW(windows.front()->hwnd, kPosted, 0, 0);
++        if (woke) posted.rewake([this] { return !windows.empty() && PostMessageW(windows.front()->hwnd, kPosted, 0, 0) != FALSE; });
+     }
+     window->hwnd = nullptr;
+     if (last) PostQuitMessage(0);
+@@ -1202,6 +1208,17 @@
+     for (auto& work : posted.take()) work();
+ }
+ 
++// The paints that wait, painted now: between batches of posted work, which the loop would take before them - work that
++// keeps coming would leave a window unpainted
++void OoApp::paintWaiting()
++{
++    // (held weakly: a paint may close windows)
++    std::vector<std::pair<OoWindow*, std::weak_ptr<int>>> open;
++    for (OoWindow* window : windows) open.emplace_back(window, window->alive);
++    for (const auto& [window, alive] : open)
++        if (!alive.expired() && window->hwnd) UpdateWindow(window->hwnd);
++}
++
+ namespace {
+ void loadFontAlias(ooidget_ui::Canvas& canvas, const std::wstring& family, const std::string& path)
+ {
+diff --git a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -295,6 +295,7 @@
+     void useModules(std::shared_ptr<ooidget_app::Modules> read);   // (oo_app_add_modules)
+     std::shared_ptr<ooidget_app::Modules> modules();   // (any thread; null: none added)
+     void runPosted();
++    void paintWaiting();
+     // (any thread) the app's timers: oo_app_timer_start's. Their ticks are posted, so they run where posted work does.
+     ooidget_app::Timers timers{ [this](std::function<void()> tick) { return post(std::move(tick)); } };
+     // oo_app_file_dialog's (the UI thread's): answered by the responder, the system's panel or "unavailable"
+diff --git a/ooidget-native/app/src/PostQueue.h b/ooidget-native/app/src/PostQueue.h
+--- a/ooidget-native/app/src/PostQueue.h
++++ b/ooidget-native/app/src/PostQueue.h
+@@ -1,5 +1,7 @@
+-// oo_app_post's queue: work waits here until the UI thread runs it. Work whose wake-up could not be sent is never kept,
+-// so the caller that was told "not posted" may free what the work refers to.
++// oo_app_post's queue: work waits here until the UI thread runs it, all of it at once. At most one wake-up is pending at
++// a time, however much waits: more of them would each run what was posted since, ahead of the paints that wait behind
++// them. Work whose wake-up could not be sent is never kept, so the caller that was told "not posted" may free what the
++// work refers to.
+ #pragma once
+ #include <deque>
+ #include <functional>
+@@ -9,35 +11,38 @@
+ 
+ class PostQueue {
+ public:
+-    // work queued and the UI thread woken by wake() (called under the queue's lock, so the UI thread cannot take the work
+-    // before it is known to be posted); false, with nothing queued, when wake fails
++    // work queued and the UI thread woken by wake(), unless a wake-up is pending already (called under the queue's lock,
++    // so the UI thread cannot take the work before it is known to be posted); false, with nothing queued, when wake fails
+     bool post(std::function<void()> work, const std::function<bool()>& wake)
+     {
+         std::lock_guard lock(mutex_);
+         queue_.push_back(std::move(work));
+-        if (wake()) return true;
++        if (woken_ || (woken_ = wake())) return true;
+         queue_.pop_back();
+         return false;
+     }
+ 
++    // the pending wake-up is lost (its window closed): work still waiting is woken for again, by wake()
++    void rewake(const std::function<bool()>& wake)
++    {
++        std::lock_guard lock(mutex_);
++        woken_ = !queue_.empty() && wake();
++    }
++
+     // everything queued, taken to be run (on the UI thread)
+     std::deque<std::function<void()>> take()
+     {
+         std::deque<std::function<void()>> now;
+         std::lock_guard lock(mutex_);
+         now.swap(queue_);
++        woken_ = false;
+         return now;
+     }
+ 
+-    size_t size()
+-    {
+-        std::lock_guard lock(mutex_);
+-        return queue_.size();
+-    }
+-
+ private:
+     std::mutex mutex_;
+     std::deque<std::function<void()>> queue_;
++    bool woken_ = false;   // (a wake-up is on its way)
+ };
+ 
+ }
+diff --git a/ooidget-native/app/tests/LoopTimerTest.cpp b/ooidget-native/app/tests/LoopTimerTest.cpp
+--- a/ooidget-native/app/tests/LoopTimerTest.cpp
++++ b/ooidget-native/app/tests/LoopTimerTest.cpp
+@@ -0,0 +1,32 @@
++// The window layer's message loop, with no window: a timer set on it is heard while messages keep coming - a program
++// whose queue never empties (it is woken for work it keeps making) - and a message is heard between two timers' ticks.
++#include "Headless.h"
++#include <chrono>
++
++using headless::check;
++using namespace std::chrono;
++
++namespace {
++int ticks = 0;
++void CALLBACK tick(HWND, UINT, UINT_PTR, DWORD) { ++ticks; }
++}
++
++int main()
++{
++    SetTimer(nullptr, 1, 10, tick);
++    int messages = 0;
++    const auto until = steady_clock::now() + milliseconds(400);
++    while (steady_clock::now() < until) {
++        PostMessageW(nullptr, WM_APP + 7, 0, 0);   // (another is always waiting: the queue is never empty)
++        MSG msg;
++        check(GetMessageW(&msg, nullptr, 0, 0) > 0, "a message");
++        if (msg.message == WM_APP + 7) ++messages;
++        DispatchMessageW(&msg);
++    }
++    KillTimer(nullptr, 1);
++    // (a timer of 10 ms, in 400: about 40 ticks, and at least a quarter of them while the queue was never empty)
++    check(ticks >= 10, "the timer heard while the queue never emptied");
++    check(messages > 100, "and the queue served between its ticks");
++    if (headless::failures) std::fprintf(stderr, "%d failures (%d ticks, %d messages)\n", headless::failures, ticks, messages);
++    return headless::failures ? 1 : 0;
++}
+diff --git a/ooidget-native/app/tests/PostQueueTest.cpp b/ooidget-native/app/tests/PostQueueTest.cpp
+--- a/ooidget-native/app/tests/PostQueueTest.cpp
++++ b/ooidget-native/app/tests/PostQueueTest.cpp
+@@ -1,5 +1,5 @@
+ // oo_app_post's queue: work whose wake-up fails is not kept (the caller frees what it refers to), work that was woken for
+-// runs once, in order.
++// runs once, in order, and one wake-up is pending at a time.
+ #include "PostQueue.h"
+ #include <cstdio>
+ 
+@@ -17,12 +17,35 @@
+     ooidget_app::PostQueue queue;
+     int ran = 0;
+     CHECK(!queue.post([&] { ran += 100; }, [] { return false; }));   // (the window's message could not be posted)
+-    CHECK(queue.size() == 0);
++    CHECK(queue.take().empty());
+     CHECK(queue.post([&] { ran += 1; }, [] { return true; }));
+     CHECK(queue.post([&] { ran *= 10; }, [] { return true; }));
+     for (auto& work : queue.take()) work();
+     CHECK(ran == 10);   // (the refused work never ran; the others in order)
+     CHECK(queue.take().empty());
++
++    // one wake-up for all that waits, the next one only once that has been taken
++    int wakes = 0;
++    const auto wake = [&] { return ++wakes > 0; };
++    CHECK(queue.post([] {}, wake) && queue.post([] {}, wake) && queue.post([] {}, wake));
++    CHECK(wakes == 1);
++    CHECK(queue.take().size() == 3);
++    CHECK(queue.post([] {}, wake) && wakes == 2);
++
++    // a wake-up lost with its window: sent again for what waits, and none for nothing
++    queue.rewake(wake);
++    CHECK(wakes == 3);
++    CHECK(queue.post([] {}, wake) && wakes == 3);
++    queue.take();
++    queue.rewake(wake);
++    CHECK(wakes == 3);
++    CHECK(queue.post([] {}, wake) && wakes == 4);
++
++    // none could be sent again: the next post asks anew, and is refused if that fails too
++    queue.rewake([] { return false; });
++    CHECK(!queue.post([] {}, [] { return false; }));
++    CHECK(queue.post([] {}, wake) && wakes == 5);
++    CHECK(queue.take().size() == 2);
+     if (!failures) std::printf("post queue: all passed\n");
+     return failures ? 1 : 0;
+ }
+diff --git a/ooidget-native/compat/win32ui_mac.mm b/ooidget-native/compat/win32ui_mac.mm
+--- a/ooidget-native/compat/win32ui_mac.mm
++++ b/ooidget-native/compat/win32ui_mac.mm
+@@ -1249,7 +1249,7 @@
+ WINBOOL UpdateWindow(HWND h)
+ {
+     Window* w = W(h);
+-    if (w && w->dirty && w->visible) {
++    if (w && w->dirty && w->nswin && w->visible) {   // (nextMessage's conditions for a paint)
+         w->dirty = false;
+         send(w, WM_PAINT, 0, 0);
+     }
+diff --git a/ooidget-native/compat/win32ui_wayland.cpp b/ooidget-native/compat/win32ui_wayland.cpp
+--- a/ooidget-native/compat/win32ui_wayland.cpp
++++ b/ooidget-native/compat/win32ui_wayland.cpp
+@@ -1763,15 +1763,42 @@
+ }
+ namespace {
+ bool paintable(const Window* w) { return w->dirty && w->visible && w->configured && !w->frame && !w->edit; }
+-// the next message: the queue's, else a window to paint, else a timer due; false when none (and not waiting)
++// a timer that is due, as its message (taken, when `remove`)
++bool dueTimer(MSG* msg, bool remove)
++{
++    for (auto& t : gTimers)
++        if (t.due) {
++            *msg = MSG();
++            msg->hwnd = t.h;
++            msg->message = WM_TIMER;
++            msg->wParam = t.id;
++            msg->lParam = (LPARAM)t.proc;
++            msg->time = now();
++            if (remove) t.due = false;
++            return true;
++        }
++    return false;
++}
++bool afterQueued = false;   // (the last message taken was one of the queue's)
++// the next message: the queue's, else a window to paint, else a timer due; false when none (and not waiting). Windows
++// gives a timer only when nothing else waits; a program whose queue never empties (one that is woken for work it keeps
++// making) would never hear its timers - its animations, a caret's blink - so a timer due goes between two of the
++// queue's messages.
+ bool nextMessage(MSG* msg, bool remove)
+ {
++    if (afterQueued && dueTimer(msg, remove)) {
++        if (remove) afterQueued = false;
++        return true;
++    }
+     {
+         std::lock_guard g(gLock);
+         while (!gQueue.empty() && gQueue.front().message == WM_NULL && !gQueue.front().hwnd) gQueue.pop_front();
+         if (!gQueue.empty()) {
+             *msg = gQueue.front();
+-            if (remove) gQueue.pop_front();
++            if (remove) {
++                gQueue.pop_front();
++                afterQueued = true;
++            }
+             return true;
+         }
+         if (gQuit) {
+@@ -1782,6 +1809,7 @@
+             return true;
+         }
+     }
++    if (remove) afterQueued = false;
+     for (Window* w : gWindows)
+         if (paintable(w)) {
+             *msg = MSG();
+@@ -1790,18 +1818,7 @@
+             msg->time = now();
+             return true;
+         }
+-    for (auto& t : gTimers)
+-        if (t.due) {
+-            *msg = MSG();
+-            msg->hwnd = t.h;
+-            msg->message = WM_TIMER;
+-            msg->wParam = t.id;
+-            msg->lParam = (LPARAM)t.proc;
+-            msg->time = now();
+-            if (remove) t.due = false;
+-            return true;
+-        }
+-    return false;
++    return dueTimer(msg, remove);
+ }
+ int waitMs()   // (until the next timer or key repeat: -1, none)
+ {
+@@ -1938,6 +1955,7 @@
+     if (w && paintable(w)) {
+         w->dirty = false;
+         send(w, WM_PAINT, 0, 0);
++        if (W(h)) fillUnpainted(w);
+     }
+     return TRUE;
+ }

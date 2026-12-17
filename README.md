@@ -295,6 +295,10 @@ the host has it.
   Known costs, left as they are: a glass's bend map is kept by its outline to a sixteenth of a pixel, so glass that
   moves by parts of a pixel makes it again; each presented frame is copied whole for the next tile comparison; the frame
   dump's counts are one set for the process, not one a window.
+- **`10-post-wakeups`**: posted work has one wake-up pending at a time, and after each batch of it a window whose paint
+  waits is painted, so work that keeps coming (the main queue's) no longer leaves a window blank. A paint also takes
+  over a slot fill's own request for a frame, and on Linux a timer that is due is heard between two queued messages,
+  where Windows would wait for the queue to empty (a queue that never does would starve animations).
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 

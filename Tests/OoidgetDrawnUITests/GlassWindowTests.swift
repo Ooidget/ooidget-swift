@@ -101,19 +101,31 @@ private struct Frame {
         let application = try Driven<Panes>.application()
         let scene = try SceneWindow(
             application, title: "glass", view: Panes(), size: CGSize(width: 200, height: 360), dark: false)
-        // (the compositor says how large the window is: the first frame has it. The square to click is 140 below the
-        //  middle)
-        let change = try application.startTimer(ms: 900) {
+        // Each step waits for the frame that shows the one before: by the clock, a slow machine took the click before
+        // the window's own size was painted, and its change was drawn with the whole window.
+        var clicked = false
+        let step = try application.startTimer(ms: 50, repeats: true) {
             MainActor.assumeIsolated {
+                // (no frame yet: nothing to go by. One is written by this thread, so it is never half there)
+                guard FileManager.default.fileExists(atPath: path) else { return }
                 do {
-                    let first = try Frame(path: path)
-                    #expect(scene.window.sendClick(x: Double(first.width / 2), y: Double(first.height / 2 + 140)))
+                    let shown = try Frame(path: path)
+                    if clicked {
+                        // (the pane under the glass turned from green to blue)
+                        if shown.color(-50, 45)[2] > 200 { application.quit() }
+                    } else if shown.color(0, -140)[0] < 90 {
+                        // (the widely blurred square is where the view laid out for the window has it; the square to
+                        //  click is 140 below the middle)
+                        clicked = true
+                        #expect(scene.window.sendClick(x: Double(shown.width / 2), y: Double(shown.height / 2 + 140)))
+                    }
                 } catch { Issue.record(error) }
             }
         }
-        let end = try application.startTimer(ms: 1800) { application.quit() }
+        // (only so that a frame that never comes ends the test)
+        let end = try application.startTimer(ms: 60_000) { application.quit() }
         application.run()
-        withExtendedLifetime((change, end)) {}
+        withExtendedLifetime((step, end)) {}
 
         let frame = try Frame(path: path)
         func expect(_ x: Int, _ y: Int, _ color: [Int], _ what: String) {
