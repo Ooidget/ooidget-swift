@@ -11,14 +11,132 @@ public struct SymbolDrawing: Sendable {
     /// The room the symbol takes in a layout at each point size it was measured at (where it was: the real symbol,
     /// on a Mac); at another size, the nearest of them scaled; with none, a square.
     public var sizes: [Double: CGSize]
+    /// The box of the stroked shapes' centrelines and the box of the filled shapes, on the drawing's grid (stroke not
+    /// counted: its width depends on the size). With `inks`, the drawing is scaled to the real symbol's ink.
+    public var strokedBox: CGRect?
+    public var filledBox: CGRect?
+    /// What the real symbol's ink is at each point size it was measured at, by size.
+    public var inks: [SymbolInk]
     public init(
-        side: Double, stroked: String = "", filled: String = "", lineWidth: Double, sizes: [Double: CGSize] = [:]
+        side: Double, stroked: String = "", filled: String = "", lineWidth: Double, sizes: [Double: CGSize] = [:],
+        strokedBox: CGRect? = nil, filledBox: CGRect? = nil, inks: [SymbolInk] = []
     ) {
         self.side = side
         self.stroked = stroked
         self.filled = filled
         self.lineWidth = lineWidth
         self.sizes = sizes
+        self.strokedBox = strokedBox
+        self.filledBox = filledBox
+        self.inks = inks.filter { $0.box.width > 0 && $0.box.height > 0 && $0.size > 0 }.sorted { $0.size < $1.size }
+    }
+}
+
+/// Where a measured symbol's ink was at a point size: the image's size, the ink's box from the image's top left, and
+/// the alignment rect's x and width in the image (SwiftUI lays a symbol out by it, so an image wider than it overhangs).
+public struct SymbolInk: Sendable {
+    public var size: Double
+    public var image: CGSize
+    public var box: CGRect
+    public var alignX: Double
+    public var alignWidth: Double
+    public init(size: Double, image: CGSize, box: CGRect, alignX: Double = 0, alignWidth: Double = 0) {
+        self.size = size
+        self.image = image
+        self.box = box
+        self.alignX = alignX
+        self.alignWidth = alignWidth > 0 ? alignWidth : image.width
+    }
+}
+
+/// Where a drawing goes in a box: `scale` is points to a unit of the grid; the grid's origin lands at the box's center
+/// plus `shift` (points, y downward) minus `origin` (points). `line` is the width of its strokes in points.
+struct SymbolPlacement {
+    var scale: Double
+    var origin: CGPoint
+    var shift: CGPoint
+    var line: Double
+
+    /// A point of the grid in a box's coordinates; `down` is whether y goes down there.
+    func point(_ x: Double, _ y: Double, in box: CGRect, down: Bool = true) -> CGPoint {
+        CGPoint(
+            x: Double(box.midX) + Double(shift.x) + x * scale - Double(origin.x),
+            y: Double(box.midY) + (down ? 1 : -1) * (Double(shift.y) + y * scale - Double(origin.y)))
+    }
+}
+
+/// The stroke of a regular symbol, measured on the Mac: 1.1 points at 12 and 13 points, 3.2 at 36: 0.09 of the size.
+private let regularStroke = 0.09
+
+extension SymbolDrawing {
+    /// The real symbol's measure nearest to a size, by `key` (what each is compared by), and the factor from it.
+    private func nearest(_ size: Double, key: (SymbolInk) -> Double) -> (SymbolInk, Double)? {
+        var found: (SymbolInk, Double)?
+        for row in inks {
+            let own = key(row)
+            guard own > 0 else { continue }
+            if found == nil || abs(own - size) < abs(key(found!.0) - size) { found = (row, size / own) }
+        }
+        return found
+    }
+
+    /// The drawing's ink at a scale, in points from the grid's origin: the stroked shapes' centrelines grown by half
+    /// the line, and the filled shapes as they are.
+    private func inkBox(at scale: Double, line: Double) -> (min: CGPoint, max: CGPoint)? {
+        var box: (min: CGPoint, max: CGPoint)?
+        func add(_ low: CGPoint, _ high: CGPoint) {
+            box = box.map { (CGPoint(x: min($0.min.x, low.x), y: min($0.min.y, low.y)), CGPoint(x: max($0.max.x, high.x), y: max($0.max.y, high.y))) }
+                ?? (low, high)
+        }
+        if let b = strokedBox {
+            add(CGPoint(x: b.minX * scale - line / 2, y: b.minY * scale - line / 2),
+                CGPoint(x: b.maxX * scale + line / 2, y: b.maxY * scale + line / 2))
+        }
+        if let b = filledBox { add(CGPoint(x: b.minX * scale, y: b.minY * scale), CGPoint(x: b.maxX * scale, y: b.maxY * scale)) }
+        return box
+    }
+
+    /// The drawing made the size of the measured ink, and put where that was, so that a stand-in's ink is as big as the
+    /// real symbol's (Lucide's grid keeps a margin that SF's images do not). The measure is scaled by `k`. The stroke is
+    /// a regular symbol's, and the scale is the one that gives the same ink area as the measure, stroke included (each
+    /// direction as much as it is on average: the stand-in is not the real shape, and an exact fit in one direction
+    /// would be off in the other). With `alignment`, the ink's x is given from the alignment rect (SwiftUI lays out a
+    /// symbol by it); without, from the image. Without a measure, the grid fills `side`.
+    private func placement(_ measure: (SymbolInk, Double)?, side: Double, alignment: Bool) -> SymbolPlacement {
+        guard strokedBox != nil || filledBox != nil, let (near, k) = measure else {
+            let scale = side / self.side
+            return SymbolPlacement(
+                scale: scale, origin: CGPoint(x: side / 2, y: side / 2), shift: .zero, line: lineWidth * scale)
+        }
+        let line = lineWidth / 2 * regularStroke * near.size * k
+        let want = (near.box.width * near.box.height * k * k).squareRoot()
+        func area(_ scale: Double) -> Double {
+            guard let b = inkBox(at: scale, line: line) else { return 0 }
+            return ((b.max.x - b.min.x) * (b.max.y - b.min.y)).squareRoot()
+        }
+        var (low, high) = (0.0, 1000.0)
+        for _ in 0..<60 {
+            let middle = (low + high) / 2
+            if area(middle) < want { low = middle } else { high = middle }
+        }
+        let scale = (low + high) / 2
+        let b = inkBox(at: scale, line: line)!
+        let inImage = alignment ? near.alignX + near.alignWidth / 2 : near.image.width / 2
+        return SymbolPlacement(
+            scale: scale, origin: CGPoint(x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2),
+            shift: CGPoint(x: (near.box.midX - inImage) * k, y: (near.box.midY - near.image.height / 2) * k), line: line)
+    }
+
+    /// For a square a SwiftUI symbol is drawn in (a line of text's height, 1.2 times the point size, rounded, centered
+    /// in the room the symbol takes): the measured size whose square is nearest it, scaled by their ratio.
+    func placement(inSquare rect: CGRect) -> SymbolPlacement {
+        let side = Double(min(rect.width, rect.height))
+        return placement(nearest(side) { ($0.size * 1.2).rounded() }, side: side, alignment: true)
+    }
+
+    /// For an image (AppKit's symbol image): the measured size whose image is the height nearest.
+    func placement(inImage rect: CGRect) -> SymbolPlacement {
+        placement(nearest(Double(rect.height)) { $0.image.height }, side: Double(min(rect.width, rect.height)), alignment: false)
     }
 }
 
@@ -30,7 +148,8 @@ public struct SymbolDrawing: Sendable {
     /// Stand-ins an app ships beside its program or as its resource (`ShippedFiles`), or names in `OOIDGET_SYMBOLS`:
     /// `ooidget-symbols.json`, a JSON object from symbol name to
     /// `{"side": 24, "width": 2, "stroked": "<path data>", "filled": "<path data>"}`, and, where the symbol was
-    /// measured, `"sizes": [[<point size>, <width>, <height>], ...]` (`SymbolDrawing.sizes`).
+    /// measured, `"sizes": [[<point size>, <width>, <height>], ...]` (`SymbolDrawing.sizes`) and the ink's
+    /// `"strokedBox"`, `"filledBox"` and `"inks"` (`SymbolDrawing`'s boxes and `inks`).
     private static let bundled: [String: SymbolDrawing] = {
         let named = ProcessInfo.processInfo.environment["OOIDGET_SYMBOLS"]
         let beside = Bundle.main.executableURL?.deletingLastPathComponent()
@@ -49,7 +168,7 @@ public struct SymbolDrawing: Sendable {
     /// The drawings of a table as `bundled` describes it; nil for data that is no table.
     static func table(_ data: Data) -> [String: SymbolDrawing]? {
         guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return nil }
-        return all.compactMapValues { entry in
+        return all.compactMapValues { (entry: [String: Any]) -> SymbolDrawing? in
             guard let side = (entry["side"] as? NSNumber)?.doubleValue, side > 0 else { return nil }
             var sizes: [Double: CGSize] = [:]
             for row in entry["sizes"] as? [[Any]] ?? [] {
@@ -57,9 +176,25 @@ public struct SymbolDrawing: Sendable {
                 guard numbers.count == 3, numbers[0] > 0 else { continue }
                 sizes[numbers[0]] = CGSize(width: numbers[1], height: numbers[2])
             }
+            // "strokedBox" and "filledBox": [x0, y0, x1, y1] on the drawing's grid; "inks": [[point size, image
+            // width, image height, ink x, y, width, height, alignment x, width], ...] of the real symbol.
+            func box(_ key: String) -> CGRect? {
+                let n = (entry[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
+                return n.count == 4 ? CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1]) : nil
+            }
+            var measured: [SymbolInk] = []
+            for row in entry["inks"] as? [[Any]] ?? [] {
+                let n = row.compactMap { ($0 as? NSNumber)?.doubleValue }
+                guard n.count == 9 else { continue }
+                measured.append(
+                    SymbolInk(
+                        size: n[0], image: CGSize(width: n[1], height: n[2]),
+                        box: CGRect(x: n[3], y: n[4], width: n[5], height: n[6]), alignX: n[7], alignWidth: n[8]))
+            }
             return SymbolDrawing(
                 side: side, stroked: entry["stroked"] as? String ?? "", filled: entry["filled"] as? String ?? "",
-                lineWidth: (entry["width"] as? NSNumber)?.doubleValue ?? 1, sizes: sizes)
+                lineWidth: (entry["width"] as? NSNumber)?.doubleValue ?? 1, sizes: sizes,
+                strokedBox: box("strokedBox"), filledBox: box("filledBox"), inks: measured)
         }
     }
 
@@ -84,16 +219,12 @@ public struct SymbolDrawing: Sendable {
     }
 
     private static func draw(_ drawing: SymbolDrawing, in context: CGContext, _ rect: CGRect, _ color: CGColor) {
-        let scale = Double(min(rect.width, rect.height)) / drawing.side
+        let placed = drawing.placement(inImage: rect)
         // (the stand-in's y goes down: turned over where the context's goes up)
         let down = context._yGoesDown
-        let left = Double(rect.midX) - drawing.side * scale / 2
-        let top = Double(rect.midY) + (down ? -1 : 1) * drawing.side * scale / 2
         func path(_ data: String) -> CGPath {
             let made = CGMutablePath()
-            func at(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: left + x * scale, y: top + (down ? 1 : -1) * y * scale)
-            }
+            func at(_ x: Double, _ y: Double) -> CGPoint { placed.point(x, y, in: rect, down: down) }
             for verb in SVGPath.parse(data, scale: 1, origin: .zero).verbs {
                 switch verb {
                 case .move(let x, let y): made.move(to: at(x, y))
@@ -112,7 +243,7 @@ public struct SymbolDrawing: Sendable {
         }
         if !drawing.stroked.isEmpty {
             context.setStrokeColor(color)
-            context.setLineWidth(drawing.lineWidth * scale)
+            context.setLineWidth(placed.line)
             context.setLineCap(.round)
             context.setLineJoin(.round)
             context.setLineDash(phase: 0, lengths: [])
@@ -131,11 +262,11 @@ extension PaintCanvas {
         guard visible.intersects(rect) else { return }
         let drawing = Symbols.drawing(name) ?? SymbolDrawing(side: 16, stroked: Symbols.missing, lineWidth: 1)
         if Symbols.drawing(name) == nil { missingSymbols.append(name) }
-        let scale = Double(min(rect.width, rect.height)) / drawing.side
-        let origin = CGPoint(
-            x: Double(rect.midX) - drawing.side * scale / 2, y: Double(rect.midY) - drawing.side * scale / 2)
+        let placed = drawing.placement(inSquare: rect)
+        let scale = placed.scale
+        let origin = placed.point(0, 0, in: rect)
         func place(_ data: String) -> ListPath { SVGPath.parse(data, scale: scale, origin: origin) }
         if !drawing.filled.isEmpty { painter.fill(place(drawing.filled), color) }
-        if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), color, width: drawing.lineWidth * scale) }
+        if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), color, width: placed.line) }
     }
 }

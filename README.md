@@ -475,7 +475,12 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   bordered buttons, switches, segmented controls (within a point; a `.mini` one is 6 points wider, as its words are set
   in the small 11 pt face where the Mac's are 9 pt) and empty views. A symbol takes the room its `SymbolDrawing.sizes`
   give at the nearest point size (the app measures them where the real symbol is; numbers only), else a square of the
-  font's size; a label's symbol stands in a column of a form or sidebar as a Mac sets it. A document window's toolbar
+  font's size. A drawing that has its `strokedBox`/`filledBox` (its shapes' extent on its grid) and the real symbol's `inks` (image, ink
+  box and alignment rect per point size) is scaled so that its ink, stroke included, has the area of the real
+  symbol's at the nearest measured size, scaled by the ratio of the squares (a line of text's height, 1.2 times the size, rounded; between two
+  measured sizes the nearer is scaled, not interpolated), and is put where the real ink is in the alignment rect SwiftUI
+  lays out by (an AppKit symbol image: in its image), so a badge overhangs as the real one does. Its strokes are a
+  regular symbol's, 0.09 of the point size (measured: 1.1 pt at 12 and 13, 3.2 at 36), not the grid's 2 units scaled; a label's symbol stands in a column of a form or sidebar as a Mac sets it. A document window's toolbar
   titles it with its file's name. A split view's toolbar is laid out by placement as macOS 27 does it (the sidebar's
   items and its toggle over the sidebar, ending by its edge, where its `.navigation` items go too, which is unmeasured;
   where the principal items are centred, 3 points past the detail's middle, is a fitted number and no known rule; no
