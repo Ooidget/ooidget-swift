@@ -1,0 +1,18 @@
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -132,7 +132,13 @@
+     GLuint smoke = 0;   // (a window's frame turned to smoke: SmokeShader.h; not made again once it failed)
+     GLint smokeSize = -1, smokeScale = -1, smokeAmount = -1;
+     bool smokeFailed = false;
+-    void use(EGLSurface s) const { eglMakeCurrent(dpy, s, s, ctx); }
++    // (NVIDIA gives a window's default framebuffer its draw and read buffers (BACK) only if framebuffer 0 is bound as the
++    //  surface is made current; with another bound they stay NONE, the draws into the window are lost and it shows black)
++    void use(EGLSurface s) const
++    {
++        if (s != EGL_NO_SURFACE) glBindFramebuffer(GL_FRAMEBUFFER, 0);
++        eglMakeCurrent(dpy, s, s, ctx);
++    }
+     bool open(void* wl, const char*& why);
+     bool context(const char*& why);
+     bool usable(const char* ext, const char*& why);

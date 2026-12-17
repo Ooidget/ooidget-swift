@@ -15,7 +15,7 @@ for gpu in 0 1; do
         WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
         cage -- ./build.sh --name OoidgetSwift --id ooidget-swift --driver swift test --no-parallel \
         --filter GlassWindowTests </dev/null >"$out/log" 2>&1 || { cat "$out/log" >&2; exit 1; }
-    grep -q "Test run with 1 test .* passed" "$out/log" || { cat "$out/log" >&2; echo "gl_glass.sh: the test did not run" >&2; exit 1; }
+    grep -q "Suite GlassWindowTests passed" "$out/log" || { cat "$out/log" >&2; echo "gl_glass.sh: the test did not run" >&2; exit 1; }
     if [ "$gpu" = 1 ] && ! grep -q "frames on the GPU" "$out/log"; then
         echo "gl_glass.sh: no OpenGL ES here, so glass on the graphics card's path was not tried" >&2
     elif [ "$gpu" = 1 ] && ! grep -q "effects on the card" "$out/log"; then

@@ -49,5 +49,8 @@ if command -v cage >/dev/null; then
 else
     echo "test.sh: glass in a window (on the graphics card's path too) is not tried: it needs cage" >&2
 fi
+# what reaches the screen on the graphics card's path, against the CPU's, on a desktop where it can be seen (skipped
+# unless OOIDGET_GPU_PRESENT=1: it opens windows there)
+with_timeout tools/gpu_present.sh
 with_timeout Examples/Hello/build.sh snapshot "$shots" </dev/null
 [ "$(find "$shots" -name "*.png" | wc -l)" -eq 4 ] || { echo "test.sh: Hello drew not its 4 pictures" >&2; exit 1; }

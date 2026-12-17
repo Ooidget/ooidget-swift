@@ -179,3 +179,17 @@ private struct Frame {
         }
     }
 }
+
+/// The same window kept up for OOIDGET_UI_HOLD_MS, for the compositor's picture of it (tools/gpu_present.sh): what reaches
+/// a screen from the frames the test above reads back.
+@MainActor @Suite(.enabled(if: environment["OOIDGET_UI_HOLD_MS"].flatMap(Int.init) != nil)) struct HeldWindowTests {
+    @Test func windowStaysUpForAPicture() throws {
+        let milliseconds = try #require(environment["OOIDGET_UI_HOLD_MS"].flatMap(Int.init))
+        let application = try Driven<Panes>.application()
+        let scene = try SceneWindow(
+            application, title: "held", view: Panes(), size: CGSize(width: 200, height: 360), dark: false)
+        let end = try application.startTimer(ms: milliseconds) { application.quit() }
+        application.run()
+        withExtendedLifetime((scene, end)) {}
+    }
+}
