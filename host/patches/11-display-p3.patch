@@ -1,0 +1,483 @@
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -3,6 +3,7 @@
+ #include "compat/d2dshim_gl.h"
+ #endif
+ #include "BackdropFilter.h"
++#include "DisplayP3.h"
+ #include "Blend.h"
+ #include "CanvasSkia.h"
+ #include "GlyphInk.h"
+@@ -2913,12 +2914,11 @@ void Canvas::backdrop(const std::vector<float>& P, float sigma, const std::array
+ namespace {
+ // (n premultiplied BGRA pixels, w x h, blurred by sigma pixels as floats; past the box's edges counts as nothing, and
+ // each pixel's colour is returned over what was found there: straight RGB, three floats a pixel. early: see Glass)
+-std::vector<float> normalisedBlur(const std::vector<uint32_t>& px, int w, int h, float sigma, float saturation, float early)
++std::vector<float> normalisedBlur(const std::vector<float>& source, int w, int h, float sigma, float saturation, float early)
+ {
+-    std::vector<float> f((size_t)w * h * 4);
+-    for (size_t i = 0; i < px.size(); ++i) {
+-        for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
+-        if (early == 0) continue;
++    std::vector<float> f = source;
++    const size_t pixels = (size_t)w * h;
++    for (size_t i = 0; i < pixels && early != 0; ++i) {
+         float* c = &f[i * 4];   // (B, G, R, A, premultiplied: white is A here)
+         const float luma = .0722f * c[0] + .7152f * c[1] + .2126f * c[2];
+         for (int k = 0; k < 3; ++k) {
+@@ -2930,19 +2930,47 @@ std::vector<float> normalisedBlur(const std::vector<uint32_t>& px, int w, int h,
+         const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
+         ooidget_ui::backdrop::BoxBlur{ f, w, h, {}, {} }.blur(d);
+     }
+-    std::vector<float> rgb(px.size() * 3);
+-    for (size_t i = 0; i < px.size(); ++i) {
++    std::vector<float> rgb(pixels * 3);
++    for (size_t i = 0; i < pixels; ++i) {
+         const float a = f[i * 4 + 3];
+         for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = a > 0 ? f[i * 4 + 2 - k] / a : 0;
+     }
+     return rgb;
+ }
++// (the pixels as floats, B G R A premultiplied; in Display P3 where asked, which is done on the colours as they are
++// under their alpha)
++std::vector<float> asFloats(const std::vector<uint32_t>& px, bool displayP3)
++{
++    std::vector<float> f(px.size() * 4);
++    for (size_t i = 0; i < px.size(); ++i) {
++        float* c = &f[i * 4];
++        for (int k = 0; k < 4; ++k) c[k] = (float)((px[i] >> (8 * k)) & 255);
++        if (!displayP3 || c[3] <= 0) continue;
++        float r, g, b;
++        if (c[3] == 255) {   // (opaque, as a window's pixels nearly always are)
++            if (c[0] == c[1] && c[1] == c[2]) continue;   // (gray is the same in both: most of a window)
++            ooidget_ui::backdrop::p3::fromSRGB8((int)c[2], (int)c[1], (int)c[0], r, g, b);
++            c[2] = r * 255;
++            c[1] = g * 255;
++            c[0] = b * 255;
++            continue;
++        }
++        r = c[2] / c[3], g = c[1] / c[3], b = c[0] / c[3];
++        ooidget_ui::backdrop::p3::fromSRGB(r, g, b);
++        c[2] = r * c[3];
++        c[1] = g * c[3];
++        c[0] = b * c[3];
++    }
++    return f;
++}
+ // (a glass's colours on those pixels: each keeps its own alpha)
+ void recolour(std::vector<uint32_t>& px, int w, int h, float k, const Canvas::Glass& g)
+ {
+-    const std::vector<float> face = normalisedBlur(px, w, h, g.sigma * k, g.saturation, g.early);
++    const bool displayP3 = g.displayP3 != 0;
++    const std::vector<float> source = asFloats(px, displayP3);
++    const std::vector<float> face = normalisedBlur(source, w, h, g.sigma * k, g.saturation, g.early);
+     const bool two = g.mix != 0 || g.lift != 0;
+-    const std::vector<float> soft = two ? normalisedBlur(px, w, h, g.wide * k, g.saturation, g.early) : std::vector<float>();
++    const std::vector<float> soft = two ? normalisedBlur(source, w, h, g.wide * k, g.saturation, g.early) : std::vector<float>();
+     const float saturation = g.early == 0 ? g.saturation : 1;
+     for (size_t i = 0; i < px.size(); ++i) {
+         float c[3];
+@@ -2959,10 +2987,15 @@ void recolour(std::vector<uint32_t>& px, int w, int h, float k, const Canvas::Gl
+         const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
+         const float a = (float)(px[i] >> 24) / 255;
+         uint32_t made = px[i] & 0xff000000u;
++        float out[3];
+         for (int j = 0; j < 3; ++j) {
+             const float v = g.black + g.slope * luma + g.slope * saturation * (c[j] - luma) - g.curve * luma * luma;
+-            made |= (uint32_t)std::lround(std::clamp(std::clamp(v, g.floor, std::max(g.floor, g.cap)), 0.f, 1.f) * a * 255) << (16 - 8 * j);
++            out[j] = std::clamp(std::clamp(v, g.floor, std::max(g.floor, g.cap)), 0.f, 1.f);
+         }
++        // (a gray, which comes out of a gray's levels, is the same in sRGB)
++        const float spread = std::max({ out[0], out[1], out[2] }) - std::min({ out[0], out[1], out[2] });
++        if (displayP3 && spread > 1e-4f) ooidget_ui::backdrop::p3::toSRGB(out[0], out[1], out[2]);
++        for (int j = 0; j < 3; ++j) made |= (uint32_t)std::lround(out[j] * a * 255) << (16 - 8 * j);
+         px[i] = made;
+     }
+ }
+@@ -3005,7 +3038,7 @@ bool Canvas::glassOnCard(const std::vector<float>& P, const Glass& g)
+             if (auto* t = d2dshim::gpu::cardOf(*groups[i].context.Get())) below.push_back(t);
+     const DeviceOutline outline(P, x0f, y0f, k, dev.x, dev.y, x0, y0);
+     card->glass(below, { x0, y0, x1 - x0, y1 - y0 }, outline.path(), opaqueTarget(under.Get()),
+-                { g.sigma * k, g.wide * k, g.lift, g.mix, g.black, g.slope, g.saturation, g.curve, g.floor, g.cap, g.early }, { g.bend * k, g.width * k, outline.inBox });
++                { g.sigma * k, g.wide * k, g.lift, g.mix, g.black, g.slope, g.saturation, g.curve, g.floor, g.cap, g.early, g.displayP3 }, { g.bend * k, g.width * k, outline.inBox });
+     return true;
+ }
+ #endif
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -243,9 +243,10 @@ public:
+     // |lift|, then mixed with soft by mix; with Y its luma, out = black + slope Y + slope saturation (c - Y) - curve Y^2,
+     // held between floor and cap; then taken from up to bend further in, within width of the outline. early: 0, the
+     // saturation is part of that; else it is done before the blurs, each channel then held under white (1) or over
+-    // black (-1).
++    // black (-1). displayP3: 1, all of it is worked out in Display P3 (DisplayP3.h): the colours taken there from sRGB
++    // before anything, the result brought back; 0, in sRGB.
+     struct Glass {
+-        float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0;
++        float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0, displayP3 = 0;
+     };
+     // (Not on a Skia frame, where a draw list is refused as a whole before it gets here.)
+     void glass(const std::vector<float>& outline, const Glass& g);
+diff --git a/ooidget-native/DisplayP3.h b/ooidget-native/DisplayP3.h
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/DisplayP3.h
+@@ -0,0 +1,72 @@
++// Glass and materials worked out in Display P3, as the Mac's screen does them: a backdrop's colours are taken from sRGB
++// to P3 (the same transfer curve, the primaries of P3) before the blurs, saturation and levels, and the result back.
++// Gray is the same in both. The GPU's shaders (compat/d2dshim_gl_effects.cpp) write the same two steps out.
++#pragma once
++#include <algorithm>
++#include <array>
++#include <cmath>
++
++namespace ooidget_ui::backdrop::p3 {
++namespace detail {
++constexpr int kSteps = 16384;
++struct Tables {
++    std::array<float, kSteps + 1> decode, encode;   // (sRGB's curve and its inverse, sampled over 0..1)
++    std::array<float, 256> decode8;   // (the curve at the 8-bit values themselves)
++    Tables()
++    {
++        for (int i = 0; i < 256; ++i) {
++            const double v = (double)i / 255;
++            decode8[i] = (float)(v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4));
++        }
++        for (int i = 0; i <= kSteps; ++i) {
++            const double v = (double)i / kSteps;
++            decode[i] = (float)(v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4));
++            encode[i] = (float)(v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1 / 2.4) - 0.055);
++        }
++    }
++};
++// (the nearest entry: a step is 6e-5, a fifth of a level at its worst, in the curve's steepest part)
++inline float lookup(const std::array<float, kSteps + 1>& table, float v)
++{
++    return table[(int)(std::clamp(v, 0.f, 1.f) * kSteps + .5f)];
++}
++inline const Tables& tables()
++{
++    static const Tables made;
++    return made;
++}
++}
++
++// Straight (not premultiplied) 0..1 colours, in place. Beyond the target's gamut a channel is clamped on the way back.
++inline void fromSRGB(float& r, float& g, float& b)
++{
++    const auto& t = detail::tables().decode;
++    const float lr = detail::lookup(t, r), lg = detail::lookup(t, g), lb = detail::lookup(t, b);
++    const float pr = .8224621f * lr + .1775380f * lg, pg = .0331941f * lr + .9668058f * lg, pb = .0170827f * lr + .0723974f * lg + .9105199f * lb;
++    const auto& e = detail::tables().encode;
++    r = detail::lookup(e, pr);
++    g = detail::lookup(e, pg);
++    b = detail::lookup(e, pb);
++}
++// The same for the 8-bit values of an opaque pixel, which need no lookup between two table entries.
++inline void fromSRGB8(int r8, int g8, int b8, float& r, float& g, float& b)
++{
++    const auto& t = detail::tables().decode8;
++    const float lr = t[r8], lg = t[g8], lb = t[b8];
++    const float pr = .8224621f * lr + .1775380f * lg, pg = .0331941f * lr + .9668058f * lg, pb = .0170827f * lr + .0723974f * lg + .9105199f * lb;
++    const auto& e = detail::tables().encode;
++    r = detail::lookup(e, pr);
++    g = detail::lookup(e, pg);
++    b = detail::lookup(e, pb);
++}
++inline void toSRGB(float& r, float& g, float& b)
++{
++    const auto& t = detail::tables().decode;
++    const float lr = detail::lookup(t, r), lg = detail::lookup(t, g), lb = detail::lookup(t, b);
++    const float sr = 1.2249401f * lr - .2249404f * lg, sg = -.0420569f * lr + 1.0420571f * lg, sb = -.0196376f * lr - .0786361f * lg + 1.0982735f * lb;
++    const auto& e = detail::tables().encode;
++    r = detail::lookup(e, sr);
++    g = detail::lookup(e, sg);
++    b = detail::lookup(e, sb);
++}
++}
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -390,7 +390,7 @@ private:
+         Canvas::Glass g;
+         g.sigma = in.sigma();
+         g.wide = in.sigma();
+-        for (float* value : { &g.lift, &g.mix, &g.black, &g.slope, &g.saturation, &g.curve, &g.floor, &g.cap, &g.bend, &g.width, &g.early })
++        for (float* value : { &g.lift, &g.mix, &g.black, &g.slope, &g.saturation, &g.curve, &g.floor, &g.cap, &g.bend, &g.width, &g.early, &g.displayP3 })
+             *value = in.number();
+         std::vector<float> outline;
+         for (const auto& v : path.verbs)
+@@ -435,7 +435,7 @@ void skipPayload(Reader& in, Command command)
+     case Command::text: numbers(3), in.take<uint16_t>(), in.take<uint8_t>(), in.take<uint32_t>(), in.string(), in.string(); return;
+     case Command::image: numbers(4), in.take<uint8_t>(), in.number(), in.string(); return;
+     case Command::backdrop: in.path(), in.sigma(); return;
+-    case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
++    case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(12); return;
+     case Command::pushBlur: numbers(4), in.sigma(); return;
+     case Command::popBlur:
+     case Command::popTransform:
+@@ -624,7 +624,7 @@ private:
+     void skipRest()   // (a glass's numbers, after its path)
+     {
+         in_.sigma(), in_.sigma();
+-        for (int i = 0; i < 11; ++i) in_.number();
++        for (int i = 0; i < 12; ++i) in_.number();
+     }
+     Reader in_;
+     const uint8_t* popped_ = nullptr;
+diff --git a/ooidget-native/app/tests/ListDamageTest.cpp b/ooidget-native/app/tests/ListDamageTest.cpp
+--- a/ooidget-native/app/tests/ListDamageTest.cpp
++++ b/ooidget-native/app/tests/ListDamageTest.cpp
+@@ -40,7 +40,7 @@ struct List {
+     List& glass(Rect r)
+     {
+         command(Command::glass).path(r);
+-        return numbers({ 5, 18, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0 });
++        return numbers({ 5, 18, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0 });
+     }
+ };
+ // (a box holds another, and is at most `slack` wider and taller)
+diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -89,7 +89,7 @@ inline Boxes filterBoxes(float sigma)
+ }
+ struct PixelBox { int x = 0, y = 0, w = 0, h = 0; };
+ struct Glass {   // (Canvas::Glass, its lengths in pixels)
+-    float sigma, wide, lift, mix, black, slope, saturation, curve, floor, cap, early;
++    float sigma, wide, lift, mix, black, slope, saturation, curve, floor, cap, early, displayP3;
+ };
+ struct Frost {   // (a blur, then a colour matrix of straight RGBA: a backdrop's, and `.blur`'s)
+     float sigma;
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compat/d2dshim_gl_effects.cpp
+--- a/ooidget-native/compat/d2dshim_gl_effects.cpp
++++ b/ooidget-native/compat/d2dshim_gl_effects.cpp
+@@ -1,5 +1,5 @@
+ // d2dshim_gl_effects.h. A blur is the CPU's three box passes a direction, each dropping what leaves the box as the
+-// CPU's do; past a standard deviation of kWidest pixels it is done at a half, a quarter... of the pixels, as one pass
++// CPU's do; past a standard deviation of kBoxWidest pixels it is done at a half, a quarter... of the pixels, as one pass
+ // of a Gaussian of the same variance.
+ #include "d2dshim_gl_effects.h"
+ #include "../BackdropFilter.h"
+@@ -10,7 +10,8 @@
+ 
+ namespace d2dshim::gpu {
+ namespace {
+-constexpr float kWidest = 10;   // (pixels: the widest blur done at full size)
++constexpr float kWidest = 10;   // (pixels: the widest Gaussian after halving, that the taps reach)
++constexpr float kBoxWidest = 24;   // (pixels: the widest blur done as the CPU's three boxes, at full size: they fit the taps)
+ constexpr int kMaxFactor = 32, kRound = 64;   // (surfaces: in steps of 64, a multiple of every factor - and reused)
+ constexpr int kTaps = 33;   // (a pass's samples, two texels a sample)
+ constexpr size_t kMaps = 32;
+@@ -36,15 +37,33 @@ const char* const kConvolve = HEAD "uniform sampler2D src;\n"
+                                    "  for (int i = 0; i < taps; ++i) sum += weights[i] * texture(src, uv + offsets[i] * step_);\n"
+                                    "  o = sum;\n"
+                                    "}\n";
+-// (saturation before the blurs, each channel held under white - the alpha, premultiplied - or over black)
+-const char* const kEarly = HEAD "uniform sampler2D src;\n"
+-                                "uniform float saturation, early;\n"
+-                                "void main() {\n"
+-                                "  vec4 c = texelFetch(src, ivec2(gl_FragCoord.xy), 0);\n"
+-                                "  float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
+-                                "  vec3 v = luma + saturation * (c.rgb - luma);\n"
+-                                "  o = vec4(early > 0.0 ? min(v, vec3(c.a)) : max(v, vec3(0.0)), c.a);\n"
+-                                "}\n";
++// (sRGB and Display P3, which share a curve: DisplayP3.h's two steps. Straight colours, 0..1)
++#define DISPLAY_P3                                                                                                                                                                                     \
++    "vec3 decode(vec3 v) { return mix(pow((clamp(v, 0.0, 1.0) + 0.055) / 1.055, vec3(2.4)), v / 12.92, lessThanEqual(v, vec3(0.04045))); }\n"                                                          \
++    "vec3 encode(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308))); }\n"                                              \
++    "vec3 fromSRGB(vec3 c) {\n"                                                                                                                                                                         \
++    "  vec3 l = decode(c);\n"                                                                                                                                                                           \
++    "  return encode(vec3(dot(vec3(0.8224621, 0.1775380, 0.0), l), dot(vec3(0.0331941, 0.9668058, 0.0), l), dot(vec3(0.0170827, 0.0723974, 0.9105199), l)));\n"                                         \
++    "}\n"                                                                                                                                                                                              \
++    "vec3 toSRGB(vec3 c) {\n"                                                                                                                                                                           \
++    "  vec3 l = decode(c);\n"                                                                                                                                                                           \
++    "  return encode(vec3(dot(vec3(1.2249401, -0.2249404, 0.0), l), dot(vec3(-0.0420569, 1.0420571, 0.0), l), dot(vec3(-0.0196376, -0.0786361, 1.0982735), l)));\n"                                     \
++    "}\n"
++// (Display P3 first, where asked; then saturation before the blurs, each channel held under white - the alpha,
++// premultiplied - or over black)
++const char* const kEarly = HEAD DISPLAY_P3 "uniform sampler2D src;\n"
++                                           "uniform float saturation, early, displayP3;\n"
++                                           "void main() {\n"
++                                           "  vec4 c = texelFetch(src, ivec2(gl_FragCoord.xy), 0);\n"
++                                           "  vec3 v = c.rgb;\n"
++                                           "  if (displayP3 > 0.0) v = (c.a > 0.0 ? fromSRGB(c.rgb / c.a) : vec3(0.0)) * c.a;\n"
++                                           "  if (early != 0.0) {\n"
++                                           "    float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));\n"
++                                           "    v = luma + saturation * (v - luma);\n"
++                                           "    v = early > 0.0 ? min(v, vec3(c.a)) : max(v, vec3(0.0));\n"
++                                           "  }\n"
++                                           "  o = vec4(v, c.a);\n"
++                                           "}\n";
+ // (where a pixel is taken from: itself, or further in by the bend's map, as feDisplacementMap reads it)
+ #define BENT                                                                                                                                                                                           \
+     "uniform sampler2D seen, map;\n"                                                                                                                                                                   \
+@@ -59,8 +78,8 @@ const char* const kEarly = HEAD "uniform sampler2D src;\n"
+     "  vec4 c = texture(s, (q + 0.5 + pad) / size);\n"                                                                                                                                                 \
+     "  return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a);\n"                                                                                                                                       \
+     "}\n"
+-const char* const kGlass = HEAD BENT "uniform sampler2D face, soft;\n"
+-                                     "uniform float lift, mixed, black, slope, saturation, curve, low, high;\n"
++const char* const kGlass = HEAD DISPLAY_P3 BENT "uniform sampler2D face, soft;\n"
++                                     "uniform float lift, mixed, black, slope, saturation, curve, low, high, displayP3;\n"
+                                      "uniform int two;\n"
+                                      "void main() {\n"
+                                      "  vec2 q = taken();\n"
+@@ -74,7 +93,8 @@ const char* const kGlass = HEAD BENT "uniform sampler2D face, soft;\n"
+                                      "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+                                      "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
+                                      "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
+-                                     "  o = vec4(clamp(clamp(v, low, max(low, high)), 0.0, 1.0) * a, a);\n"
++                                     "  v = clamp(clamp(v, low, max(low, high)), 0.0, 1.0);\n"
++                                     "  o = vec4((displayP3 > 0.0 ? toSRGB(v) : v) * a, a);\n"
+                                      "}\n";
+ const char* const kFrost = HEAD BENT "uniform sampler2D face;\n"
+                                      "uniform float m[20];\n"
+@@ -156,7 +176,7 @@ struct Effects::Kernel {
+             const float n = (float)(left + right + 1);
+             variance += (n * n - 1) / 12;
+         }
+-        while (factor < kMaxFactor && variance > kWidest * kWidest * (float)(factor * factor)) factor *= 2;
++        while (factor < kMaxFactor && variance > (factor == 1 ? kBoxWidest * kBoxWidest : kWidest * kWidest * (float)(factor * factor))) factor *= 2;
+         if (factor == 1) {
+             for (const auto& [left, right] : boxes)
+                 if (left + right) passes.emplace_back(-left, std::vector<float>((size_t)(left + right + 1), 1.f / (float)(left + right + 1)));
+@@ -424,13 +444,14 @@ void Effects::glass(Box& seen, const Glass& g, const Bend& bend, const Picture&
+ {
+     Picture before;
+     GLuint source = seen.p.tex;
+-    if (g.early != 0) {
++    if (g.early != 0 || g.displayP3 != 0) {
+         before = take(seen.p.w, seen.p.h, true);   // (floats: a channel saturated past white or black stays)
+         use(Early);
+         glDisable(GL_BLEND);
+         bind("src", 0, seen.p.tex);
+         glUniform1f(at("saturation"), g.saturation);
+         glUniform1f(at("early"), g.early);
++        glUniform1f(at("displayP3"), g.displayP3);
+         pass(before, 0, 0, before.w, before.h);
+         source = before.tex;
+     }
+@@ -456,6 +477,7 @@ void Effects::glass(Box& seen, const Glass& g, const Bend& bend, const Picture&
+     glUniform1f(at("curve"), g.curve);
+     glUniform1f(at("low"), g.floor);
+     glUniform1f(at("high"), g.cap);
++    glUniform1f(at("displayP3"), g.displayP3);
+     pass(out, 0, 0, seen.w, seen.h);
+     finish(face);
+     finish(soft);
+diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFrame_test.cpp
+--- a/ooidget-native/tests/GpuFrame_test.cpp
++++ b/ooidget-native/tests/GpuFrame_test.cpp
+@@ -11,6 +11,7 @@
+ #include <filesystem>
+ #include "../compat/d2dshim_gl.h"
+ #include "../compat/d2dshim_gl_effects.h"
++#include "../DisplayP3.h"
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdio>
+@@ -614,6 +615,7 @@ Canvas::Glass regular(bool dark, float side)
+     if (dark) g.curve = g.black + g.slope - .6f;
+     g.bend = std::min(side / 4, 15.f);
+     g.width = std::min(side / 4, 20.f);
++    g.displayP3 = 1;
+     return g;
+ }
+ Canvas::Glass clearGlass(float side)
+@@ -627,6 +629,7 @@ Canvas::Glass clearGlass(float side)
+     g.saturation = 1.33f;
+     g.bend = std::min(side / 3, 27.f);
+     g.width = std::min(side / 2, 20.f);
++    g.displayP3 = 1;
+     return g;
+ }
+ Canvas::Glass material(float sigma, bool dark)
+@@ -639,6 +642,32 @@ Canvas::Glass material(float sigma, bool dark)
+     g.saturation = dark ? 2.1f : 2;
+     g.floor = dark ? .107f : 0;
+     g.cap = dark ? 1 : .945f;
++    g.displayP3 = 1;
++    return g;
++}
++// (the glass of a real popover and menu, as the adapters draw them: Backdrop.panel's four recipes)
++Canvas::Glass panel(bool menu, bool dark)
++{
++    Canvas::Glass g;
++    g.displayP3 = 1;
++    if (!menu) {
++        g.sigma = dark ? 9.5f : 11.625f;
++        g.wide = dark ? 18.5f : 18;
++        g.lift = dark ? -.95f : .7f;
++        g.mix = dark ? .8f : .8125f;
++        g.black = dark ? .098f : .278f;
++        g.slope = dark ? .713f : .676f;
++        g.saturation = 1.27f;
++    } else {
++        g.sigma = 5.75f;
++        g.wide = 18;
++        g.lift = dark ? -.9f : .9f;
++        g.mix = .5f;
++        g.black = dark ? .1255f : .533f;
++        g.slope = dark ? .966f : .589f;
++        g.saturation = dark ? 1 : 1.33f;
++        g.curve = dark ? .614f : .126f;
++    }
+     return g;
+ }
+ const std::array<float, 20> kAsIs{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
+@@ -670,6 +699,22 @@ const std::vector<Scene>& scenes()
+               glassPane(c, { 100, 340, 700, 36 }, 18, regular(false, 36));
+               glassPane(c, { 120, 400, 300, 140 }, 24, regular(true, 140));
+           } },
++        { "glass-srgb",
++          [](Canvas& c) {
++              Canvas::Glass g = regular(false, 80);
++              g.displayP3 = 0;
++              glassPane(c, { 120, 40, 200, 80 }, 40, g);
++              g = clearGlass(120);
++              g.displayP3 = 0;
++              glassPane(c, { 400, 340, 260, 120 }, 60, g);
++          } },
++        { "glass-panels",
++          [](Canvas& c) {
++              glassPane(c, { 20, 20, 220, 130 }, 10, panel(false, false));
++              glassPane(c, { 250, 20, 220, 130 }, 10, panel(false, true));
++              glassPane(c, { 480, 20, 220, 130 }, 10, panel(true, false));
++              glassPane(c, { 710, 20, 220, 130 }, 10, panel(true, true));
++          } },
+         { "glass-clear",
+           [](Canvas& c) {
+               glassPane(c, { 60, 60, 260, 120 }, 30, clearGlass(120));
+@@ -856,3 +901,29 @@ TEST_CASE("spares: the longest idle dropped, none taken for a size never given",
+     CHECK(dropped == std::vector<int>{ 1, 3 });   // (past the bytes: all but the latest)
+     CHECK(spares.take(4) == 4);
+ }
++
++// Display P3 as the Mac's screen has it: the primaries move, grays do not, and what goes there comes back.
++TEST_CASE("Display P3: gray stays, colours move, a round trip comes back", "[p3]")
++{
++    namespace p3 = ooidget_ui::backdrop::p3;
++    for (float v : { 0.f, .1f, .5f, .8f, 1.f }) {
++        float r = v, g = v, b = v;
++        p3::fromSRGB(r, g, b);
++        CHECK(std::abs(r - v) < 1e-3f);
++        CHECK(std::abs(g - v) < 1e-3f);
++        CHECK(std::abs(b - v) < 1e-3f);
++    }
++    float r = 1, g = 0, b = 0;   // (sRGB's red, in P3: 0.917, 0.200, 0.139)
++    p3::fromSRGB(r, g, b);
++    CHECK(std::abs(r - .9175f) < 2e-3f);
++    CHECK(std::abs(g - .2003f) < 2e-3f);
++    CHECK(std::abs(b - .1386f) < 2e-3f);
++    for (const auto& c : std::vector<std::array<float, 3>>{ { .9f, .2f, .6f }, { .05f, .7f, .3f }, { .3f, .3f, .95f } }) {
++        float x = c[0], y = c[1], z = c[2];
++        p3::fromSRGB(x, y, z);
++        p3::toSRGB(x, y, z);
++        CHECK(std::abs(x - c[0]) < 2e-3f);
++        CHECK(std::abs(y - c[1]) < 2e-3f);
++        CHECK(std::abs(z - c[2]) < 2e-3f);
++    }
++}

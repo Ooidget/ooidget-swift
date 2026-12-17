@@ -62,7 +62,7 @@ extension PaintCanvas {
     ) {
         let outline = Outline(panel, radius: radius)
         outside(outline) { $0.shadow(panel, radius: radius, alpha: shadow.alpha, blur: shadow.blur, y: shadow.y) }
-        backdrop(outline, .material(material, dark: appearance._isDark))
+        backdrop(outline, .panel(material, dark: appearance._isDark))
         border(panel, pick((0x000000, 0.1), (0xffffff, 0.14)), radius: radius, width: 0.5)
     }
 

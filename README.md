@@ -299,6 +299,15 @@ the host has it.
   waits is painted, so work that keeps coming (the main queue's) no longer leaves a window blank. A paint also takes
   over a slot fill's own request for a frame, and on Linux a timer that is due is heard between two queued messages,
   where Windows would wait for the queue to empty (a queue that never does would starve animations).
+- **`11-display-p3`**: glass and materials do their color math in Display P3, as the Mac's screen does. A backdrop's
+  colors are taken from sRGB to P3 (the same curve, P3's primaries) before the blurs, saturation and levels, and the
+  result back after; gray is the same either way. It is the `glass` command's fourteenth number (`displayP3`,
+  `Canvas::Glass`), on the CPU path in `DisplayP3.h` (lookup tables) and on the card in the shaders, where the backdrop
+  is converted by the pass that already saturates a material (one more pass for glass). Both paths keep one recipe
+  (`GpuFrame_test.cpp` has scenes of each, with the four panel recipes). It also lets the card's blur keep the CPU's
+  three boxes up to a standard deviation of 24 pixels (it did to 10), so a popover's blurs, which the half-size
+  Gaussian missed by up to 22 of 255 over the test frame, now match the CPU's within 1 (9 at a single pixel). On the CPU,
+  gray (most of a window) is not converted: it costs nothing, other colors a sixth to a third more.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -416,7 +425,8 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   placed; `fileImporter`'s content types only choose between folders and files. Not tried on Apple platforms, where some
   of its stand-ins for Foundation's types are likely to clash.
 - **Glass and materials:** `glassEffect` (`.regular`, `.clear`), the `Material` styles, menu and popover panels and the
-  toolbar's capsule blur and recolor what the window drew under them, and glass bends it near the edge. `.blur(radius:)`
+  toolbar's capsule blur and recolor what the window drew under them (in Display P3, as the Mac's screen does), and glass
+  bends it near the edge. `.blur(radius:)`
   and `RadialGradient` are real. **They are not yet within any limit that holds everywhere** (below). The pictures and
   scripts behind every number here are in tango's `tasks/mac/glass-probe/` and `tasks/linux/glass-timing/`.
   - **Cost:** on the CPU the filtering is done again each time the window is drawn: at 1x, 0.15 ms for a 44 pt round
@@ -425,7 +435,10 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
     glass surfaces, median time to draw and present it in the host, before that patch and with it, over several runs
     on a loaded machine: CPU bitmap 41 to 43 ms and 40 to 50 ms; RTX 5080 56 ms and 1.7 to 2.3 ms; a Ryzen's graphics
     77 to 88 ms and 4.4 to 4.6 ms; llvmpipe 107 to 125 ms and 27 to 39 ms. These leave out the app's own work before the list reaches the host. A window that does not
-    change draws nothing.
+    change draws nothing. Display P3 (`11-display-p3`) adds a pass over each glass on the card (Welcome's median on the RTX 5080, draw and present: 2.1 ms in sRGB, 2.1 with
+    P3, 2.3 with P3 and the longer boxes of the same patch; eight runs each, 2.1 to 2.4) and, on the CPU,
+    nothing over gray content and 17 to 36% over other colors: 0.25 ms, 2.3 ms, 4.9 ms and 23 ms for the four surfaces
+    above over a colored backdrop (0.21, 2.0, 4.2 and 17 in sRGB, and the same with P3 over gray).
   - **A blur's radius** is its Gaussian's standard deviation in macOS 27.2's own renders for `.blur(radius:)` (10 fits
     10.0 pt), a shadow (10 fits 10.0), the materials (60 fits 54 to 62 pt; ultra thick in light is too faint to fit)
     and the sharp part of `.regular` glass (5 fits 5.5 to 6). `.clear` does not follow it: SwiftUI asks 5.56 and the
@@ -437,10 +450,28 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
     backdrops. Even so a 24 pt capsule (10/255), a 44 pt circle (15) and a 140 pt pane (22) miss it. Whole surfaces,
     rim included, reach 83/255 over stripes.
   - **Held out.** Pictures of the Mac's screen, taken afterwards. Glass over gray content comes out pixel for pixel as
-    offscreen, so there they test nothing new. Over saturated colors they differ by up to 95/255: the screen does the
-    color math in Display P3, the adapters in sRGB. Materials carry a tint from the desktop (7 to 11/255 over neutral
-    backdrops, 19 for `.bar` in dark). **The real popover and menu are glass on macOS 27 and match nothing here:** face
-    differences of 41 to 142/255.
+    offscreen (and the same in P3 and sRGB, within 1). Over saturated colors it did not: the screen does the color math
+    in Display P3, and the adapters did in sRGB, up to 95/255 off (the pictures were taken on the Mac whose built-in
+    display is a Liquid Retina XDR, M2 Max; they do not record the display). They do it in P3 now (`11-display-p3`), and over the
+    striped backdrop, at the 99.5th percentile, `.clear` is within 7 (light) and 9 (dark) of 255, `.regular` 9 (light)
+    and 26 (dark), light materials 8 to 17; they were 45 and 46, 36 and 69, and 15 to 45. With an exact Gaussian in place of the
+    host's three box passes, the same recipe is within 4, 5 and 6 for `.clear` and light `.regular`: the rest is the
+    box blur's tails. The Mac's offscreen renders, which were taken in sRGB, now differ more over stripes (`.regular` light 9 to 36); the same
+    renders in Display P3 (`CARenderer`'s `kCARendererColorSpace`) are the screen's, 0/255 apart for glass.
+    Materials carry a tint from the desktop (7 to 11/255 over neutral backdrops, 19 for `.bar` in dark).
+  - **Popovers and menus** are glass on macOS 27, and are drawn as that (`Backdrop.panel`): two blurs, the nearer
+    lifted toward the lighter (light) or darker (dark) of the two and mixed, then levels with a curve of their own, in P3,
+    fitted to an empty `NSPopover` and `NSMenu` (`tasks/mac/glass-probe/fit_panels.py`). **No picture is held out: the
+    numbers were fitted to the pictures they are scored on.** Over the face (20 pt in from the edge), at the 99.5th
+    percentile of 255, over checker, edge and stripes: popover light 1, 4, 19 and dark 1, 4, 22, and left out in turn
+    (fitted to the other two) 3, 4, 19 and 3, 4, 23, so it generalises; menu light 7, 5, 19 and dark 9, 11, 30, left out
+    7, 5, 18 and 11, 12, 32. The menu has two numbers searched (`.regular`'s second blur and lift are kept; a fit of
+    all four put its stripes at 16 in-sample and 29 left out, light, and 27 and 43 dark: fitted to the stripes), and
+    its saturation was chosen on the stripes, so **its stripes number is not a result**. Flat black, gray and white
+    are within 2. The editor's library popover over its graph (fitted to nothing of it, but its saturation was chosen
+    with it in view): 8 and 6 (median 1). Not fitted: the rim (a whole panel with its edge reaches 21 to 219 at single
+    pixels), and the dark menu, whose levels follow how bright the backdrop is around it (over the black half of an
+    edge it is 40 where flat black gives 32).
   - **Not drawn:** the bleed (tried, it did not bring the edge closer), the highlight around the edge, `.clear`'s inner
     shadow, the vibrancy of words on glass, `Glass.tint` and `interactive`, merging in a `GlassEffectContainer`, and
     adapting to how bright the backdrop is. The bend is weaker than the amount macOS gives its filter, which at the rim

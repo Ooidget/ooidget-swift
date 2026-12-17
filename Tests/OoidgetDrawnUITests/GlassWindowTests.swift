@@ -8,7 +8,7 @@ import Testing
 /// color drawn just before it (green, then blue), and, away from those, a view blurred widely and glass casting a
 /// shadow.
 private struct Panes: View {
-    /// What one of the panes is over, changed by a click below the view.
+    /// What one of the panes is over, changed by each click below the view.
     @State private var changed = false
 
     var body: some View {
@@ -41,7 +41,7 @@ private struct Panes: View {
                 .shadow(color: .black, radius: 12).offset(y: 85)
         }
         .overlay {
-            Color.gray.frame(width: 40, height: 40).onTapGesture { changed = true }.offset(y: 140)
+            Color.gray.frame(width: 40, height: 40).onTapGesture { changed.toggle() }.offset(y: 140)
         }
         .frame(width: 200, height: 360)
     }
@@ -102,22 +102,37 @@ private struct Frame {
         let scene = try SceneWindow(
             application, title: "glass", view: Panes(), size: CGSize(width: 200, height: 360), dark: false)
         // Each step waits for the frame that shows the one before: by the clock, a slow machine took the click before
-        // the window's own size was painted, and its change was drawn with the whole window.
-        var clicked = false
+        // the window's own size was painted, and its change was drawn with the whole window. On a machine with every
+        // core busy the frame that shows the first change was drawn whole too (14 of 14 runs, with and without
+        // `11-display-p3`): the host draws a frame whole when the one before it was not shown whole
+        // (`OoWindow::paintChanges`). So the first change is only waited for, and the frame that shows the second,
+        // which follows a frame that was shown, is the one held to being drawn in part.
+        enum Stage { case sized, changed, changedBack }
+        var stage = Stage.sized
+        var blue: Frame?
         let step = try application.startTimer(ms: 50, repeats: true) {
             MainActor.assumeIsolated {
                 // (no frame yet: nothing to go by. One is written by this thread, so it is never half there)
                 guard FileManager.default.fileExists(atPath: path) else { return }
                 do {
                     let shown = try Frame(path: path)
-                    if clicked {
-                        // (the pane under the glass turned from green to blue)
-                        if shown.color(-50, 45)[2] > 200 { application.quit() }
-                    } else if shown.color(0, -140)[0] < 90 {
+                    let click = {
+                        #expect(scene.window.sendClick(x: Double(shown.width / 2), y: Double(shown.height / 2 + 140)))
+                    }
+                    switch stage {
+                    case .sized where shown.color(0, -140)[0] < 90:
                         // (the widely blurred square is where the view laid out for the window has it; the square to
                         //  click is 140 below the middle)
-                        clicked = true
-                        #expect(scene.window.sendClick(x: Double(shown.width / 2), y: Double(shown.height / 2 + 140)))
+                        stage = .changed
+                        click()
+                    case .changed where shown.color(-50, 45)[2] > 200:
+                        // (the pane under the glass turned from green to blue)
+                        blue = shown
+                        stage = .changedBack
+                        click()
+                    case .changedBack where shown.color(-50, 45)[2] < 100 && shown.color(-50, 45)[1] > 200:
+                        application.quit()
+                    default: break
                     }
                 } catch { Issue.record(error) }
             }
@@ -128,13 +143,17 @@ private struct Frame {
         withExtendedLifetime((step, end)) {}
 
         let frame = try Frame(path: path)
-        func expect(_ x: Int, _ y: Int, _ color: [Int], _ what: String) {
-            let found = frame.color(x, y)
+        let blueFrame = try #require(blue)
+        func expect(_ x: Int, _ y: Int, _ color: [Int], _ what: String, in shown: Frame? = nil) {
+            let found = (shown ?? blueFrame).color(x, y)
             #expect(zip(found, color).allSatisfy { abs($0 - $1) <= 2 }, "\(what): \(found), not \(color)")
         }
-        expect(-50, 0, [255, 179, 179], "in a faded group")
-        expect(50, 0, [255, 105, 105], "in a blurred group")
-        expect(-50, 45, [123, 123, 255], "over what was drawn just before")
+        // (glass over red, worked out in Display P3 as the Mac's screen does it: red there is 0.917, 0.200, 0.139, which
+        //  the levels give 1, 0.530, 0.473, and sRGB again 255, 127, 114. In sRGB it was 255, 105, 105. Faded to half over
+        //  the white half: 255, 191, 184)
+        expect(-50, 0, [255, 191, 184], "in a faded group")
+        expect(50, 0, [255, 127, 114], "in a blurred group")
+        expect(-50, 45, [123, 123, 255], "over what was drawn just before", in: blueFrame)
         // (the widely blurred square: some of the white above and below it has come in, and gone out to there)
         #expect(frame.color(0, -140)[0] < 90 && frame.color(0, -112)[0] < 235 && frame.color(0, -112)[0] > 140)
         // (the shadow is cast around the glass, not under it, where the glass would show it)

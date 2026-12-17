@@ -24,8 +24,10 @@ import Testing
         // (red is 234, 51, 35 in Display P3; yellow 247, 206, 70)
         #expect(bytes(ColourEffect.multiply(_RGBA(1, 0, 0)).apply(blue)) == [0, 27, 35])
         #expect(bytes(ColourEffect.multiply(_RGBA(1, 204.0 / 255, 0)).apply(blue)) == [0, 110, 70])
-        // (grays are the same in both)
-        #expect(bytes(ColourEffect.multiply(_RGBA(0.5, 0.5, 0.5)).apply(blue)) == [0, 68, 127])
+        // (grays are the same in both; half of 255 is 127.5, which the Mac shows as 127 and the one matrix of `Backdrop`
+        //  and this (`_srgbToDisplayP3`, whose rows add up to 1) rounds to 128)
+        let gray = bytes(ColourEffect.multiply(_RGBA(0.5, 0.5, 0.5)).apply(blue))
+        #expect(gray[0] == 0 && gray[1] == 68 && abs(Int(gray[2]) - 127) <= 1)
         #expect(ColourEffect.multiply(_RGBA(1, 1, 1, 0.5)).apply(blue).alpha == 0.5)
     }
 

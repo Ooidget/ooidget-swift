@@ -20,6 +20,11 @@ public enum _MaterialKind: CaseIterable, Sendable {
 ///
 /// A material saturates before it blurs instead (`early`): a light one then holds each channel under white, a dark one
 /// over black, which shows over strongly colored content.
+///
+/// All of it is done in Display P3 where `displayP3` is 1, as the Mac's screen does: the backdrop is converted from sRGB
+/// before the blurs, saturation and levels, and the result back after (tango tasks/mac/windows/glass, "Glass over gray
+/// content is pixel for pixel the same on screen as offscreen. Over saturated colors it is not"). Gray content comes out
+/// the same either way.
 package struct Backdrop: Equatable {
     package var sigma = 0.0
     package var wide = 0.0
@@ -35,6 +40,8 @@ package struct Backdrop: Equatable {
     package var width = 0.0
     /// 0: the saturation is part of the levels; 1 or −1: done before the blur, held under white or over black.
     package var early = 0.0
+    /// 1: the colors are worked on in Display P3, 0: in sRGB.
+    package var displayP3 = 0.0
     /// The line around the outside, half a point wide.
     package var edge = _RGBA(0, 0, 0, 0)
 
@@ -42,7 +49,7 @@ package struct Backdrop: Equatable {
 
     /// The numbers in the order the host reads them (`Canvas::Glass`, host/patches/08).
     package var numbers: [Double] {
-        [sigma, wide, lift, mix, black, slope, saturation, curve, floor, cap, bend, width, early]
+        [sigma, wide, lift, mix, black, slope, saturation, curve, floor, cap, bend, width, early, displayP3]
     }
 
     /// `.glassEffect` on a shape whose shorter side is `side`.
@@ -64,6 +71,7 @@ package struct Backdrop: Equatable {
             made.saturation = 1.33
             made.bend = min(side / 3, 27)
             made.width = min(side / 2, 20)
+            made.displayP3 = 1
             return made
         }
         made.sigma = 5
@@ -78,6 +86,33 @@ package struct Backdrop: Equatable {
         made.bend = min(side / 4, 15)
         made.width = min(side / 4, 20)
         made.edge = _RGBA(0, 0, 0, dark ? 0.34 : 0.21)
+        made.displayP3 = 1
+        return made
+    }
+
+    /// The glass of a real `NSPopover` and `NSMenu` on macOS 27, fitted to the Mac's screen with an empty one over
+    /// checkered, edged, striped and flat backdrops (tango tasks/mac/glass-probe/fit_panels.py, which says how). Both are
+    /// two blurs, lifted toward the lighter (light) or darker (dark) and mixed as `.regular` is, then levels; the popover
+    /// is near `.clear`'s levels with a single wide blur, the menu has the sharper face and a curve of its own (black,
+    /// gray and white at 0.533, 0.796 and 0.996 in light; 0.125, 0.455 and 0.478 in dark). Not fitted: the rim.
+    package static func panel(_ kind: _MaterialKind, dark: Bool) -> Backdrop {
+        var made = Backdrop()
+        made.displayP3 = 1
+        switch (kind, dark) {
+        case (.popover, false):
+            (made.sigma, made.wide, made.lift, made.mix) = (11.625, 18, 0.7, 0.8125)
+            (made.black, made.slope, made.saturation) = (0.278, 0.676, 1.27)
+        case (.popover, true):
+            (made.sigma, made.wide, made.lift, made.mix) = (9.5, 18.5, -0.95, 0.8)
+            (made.black, made.slope, made.saturation) = (0.098, 0.713, 1.27)
+        case (.menu, false):
+            (made.sigma, made.wide, made.lift, made.mix) = (5.75, 18, 0.9, 0.5)
+            (made.black, made.slope, made.saturation, made.curve) = (0.533, 0.589, 1.33, 0.126)
+        case (.menu, true):
+            (made.sigma, made.wide, made.lift, made.mix) = (5.75, 18, -0.9, 0.5)
+            (made.black, made.slope, made.saturation, made.curve) = (0.1255, 0.966, 1, 0.614)
+        default: return material(kind, dark: dark)
+        }
         return made
     }
 
@@ -107,6 +142,8 @@ package struct Backdrop: Equatable {
             }
         var made = Backdrop()
         made.early = dark ? -1 : 1
+        // (the bar is opaque: nothing to work out)
+        made.displayP3 = material == .bar ? 0 : 1
         made.sigma = material == .bar ? 0 : material == .popover || material == .menu ? 30 : 60
         if dark {
             (made.black, made.slope, made.saturation) = shade
@@ -153,3 +190,9 @@ extension CGContext {
         _show(mapped(ListPath(cgPath: path)).lines, backdrop)
     }
 }
+
+/// sRGB's primaries to Display P3's, in linear light (the host's `DisplayP3.h` has the same numbers). Both share one
+/// transfer curve.
+package let _srgbToDisplayP3: [[Double]] = [
+    [0.8224621, 0.1775380, 0.0], [0.0331941, 0.9668058, 0.0], [0.0170827, 0.0723974, 0.9105199],
+]

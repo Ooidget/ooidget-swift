@@ -30,7 +30,7 @@ final class PopoverLayer: NSView, _MaterialBacked {
         context.addPath(box)
         context.fillPath()
         context.restoreGState()
-        context._backdrop(box, .material(.popover, dark: dark))
+        context._backdrop(box, .panel(.popover, dark: dark))
         context.setStrokeColor(NSColor(white: dark ? 1 : 0, alpha: 0.14).cgColor)
         context.setLineWidth(0.5)
         context.addPath(box)

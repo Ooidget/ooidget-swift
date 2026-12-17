@@ -57,9 +57,10 @@ package enum ColourEffect: Hashable {
             return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
         }
         let (r, g, b) = (linear(c.red), linear(c.green), linear(c.blue))
+        let m = _srgbToDisplayP3
         return _RGBA(
-            encoded(0.822593 * r + 0.177534 * g), encoded(0.0332 * r + 0.966784 * g),
-            encoded(0.017085 * r + 0.072396 * g + 0.910301 * b), c.alpha)
+            encoded(m[0][0] * r + m[0][1] * g + m[0][2] * b), encoded(m[1][0] * r + m[1][1] * g + m[1][2] * b),
+            encoded(m[2][0] * r + m[2][1] * g + m[2][2] * b), c.alpha)
     }
 }
 
