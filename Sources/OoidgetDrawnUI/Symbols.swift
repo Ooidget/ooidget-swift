@@ -85,14 +85,23 @@ extension SymbolDrawing {
     private func inkBox(at scale: Double, line: Double) -> (min: CGPoint, max: CGPoint)? {
         var box: (min: CGPoint, max: CGPoint)?
         func add(_ low: CGPoint, _ high: CGPoint) {
-            box = box.map { (CGPoint(x: min($0.min.x, low.x), y: min($0.min.y, low.y)), CGPoint(x: max($0.max.x, high.x), y: max($0.max.y, high.y))) }
+            box =
+                box.map {
+                    (
+                        CGPoint(x: min($0.min.x, low.x), y: min($0.min.y, low.y)),
+                        CGPoint(x: max($0.max.x, high.x), y: max($0.max.y, high.y))
+                    )
+                }
                 ?? (low, high)
         }
         if let b = strokedBox {
-            add(CGPoint(x: b.minX * scale - line / 2, y: b.minY * scale - line / 2),
+            add(
+                CGPoint(x: b.minX * scale - line / 2, y: b.minY * scale - line / 2),
                 CGPoint(x: b.maxX * scale + line / 2, y: b.maxY * scale + line / 2))
         }
-        if let b = filledBox { add(CGPoint(x: b.minX * scale, y: b.minY * scale), CGPoint(x: b.maxX * scale, y: b.maxY * scale)) }
+        if let b = filledBox {
+            add(CGPoint(x: b.minX * scale, y: b.minY * scale), CGPoint(x: b.maxX * scale, y: b.maxY * scale))
+        }
         return box
     }
 
@@ -124,7 +133,8 @@ extension SymbolDrawing {
         let inImage = alignment ? near.alignX + near.alignWidth / 2 : near.image.width / 2
         return SymbolPlacement(
             scale: scale, origin: CGPoint(x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2),
-            shift: CGPoint(x: (near.box.midX - inImage) * k, y: (near.box.midY - near.image.height / 2) * k), line: line)
+            shift: CGPoint(x: (near.box.midX - inImage) * k, y: (near.box.midY - near.image.height / 2) * k), line: line
+        )
     }
 
     /// For a square a SwiftUI symbol is drawn in (a line of text's height, 1.2 times the point size, rounded, centered
@@ -136,7 +146,9 @@ extension SymbolDrawing {
 
     /// For an image (AppKit's symbol image): the measured size whose image is the height nearest.
     func placement(inImage rect: CGRect) -> SymbolPlacement {
-        placement(nearest(Double(rect.height)) { $0.image.height }, side: Double(min(rect.width, rect.height)), alignment: false)
+        placement(
+            nearest(Double(rect.height)) { $0.image.height }, side: Double(min(rect.width, rect.height)),
+            alignment: false)
     }
 }
 
