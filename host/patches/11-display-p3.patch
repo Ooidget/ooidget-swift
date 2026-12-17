@@ -9,24 +9,175 @@ diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
  #include "Blend.h"
  #include "CanvasSkia.h"
  #include "GlyphInk.h"
-@@ -2913,12 +2914,11 @@ void Canvas::backdrop(const std::vector<float>& P, float sigma, const std::array
+@@ -35,8 +36,17 @@
+ #endif
+ #pragma comment(lib, "dxguid.lib")   // (CLSID_D2D1GaussianBlur)
+ 
++#ifdef __linux__
++extern thread_local bool d2dshim_srgbSpace;   // (d2dshim_cairo.cpp)
++extern thread_local int d2dshim_captureSRGB;
++#endif
+ namespace ooidget_ui {
+ static D2D1_RECT_F native(Rect r) { return D2D1::RectF(r.x, r.y, r.x + r.w, r.y + r.h); }
++// A picture's or an app's pixels (premultiplied BGRA, sRGB), as the canvas holds them: Display P3 on Linux, where it does
++static void heldPixels(const Canvas& c, uint32_t* px, size_t n)
++{
++    if (c.holdsP3()) ooidget_ui::backdrop::p3::convert(px, n, true);
++}
+ D2D1_RECT_F Canvas::snapped(Rect r) const
+ {
+     auto sn = [&](float v) { return std::round(v * scale) / scale; };
+@@ -638,6 +648,9 @@
+ }
+ bool Canvas::begin()
+ {
++#ifdef __linux__
++    ::d2dshim_srgbSpace = srgbSpace;   // (what the shim takes colours and pictures to, while this frame is drawn)
++#endif
+     if (!target || !brush || !output || (!swapchain && !offscreen)) {
+         releaseTarget();
+         if (!createTarget()) {
+@@ -723,6 +736,11 @@
+ };
+ bool Canvas::end()
+ {
++#ifdef __linux__
++    struct Done {   // (the shim's space is this frame's: outside one it is Display P3's, the default - a canvas that holds sRGB sets it as it is asked to decode)
++        ~Done() { ::d2dshim_srgbSpace = false; }
++    } done;
++#endif
+     newSpritesThisFrame = 0;
+     newPicturesThisFrame = 0;
+     picturesLeft = std::exchange(picturesLeftNow, false);
+@@ -807,6 +825,19 @@
+         target->DrawBitmap(skShown.Get(), D2D1::RectF(0, 0, w / scale, h / scale), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+     }
+ }
++static void markOpaque(std::vector<uint32_t>& px, bool alphaKept)
++{
++    if (!alphaKept)
++        for (auto& p : px) p |= 0xff000000u;   // (alpha ignored: opaque - else as drawn, premultiplied)
++}
++// The frame in `captured` as a picture of it is: sRGB, where the canvas holds Display P3 (unless a test asks for it as held,
++// or the card already took it there as it was read)
++static void takenToPicture([[maybe_unused]] Canvas& c, [[maybe_unused]] bool takenToSRGB)
++{
++#ifdef __linux__
++    if (c.holdsP3() && !c.testCaptureInCanvasSpace && !takenToSRGB) ooidget_ui::backdrop::p3::convert(c.captured.data(), c.captured.size(), false);
++#endif
++}
+ // The frame drawn, read into `captured` (UI tests): the frame Skia drew, else the target's - read back before Present (a
+ // discarded buffer is undefined after it).
+ void Canvas::captureFrame()
+@@ -814,8 +845,7 @@
+     captureNext = false;
+     if (skFrame) {
+         skf::read(skFrame, captured, capturedW, capturedH);
+-        if (!offAlpha)
+-            for (auto& p : captured) p |= 0xff000000u;
++        markOpaque(captured, offAlpha);
+         return;
+     }
+     captured.clear();
+@@ -827,15 +857,23 @@
+     const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, offAlpha ? D2D1_ALPHA_MODE_PREMULTIPLIED : D2D1_ALPHA_MODE_IGNORE), dx, dy);
+     D2D1_MAPPED_RECT mapped{};
+-    if (FAILED(target->CreateBitmap(size, nullptr, 0, props, cpu.GetAddressOf())) || FAILED(cpu->CopyFromBitmap(nullptr, output.Get(), nullptr)) || FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mapped)))
+-        return;
++#ifdef __linux__
++    ::d2dshim_captureSRGB = holdsP3() && !testCaptureInCanvasSpace;   // (a frame on the card is taken to sRGB as it is read, in floats)
++#endif
++    const bool copied = SUCCEEDED(target->CreateBitmap(size, nullptr, 0, props, cpu.GetAddressOf())) && SUCCEEDED(cpu->CopyFromBitmap(nullptr, output.Get(), nullptr));
++    bool takenToSRGB = false;
++#ifdef __linux__
++    takenToSRGB = ::d2dshim_captureSRGB == 2;
++    ::d2dshim_captureSRGB = 0;
++#endif
++    if (!copied || FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mapped))) return;
+     capturedW = size.width;
+     capturedH = size.height;
+     captured.resize((size_t)capturedW * capturedH);
+     for (unsigned y = 0; y < capturedH; ++y) std::memcpy(captured.data() + (size_t)y * capturedW, mapped.bits + (size_t)y * mapped.pitch, (size_t)capturedW * 4);
+-    if (!offAlpha)
+-        for (auto& p : captured) p |= 0xff000000u;   // opaque (alpha ignored) - else as drawn, premultiplied
++    markOpaque(captured, offAlpha);
+     cpu->Unmap();
++    takenToPicture(*this, takenToSRGB);
+ }
+ // The frame, drawn (result: its EndDraw's), shown - a window's; offscreen: nothing to show - and failed as asked (UI tests).
+ HRESULT Canvas::present(HRESULT result)
+@@ -1206,7 +1244,9 @@
+ // Its landed pixels made its sprite's picture, and the latest of its key and family; false: not made (the sprite gone).
+ bool Canvas::rasterAdopt(RasterBake& b, Sprite& sp)
+ {
+-    if (FAILED(target->CreateBitmap(D2D1::SizeU(b.W, b.H), b.px.data(), b.W * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, 96, 96), sp.bitmap.GetAddressOf()))) {
++    std::vector<uint32_t> held = b.px;   // (as the canvas holds it; the bake's own stay for the family's next)
++    heldPixels(*this, held.data(), held.size());
++    if (FAILED(target->CreateBitmap(D2D1::SizeU(b.W, b.H), held.data(), b.W * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, 96, 96), sp.bitmap.GetAddressOf()))) {
+         sprites.erase(b.full);
+         return false;
+     }
+@@ -1225,7 +1265,9 @@
+         auto& np = sprites[b.newestKey];
+         np.frame = frameNo;
+         const auto props = premultiplied(D2D1_BITMAP_OPTIONS_NONE, 96, 96);
+-        if (SUCCEEDED(target->CreateBitmap(D2D1::SizeU(b.newest.W, b.newest.H), b.newest.px.data(), b.newest.W * 4, props, np.bitmap.ReleaseAndGetAddressOf()))) {
++        std::vector<uint32_t> held = b.newest.px;   // (as the canvas holds it, as rasterAdopt makes it: the bake's own stay for the family's next)
++        heldPixels(*this, held.data(), held.size());
++        if (SUCCEEDED(target->CreateBitmap(D2D1::SizeU(b.newest.W, b.newest.H), held.data(), b.newest.W * 4, props, np.bitmap.ReleaseAndGetAddressOf()))) {
+             rasterLatest[b.family] = b.newestKey;
+             rasterShownSeq[b.family] = b.newest.seq;
+         } else sprites.erase(b.newestKey);
+@@ -1328,6 +1370,7 @@
+         std::vector<uint32_t> px((size_t)W * H, 0);
+         make(px.data(), (int)W, (int)H);
+         logBake(t0, W, H, key);
++        heldPixels(*this, px.data(), px.size());
+         if (FAILED(target->CreateBitmap(D2D1::SizeU(W, H), px.data(), W * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, 96, 96), sp.bitmap.GetAddressOf()))) {
+             sprites.erase(L"raster|" + key + sz);
+             return false;
+@@ -1711,7 +1754,9 @@
+         make(px.data(), size);
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
+         const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+-        if (FAILED(target->CreateBitmap(D2D1::SizeU((UINT)size, (UINT)size), px.data(), (UINT)size * 4, props, bmp.GetAddressOf()))) return false;
++        std::vector<uint32_t> held = px;   // (the tile as the canvas holds it; the Skia frame, sRGB only, gets it as given)
++        heldPixels(*this, held.data(), held.size());
++        if (FAILED(target->CreateBitmap(D2D1::SizeU((UINT)size, (UINT)size), held.data(), (UINT)size * 4, props, bmp.GetAddressOf()))) return false;
+         it = patterns.emplace(key, std::move(bmp)).first;
+         patternPixels[key] = std::move(px);   // (the tile's pixels kept: the Skia frame tiles them itself)
+     }
+@@ -2504,7 +2549,9 @@
+     auto& g = glowCache;
+     const bool similar = g.bitmap && std::abs((float)W / g.w - 1) < .25f && std::abs((float)H / g.h - 1) < .25f;
+     if (!similar || g.x != rx || g.y != ry || g.radius != rr || g.colour != c || g.alpha != alpha) {
+-        const std::vector<uint32_t> px = softGlowPixels(W, H, rx * W, ry * H, rr * std::max(W, H), c, alpha);
++        uint32_t held = 0xff000000u | (c & 0xffffffu);   // (the glow's colour, in the canvas's space)
++        heldPixels(*this, &held, 1);
++        const std::vector<uint32_t> px = softGlowPixels(W, H, rx * W, ry * H, rr * std::max(W, H), (c & 0xff000000u) | (held & 0xffffffu), alpha);
+         g = SoftGlow{};
+         const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * scale / 4, 96 * scale / 4);
+         if (FAILED(target->CreateBitmap(D2D1::SizeU(W, H), px.data(), W * 4, props, g.bitmap.GetAddressOf()))) return;
+@@ -2913,12 +2960,11 @@
  namespace {
  // (n premultiplied BGRA pixels, w x h, blurred by sigma pixels as floats; past the box's edges counts as nothing, and
  // each pixel's colour is returned over what was found there: straight RGB, three floats a pixel. early: see Glass)
 -std::vector<float> normalisedBlur(const std::vector<uint32_t>& px, int w, int h, float sigma, float saturation, float early)
-+std::vector<float> normalisedBlur(const std::vector<float>& source, int w, int h, float sigma, float saturation, float early)
- {
+-{
 -    std::vector<float> f((size_t)w * h * 4);
 -    for (size_t i = 0; i < px.size(); ++i) {
 -        for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
 -        if (early == 0) continue;
++std::vector<float> normalisedBlur(const std::vector<float>& source, int w, int h, float sigma, float saturation, float early)
++{
 +    std::vector<float> f = source;
 +    const size_t pixels = (size_t)w * h;
 +    for (size_t i = 0; i < pixels && early != 0; ++i) {
          float* c = &f[i * 4];   // (B, G, R, A, premultiplied: white is A here)
          const float luma = .0722f * c[0] + .7152f * c[1] + .2126f * c[2];
          for (int k = 0; k < 3; ++k) {
-@@ -2930,19 +2930,47 @@ std::vector<float> normalisedBlur(const std::vector<uint32_t>& px, int w, int h,
+@@ -2930,19 +2976,47 @@
          const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
          ooidget_ui::backdrop::BoxBlur{ f, w, h, {}, {} }.blur(d);
      }
@@ -78,7 +229,7 @@ diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
      const float saturation = g.early == 0 ? g.saturation : 1;
      for (size_t i = 0; i < px.size(); ++i) {
          float c[3];
-@@ -2959,10 +2987,15 @@ void recolour(std::vector<uint32_t>& px, int w, int h, float k, const Canvas::Gl
+@@ -2959,10 +3033,15 @@
          const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
          const float a = (float)(px[i] >> 24) / 255;
          uint32_t made = px[i] & 0xff000000u;
@@ -95,7 +246,7 @@ diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
          px[i] = made;
      }
  }
-@@ -3005,7 +3038,7 @@ bool Canvas::glassOnCard(const std::vector<float>& P, const Glass& g)
+@@ -3005,15 +3084,22 @@
              if (auto* t = d2dshim::gpu::cardOf(*groups[i].context.Get())) below.push_back(t);
      const DeviceOutline outline(P, x0f, y0f, k, dev.x, dev.y, x0, y0);
      card->glass(below, { x0, y0, x1 - x0, y1 - y0 }, outline.path(), opaqueTarget(under.Get()),
@@ -104,19 +255,158 @@ diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
      return true;
  }
  #endif
++// A glass as this canvas works it out: the recipes are fitted in Display P3, so on a canvas that holds sRGB it is done there
++static Canvas::Glass glassIn(const Canvas& c, Canvas::Glass g)
++{
++    g.displayP3 = c.glassInDisplayP3 && !c.holdsP3() ? 1.f : 0.f;
++    return g;
++}
+ void Canvas::glass(const std::vector<float>& P, const Glass& g)
+ {
+     if (P.size() < 6 || sk()) return;
++    const Glass inSpace = glassIn(*this, g);
+ #if OOIDGET_UI_GL
+-    if (glassOnCard(P, g)) return;
++    if (glassOnCard(P, inSpace)) return;
+ #endif
+     const auto [x0f, y0f, x1f, y1f] = edgesOf(P);
+     Rect dev;
+@@ -3030,7 +3116,7 @@
+     filteredPixels += (uint64_t)W * H;
+     if (under->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE)
+         for (auto& v : px) v |= 0xff000000u;   // (an opaque window: its alpha whatever it holds)
+-    recolour(px, (int)W, (int)H, k, g);
++    recolour(px, (int)W, (int)H, k, inSpace);
+     bendPixels(px, x0, y0, (int)W, (int)H, P, x0f, y0f, k, dev, g.bend * k, g.width * k);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+@@ -3604,6 +3690,17 @@
+         if (SUCCEEDED(result)) CoUninitialize();
+     }
+ };
++// A decode for a canvas takes the picture to that canvas's space, on whatever thread asks (a picture's size, a cover: not
++// only between begin and end, which set the flag for the thread that draws): sRGB for a bitmap's, else Display P3.
++struct SpaceOfCanvas {
++#ifdef __linux__
++    bool was = ::d2dshim_srgbSpace;
++    explicit SpaceOfCanvas(const Canvas& c) { ::d2dshim_srgbSpace = c.srgbSpace; }
++    ~SpaceOfCanvas() { ::d2dshim_srgbSpace = was; }
++#else
++    explicit SpaceOfCanvas(const Canvas&) {}
++#endif
++};
+ struct WicDecode {
+     Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
+     Microsoft::WRL::ComPtr<IWICStream> stream;
+@@ -3623,6 +3720,14 @@
+ }
+ std::optional<DecodedImage> decodedImage(const std::vector<unsigned char>& bytes)
+ {
++#ifdef __linux__
++    // (the picture as it is, sRGB: what it is asked for is not drawn, a window's icon say)
++    struct AsIs {
++        bool was = ::d2dshim_srgbSpace;
++        AsIs() { ::d2dshim_srgbSpace = true; }
++        ~AsIs() { ::d2dshim_srgbSpace = was; }
++    } asIs;
++#endif
+     WicDecode d;
+     UINT w = 0, h = 0;
+     if (bytes.empty() || !d.open(bytes) || FAILED(d.converter->GetSize(&w, &h)) || !w || !h) return std::nullopt;
+@@ -3659,6 +3764,7 @@
+ Microsoft::WRL::ComPtr<ID2D1Bitmap1> Canvas::coverBitmap(const std::vector<unsigned char>& bytes)
+ {
+     Microsoft::WRL::ComPtr<ID2D1Bitmap1> result;
++    const SpaceOfCanvas space(*this);
+     WicDecode d;
+     if (!d.open(bytes)) return result;
+     UINT w = 0, h = 0;
+@@ -3702,6 +3808,7 @@
+         }
+         if (!live) ++newPicturesThisFrame;
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> result;
++        const SpaceOfCanvas space(*this);
+         if (WicDecode d; d.open(bytes)) target->CreateBitmapFromWicBitmap(d.converter.Get(), nullptr, &result);
+         it = images.emplace(k, result).first;   // failures cached as null
+     }
+@@ -3774,6 +3881,14 @@
+         skf::devicePixels(skFrame, x, y, w, h, px);
+         return;
+     }
++#ifdef __linux__
++    std::vector<uint32_t> held;
++    if (holdsP3()) {   // (sRGB, as a bitmap's pixels are given; the canvas holds Display P3)
++        held.assign(px, px + (size_t)w * h);
++        ooidget_ui::backdrop::p3::convert(held.data(), held.size(), true);
++        px = held.data();
++    }
++#endif
+     const std::wstring k = L"device|" + key;
+     auto it = images.find(k);
+     if (it != images.end() && it->second) {
+@@ -3803,7 +3918,17 @@
+     auto it = images.find(key);
+     if (it == images.end()) {
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> b;
+-        target->CreateBitmap(D2D1::SizeU((UINT32)w, (UINT32)h), pixels.data(), (UINT32)w * 4,
++#ifdef __linux__
++        std::vector<uint32_t> held;
++        if (holdsP3()) {   // (sRGB, as given: the canvas holds Display P3)
++            held.assign(pixels.begin(), pixels.begin() + (size_t)w * h);
++            ooidget_ui::backdrop::p3::convert(held.data(), held.size(), true);
++        }
++        const uint32_t* given = holdsP3() ? held.data() : pixels.data();
++#else
++        const uint32_t* given = pixels.data();
++#endif
++        target->CreateBitmap(D2D1::SizeU((UINT32)w, (UINT32)h), given, (UINT32)w * 4,
+                              D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &b);
+         if (images.size() >= 256) images.clear();
+         it = images.emplace(key, b).first;
+@@ -4551,6 +4676,7 @@
+     if (it == textures.end()) {
+         std::vector<uint32_t> px((size_t)w * h, 0);
+         make(px.data());
++        heldPixels(*this, px.data(), px.size());   // (what the app drew is sRGB)
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
+         const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+         if (FAILED(target->CreateBitmap(D2D1::SizeU(w, h), px.data(), w * 4, &props, bmp.GetAddressOf()))) return false;
 diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
 --- a/ooidget-native/Canvas.h
 +++ b/ooidget-native/Canvas.h
-@@ -243,9 +243,10 @@ public:
-     // |lift|, then mixed with soft by mix; with Y its luma, out = black + slope Y + slope saturation (c - Y) - curve Y^2,
-     // held between floor and cap; then taken from up to bend further in, within width of the outline. early: 0, the
-     // saturation is part of that; else it is done before the blurs, each channel then held under white (1) or over
--    // black (-1).
-+    // black (-1). displayP3: 1, all of it is worked out in Display P3 (DisplayP3.h): the colours taken there from sRGB
-+    // before anything, the result brought back; 0, in sRGB.
+@@ -104,6 +104,25 @@
+     bool end();
+     // UI tests: the next frame end()s into `captured` too (BGRA, capturedW x capturedH device pixels), read back before it is shown.
+     bool captureNext = false;
++    // The canvas holds sRGB, not Display P3 (DisplayP3.h): a bitmap's drawing, which Core Graphics keeps in the bitmap's own
++    // colour space, with its pixels as they are. Set before begin(); Linux only.
++    bool srgbSpace = false;
++    // Whether the canvas holds Display P3: Linux's, but a bitmap's drawing (srgbSpace). Windows and macOS hosts hold sRGB.
++#ifdef __linux__
++    bool holdsP3() const { return !srgbSpace; }
++#else
++    bool holdsP3() const { return false; }
++#endif
++    // Glass and materials were fitted in Display P3 (the screen of the Mac composites there). A canvas that holds sRGB works
++    // them out there, the colours taken to P3 first and back after (Glass::displayP3): a Windows or macOS host's canvas does
++    // by default; Linux's holds P3 itself, and a bitmap's drawing (Core Graphics', sRGB) is not taken there either.
++#ifdef __linux__
++    bool glassInDisplayP3 = false;
++#else
++    bool glassInDisplayP3 = true;
++#endif
++    // Tests: `captured` as the canvas holds it (Display P3), not taken back to sRGB: two paths compared in their own space.
++    bool testCaptureInCanvasSpace = false;
+     std::vector<uint32_t> captured;
+     unsigned capturedW = 0, capturedH = 0;
+     uint64_t filteredPixels = 0;   // (tests: this frame's pixels filtered on the CPU)
+@@ -246,6 +265,9 @@
+     // black (-1).
      struct Glass {
--        float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0;
-+        float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0, displayP3 = 0;
+         float sigma = 0, wide = 0, lift = 0, mix = 0, black = 0, slope = 1, saturation = 1, curve = 0, floor = 0, cap = 1, bend = 0, width = 0, early = 0;
++        // (not a draw list's number: glass() sets it. 1: all of it is worked out in Display P3 (DisplayP3.h) on an sRGB canvas, which
++        //  the recipes were fitted in; 0: the canvas holds P3)
++        float displayP3 = 0;
      };
      // (Not on a Skia frame, where a draw list is refused as a whole before it gets here.)
      void glass(const std::vector<float>& outline, const Glass& g);
@@ -124,14 +414,17 @@ diff --git a/ooidget-native/DisplayP3.h b/ooidget-native/DisplayP3.h
 new file mode 100644
 --- /dev/null
 +++ b/ooidget-native/DisplayP3.h
-@@ -0,0 +1,72 @@
-+// Glass and materials worked out in Display P3, as the Mac's screen does them: a backdrop's colours are taken from sRGB
-+// to P3 (the same transfer curve, the primaries of P3) before the blurs, saturation and levels, and the result back.
-+// Gray is the same in both. The GPU's shaders (compat/d2dshim_gl_effects.cpp) write the same two steps out.
+@@ -0,0 +1,113 @@
++// Display P3, the space the Mac's screen composites in: colours, blends, edges, effects, glass. A canvas here holds P3-encoded
++// pixels (the primaries of P3, sRGB's curve), colours and pictures are taken to it as they come in, and a frame is taken
++// back to sRGB where it leaves (shown, captured). Gray is the same in both. The GPU's shaders (compat/d2dshim_gl.cpp)
++// write the same steps out.
 +#pragma once
 +#include <algorithm>
 +#include <array>
 +#include <cmath>
++#include <cstddef>
++#include <cstdint>
 +
 +namespace ooidget_ui::backdrop::p3 {
 +namespace detail {
@@ -153,10 +446,7 @@ new file mode 100644
 +    }
 +};
 +// (the nearest entry: a step is 6e-5, a fifth of a level at its worst, in the curve's steepest part)
-+inline float lookup(const std::array<float, kSteps + 1>& table, float v)
-+{
-+    return table[(int)(std::clamp(v, 0.f, 1.f) * kSteps + .5f)];
-+}
++inline float lookup(const std::array<float, kSteps + 1>& table, float v) { return table[(int)(std::clamp(v, 0.f, 1.f) * kSteps + .5f)]; }
 +inline const Tables& tables()
 +{
 +    static const Tables made;
@@ -167,6 +457,7 @@ new file mode 100644
 +// Straight (not premultiplied) 0..1 colours, in place. Beyond the target's gamut a channel is clamped on the way back.
 +inline void fromSRGB(float& r, float& g, float& b)
 +{
++    if (r == g && g == b) return;   // (gray is the same in both: exactly)
 +    const auto& t = detail::tables().decode;
 +    const float lr = detail::lookup(t, r), lg = detail::lookup(t, g), lb = detail::lookup(t, b);
 +    const float pr = .8224621f * lr + .1775380f * lg, pg = .0331941f * lr + .9668058f * lg, pb = .0170827f * lr + .0723974f * lg + .9105199f * lb;
@@ -188,6 +479,7 @@ new file mode 100644
 +}
 +inline void toSRGB(float& r, float& g, float& b)
 +{
++    if (r == g && g == b) return;
 +    const auto& t = detail::tables().decode;
 +    const float lr = detail::lookup(t, r), lg = detail::lookup(t, g), lb = detail::lookup(t, b);
 +    const float sr = 1.2249401f * lr - .2249404f * lg, sg = -.0420569f * lr + 1.0420571f * lg, sb = -.0196376f * lr - .0786361f * lg + 1.0982735f * lb;
@@ -196,53 +488,645 @@ new file mode 100644
 +    g = detail::lookup(e, sg);
 +    b = detail::lookup(e, sb);
 +}
++// The 8-bit values of a P3 pixel, in sRGB (the curve is the same).
++inline void toSRGB8(int r8, int g8, int b8, float& r, float& g, float& b)
++{
++    const auto& t = detail::tables().decode8;
++    const float lr = t[r8], lg = t[g8], lb = t[b8];
++    const float sr = 1.2249401f * lr - .2249404f * lg, sg = -.0420569f * lr + 1.0420571f * lg, sb = -.0196376f * lr - .0786361f * lg + 1.0982735f * lb;
++    const auto& e = detail::tables().encode;
++    r = detail::lookup(e, sr);
++    g = detail::lookup(e, sg);
++    b = detail::lookup(e, sb);
 +}
-diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
---- a/ooidget-native/app/src/DrawList.cpp
-+++ b/ooidget-native/app/src/DrawList.cpp
-@@ -390,7 +390,7 @@ private:
-         Canvas::Glass g;
-         g.sigma = in.sigma();
-         g.wide = in.sigma();
--        for (float* value : { &g.lift, &g.mix, &g.black, &g.slope, &g.saturation, &g.curve, &g.floor, &g.cap, &g.bend, &g.width, &g.early })
-+        for (float* value : { &g.lift, &g.mix, &g.black, &g.slope, &g.saturation, &g.curve, &g.floor, &g.cap, &g.bend, &g.width, &g.early, &g.displayP3 })
-             *value = in.number();
-         std::vector<float> outline;
-         for (const auto& v : path.verbs)
-@@ -435,7 +435,7 @@ void skipPayload(Reader& in, Command command)
-     case Command::text: numbers(3), in.take<uint16_t>(), in.take<uint8_t>(), in.take<uint32_t>(), in.string(), in.string(); return;
-     case Command::image: numbers(4), in.take<uint8_t>(), in.number(), in.string(); return;
-     case Command::backdrop: in.path(), in.sigma(); return;
--    case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
-+    case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(12); return;
-     case Command::pushBlur: numbers(4), in.sigma(); return;
-     case Command::popBlur:
-     case Command::popTransform:
-@@ -624,7 +624,7 @@ private:
-     void skipRest()   // (a glass's numbers, after its path)
-     {
-         in_.sigma(), in_.sigma();
--        for (int i = 0; i < 11; ++i) in_.number();
-+        for (int i = 0; i < 12; ++i) in_.number();
-     }
-     Reader in_;
-     const uint8_t* popped_ = nullptr;
++// A premultiplied BGRA pixel (0xAARRGGBB) in the other space: to P3 (`toP3`) or back to sRGB. Gray, which is most of a
++// window, and what has no alpha, are returned as they are.
++inline uint32_t convert(uint32_t px, bool toP3)
++{
++    const uint32_t a = px >> 24;
++    if (a == 0) return px;
++    const int r8 = (int)((px >> 16) & 255), g8 = (int)((px >> 8) & 255), b8 = (int)(px & 255);
++    if (r8 == g8 && g8 == b8) return px;
++    float r, g, b;
++    if (a == 255) {
++        if (toP3) fromSRGB8(r8, g8, b8, r, g, b);
++        else toSRGB8(r8, g8, b8, r, g, b);
++        auto q = [](float v) { return (uint32_t)(v * 255 + .5f); };
++        return 0xff000000u | q(r) << 16 | q(g) << 8 | q(b);
++    }
++    const float k = 255.f / (float)a;   // (straight: the colour under its alpha)
++    r = std::min((float)r8 * k, 255.f) / 255;
++    g = std::min((float)g8 * k, 255.f) / 255;
++    b = std::min((float)b8 * k, 255.f) / 255;
++    if (toP3) fromSRGB(r, g, b);
++    else toSRGB(r, g, b);
++    auto q = [a](float v) { return std::min((uint32_t)(v * (float)a + .5f), a); };
++    return a << 24 | q(r) << 16 | q(g) << 8 | q(b);
++}
++inline void convert(uint32_t* px, size_t n, bool toP3)
++{
++    for (size_t i = 0; i < n; ++i) px[i] = convert(px[i], toP3);
++}
++}
+diff --git a/ooidget-native/app/src/RasterApi.cpp b/ooidget-native/app/src/RasterApi.cpp
+--- a/ooidget-native/app/src/RasterApi.cpp
++++ b/ooidget-native/app/src/RasterApi.cpp
+@@ -3,6 +3,7 @@
+ #define OOIDGET_APP_BUILD
+ #include "ooidget_app.h"
+ #include "App.h"
++#include <cstdlib>
+ #include <cstring>
+ #include <mutex>
+ #include <stdexcept>
+@@ -90,6 +91,10 @@
+             if (!own->initialiseOffscreen((unsigned)w, (unsigned)h, 96, true)) throw std::runtime_error("no offscreen canvas");
+         }
+         ooidget_ui::Canvas& canvas = *own;
++        // (a bitmap's drawing: Core Graphics keeps it in the bitmap's own colour space, sRGB - its pixels come back as they
++        //  were. OOIDGET_RASTER_P3: Display P3, as a window is, which the glass probes (tango tasks/mac/glass-probe) draw in)
++        static const bool p3 = std::getenv("OOIDGET_RASTER_P3") != nullptr;
++        canvas.srgbSpace = !p3;
+         canvas.captureNext = true;
+         if (!canvas.begin()) throw std::runtime_error("the canvas could not begin a frame");
+         canvas.clearTransparent();
+diff --git a/ooidget-native/app/tests/IconTest.cpp b/ooidget-native/app/tests/IconTest.cpp
+--- a/ooidget-native/app/tests/IconTest.cpp
++++ b/ooidget-native/app/tests/IconTest.cpp
+@@ -11,6 +11,7 @@
+ #include <sys/stat.h>
+ #include <zlib.h>
+ #endif
++#include "../../DisplayP3.h"
+ #include <algorithm>
+ #include <atomic>
+ #include <chrono>
+@@ -141,7 +142,13 @@
+     check(oo_snapshot_png(app, bundle, "dot", nullptr, nullptr, 48, 48, 1, square.c_str()) != 0, "a square snapshot");
+     const ooidget_ui::DecodedImage icon = readIcon(square);
+     check(icon.width == 48 && icon.height == 48 && icon.pixels.size() == 48 * 48, "a square PNG taken, at its header's size");
+-    check(icon.pixels[24 * 48 + 24] == 0xffcc3344u, "its pixels decoded");
++    {   // (the snapshot's #cc3344, which a canvas holding Display P3 gives back as its round trip through 8 bits, or within a level)
++        namespace p3 = ooidget_ui::backdrop::p3;
++        const uint32_t got = icon.pixels[24 * 48 + 24], held = p3::convert(p3::convert(0xffcc3344u, true), false);
++        bool near = (got >> 24) == 255;
++        for (int shift : { 16, 8, 0 }) near = near && std::abs((int)((got >> shift) & 255) - (int)((0xffcc3344u >> shift) & 255)) <= 1;
++        check(got == held || near, "its pixels decoded");
++    }
+     oo_app_free(app);
+ }
+ 
 diff --git a/ooidget-native/app/tests/ListDamageTest.cpp b/ooidget-native/app/tests/ListDamageTest.cpp
 --- a/ooidget-native/app/tests/ListDamageTest.cpp
 +++ b/ooidget-native/app/tests/ListDamageTest.cpp
-@@ -40,7 +40,7 @@ struct List {
-     List& glass(Rect r)
-     {
-         command(Command::glass).path(r);
--        return numbers({ 5, 18, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0 });
-+        return numbers({ 5, 18, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0 });
+@@ -1,6 +1,8 @@
+ // listDamage's tests: what of a frame must be drawn again when a draw list changes. No window.
+ #include "Headless.h"
+ #include "DrawList.h"
++#include "../../DisplayP3.h"
++#include "../../tests/Shown.h"
+ #include "OffscreenWindow.h"
+ #include <cstring>
+ #include <initializer_list>
+@@ -148,14 +150,14 @@
+     check(window->canvas.initialise(&surface) || window->canvas.initialiseOffscreen(kW, kH, 96), "a canvas");
+     const Rect box{ 100, 100, 50, 50 };
+     window->fillList("scene", List().fill(box, 0x0000ffff).bytes);
+-    check(at(paint(window), box) == 0x0000ff, "a good list");
++    check(shows(at(paint(window), box), 0x0000ff), "a good list");
+     std::vector<uint8_t> bad = List().fill(box, 0x00ff00ff).bytes;
+     bad.insert(bad.end(), broken.begin(), broken.end());
+     window->fillList("scene", bad);
+-    check(at(paint(window), box) == 0x00ff00, what);
++    check(shows(at(paint(window), box), 0x00ff00), what);
+     check(!window->listErrors.empty() && !window->painted_, "the list's error kept, and the next frame whole");
+     window->fillList("scene", List().fill(box, 0xff0000ff).bytes);
+-    check(at(paint(window), box) == 0xff0000 && window->listErrors.empty() && window->painted_.has_value(), "the next frame paints normally");
++    check(shows(at(paint(window), box), 0xff0000) && window->listErrors.empty() && window->painted_.has_value(), "the next frame paints normally");
+     app->addFontFace("Tests", OOIDGET_APP_FONT);
+     check(!window->painted_, "a face added: all drawn anew");
+     oo_window_close(window);
+diff --git a/ooidget-native/app/tests/SlotTest.cpp b/ooidget-native/app/tests/SlotTest.cpp
+--- a/ooidget-native/app/tests/SlotTest.cpp
++++ b/ooidget-native/app/tests/SlotTest.cpp
+@@ -5,6 +5,8 @@
+ // pointer and keys, read by its boxes and picks, its commands told to the app, and paced. Headless windows, frames drawn
+ // offscreen: nothing shown.
+ #include "Headless.h"
++#include "../../DisplayP3.h"
++#include "../../tests/Shown.h"
+ #include <nlohmann/json.hpp>
+ #include <cstdint>
+ #include <memory>
+@@ -268,6 +270,14 @@
+     check(!window->slotFrameAsked, "the ask ran");
+     px = screen.shot();
+     check(inside(px).red > 0 && inside(px).green == 0, "the other thread's image drawn");
++
++    // (a mid-tone, which the canvas holds a step or two off sRGB's on the CPU)
++    check(fill(window, "stage", solid(4, 4, 60, 120, 200), 4, 4, 4), "a mid-tone buffer");
++    app->runPosted();
++    px = screen.shot();
++    check(shows(px[(size_t)(kY + kBoxH / 2) * kW + (size_t)(kX + kBoxW / 2)], 0x3c78c8u), "its pixels as the canvas holds them: taken from sRGB to Display P3 and back, nothing more");
++    check(fill(window, "stage", solid(4, 4, 255, 0, 0), 4, 4, 5), "red again");
++    app->runPosted();
+ 
+     check(oo_window_slot_clear(window, "stage") == 1, "the slot cleared");
+     app->runPosted();
+@@ -311,9 +321,10 @@
+     return bundle;
+ }
+ 
+-constexpr uint32_t kRed = 0xffff0000u, kGreen = 0xff00ff00u, kBlue = 0xff0000ffu, kWhite = 0xffffffffu;
++constexpr uint32_t kRedIn = 0xffff0000u, kGreenIn = 0xff00ff00u, kBlueIn = 0xff0000ffu, kWhite = 0xffffffffu;
+ constexpr int kShotW = 400;
+ 
++const Shown kRed{ kRedIn }, kGreen{ kGreenIn }, kBlue{ kBlueIn };
+ uint32_t colourAt(const std::vector<uint32_t>& px, int x, int y) { return px[(size_t)y * kShotW + x] | 0xff000000u; }
+ 
+ // every pixel outside the slot's box (20, 20, 300, 200) the same in both frames
+diff --git a/ooidget-native/compat/SmokeShader.h b/ooidget-native/compat/SmokeShader.h
+--- a/ooidget-native/compat/SmokeShader.h
++++ b/ooidget-native/compat/SmokeShader.h
+@@ -8,6 +8,8 @@
+ // Each pixel is followed back along an incompressible flow - the curl of a moving noise, so it swirls and folds but never
+ // piles up - rising as it goes (semi-Lagrangian advection), to where its smoke was in the frame. The smoke thins, frays and
+ // is lit from above as it goes. Nothing but `amount` drives it: run from 1 to 0, the same smoke gathers into the window.
++// The frame is Display P3 (DisplayP3.h), what the window is given sRGB: this pass, with amount 0 the frame as it is, is
++// where it is taken back (the same steps as the CPU's, DisplayP3.h).
+ namespace smoke {
+ inline constexpr const char* kFragment = R"glsl(#version 300 es
+ precision highp float;
+@@ -22,6 +24,18 @@
+ const float RISE = 46.0;   // (how far it rises, in design units)
+ const float SWIRL = 58.0;  // (how far the flow carries it)
+ const float SPREAD = 0.55; // (how long after the first of it the last begins to go)
++
++vec3 decode(vec3 v) { return mix(pow((clamp(v, 0.0, 1.0) + 0.055) / 1.055, vec3(2.4)), v / 12.92, lessThanEqual(v, vec3(0.04045))); }
++vec3 encode(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308))); }
++// (premultiplied; gray, most of a window, is not touched)
++vec4 inSRGB(vec4 c) {
++    if (c.a <= 0.0) return c;
++    vec3 v = c.rgb / c.a;
++    if (v.r == v.g && v.g == v.b) return c;
++    vec3 l = decode(v);
++    v = encode(vec3(dot(vec3(1.2249401, -0.2249404, 0.0), l), dot(vec3(-0.0420569, 1.0420571, 0.0), l), dot(vec3(-0.0196376, -0.0786361, 1.0982735), l)));
++    return vec4(v * c.a, c.a);
++}
+ 
+ float hash(vec3 p) {
+     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+@@ -55,7 +69,7 @@
+ void main() {
+     vec2 px = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+     if (amount <= 0.0) {
+-        color = texelFetch(frame, ivec2(px), 0);
++        color = inSRGB(texelFetch(frame, ivec2(px), 0));
+         return;
      }
+     vec2 p = px / scale;   // (design units, from the top left)
+@@ -86,7 +100,7 @@
+     float lit = clamp(0.70 + 1.6 * (wisp - fbm(vec3((q + vec2(0.0, -7.0)) * 0.026, amount * 1.3))), 0.45, 0.95);
+     vec3 grey = vec3(lit) * vec3(0.97, 0.98, 1.0) * c.a;
+     vec3 rgb = mix(c.rgb, grey, smoothstep(0.04, 0.5, k) * 0.88);
+-    color = vec4(rgb, c.a) * left;
++    color = inSRGB(vec4(rgb, c.a) * left);
+ }
+ )glsl";
+ }
+diff --git a/ooidget-native/compat/d2dshim_cairo.cpp b/ooidget-native/compat/d2dshim_cairo.cpp
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -17,6 +17,7 @@
+ #include "Trace.h"
+ #include "win32/d2dshim.h"
+ #include "d2dshim_gl.h"
++#include "../DisplayP3.h"
+ #include <bit>
+ #include "d2dshim_emoji.h"
+ #include <cairo.h>
+@@ -66,6 +67,8 @@
+ // d2dshim_gl.cpp - and the text / SVG patches drawn anew this frame)
+ double d2dshim_presentMs = 0, d2dshim_endMs = 0;
+ int d2dshim_patchMisses = 0;
++thread_local int d2dshim_captureSRGB = 0;   // (Canvas::captureFrame: the frame read from the card is taken to sRGB in floats, not in the 8 bits of the canvas: 1 asked, 2 done)
++thread_local bool d2dshim_srgbSpace = false;   // (the canvas being drawn holds sRGB: a bitmap's drawing - Canvas::srgbSpace)
+ 
+ // ---- Win32 basics --------------------------------------------------------------------------------------------------
+ WINBOOL QueryPerformanceCounter(LARGE_INTEGER* t)
+@@ -366,6 +369,22 @@
+     D2D1_PRIMITIVE_BLEND blend;
  };
- // (a box holds another, and is at most `slack` wider and taller)
+ 
++// The canvas holds Display P3 (DisplayP3.h): a colour comes in from sRGB here, and a picture as it is decoded
++static D2D1_COLOR_F inP3(const D2D1_COLOR_F& c)
++{
++    if (::d2dshim_srgbSpace) return c;
++    D2D1_COLOR_F made = c;
++    ooidget_ui::backdrop::p3::fromSRGB(made.r, made.g, made.b);
++    return made;
++}
++// A decoded picture's pixel (straight RGBA, sRGB) as the canvas holds it: premultiplied, in P3
++static uint32_t pictureP3(const unsigned char* q)
++{
++    if (::d2dshim_srgbSpace) return ((uint32_t)q[3] << 24) | (((uint32_t)q[0] * q[3] + 127) / 255 << 16) | (((uint32_t)q[1] * q[3] + 127) / 255 << 8) | (((uint32_t)q[2] * q[3] + 127) / 255);
++    const uint32_t c = ooidget_ui::backdrop::p3::convert(0xff000000u | (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2], true);
++    const auto pre = [a = q[3]](uint32_t v) { return (uint32_t)((v * a + 127) / 255); };
++    return ((uint32_t)q[3] << 24) | (pre((c >> 16) & 255) << 16) | (pre((c >> 8) & 255) << 8) | pre(c & 255);
++}
+ // a brush as it was when used (the canvas reuses brushes, setting their colour or points for each call)
+ struct Paint {
+     enum Kind { Solid, Linear, Radial, Bitmap } kind = Solid;
+@@ -389,7 +408,7 @@
+     p.transform = b->transform;
+     if (auto* s = dynamic_cast<ID2D1SolidColorBrush*>(b)) {
+         p.kind = Paint::Solid;
+-        p.colour = s->colour;
++        p.colour = inP3(s->colour);
+     } else if (auto* l = dynamic_cast<ID2D1LinearGradientBrush*>(b)) {
+         p.kind = Paint::Linear;
+         p.from = l->from;
+@@ -1018,11 +1037,7 @@
+     if (px) {
+         const int stride = cairo_image_surface_get_stride(pic) / 4;
+         for (int y = 0; y < h; ++y)
+-            for (int x = 0; x < w; ++x) {
+-                const stbi_uc* q = &rgba[((size_t)y * w + x) * 4];
+-                const auto pre = [a = q[3]](stbi_uc v) { return (uint32_t)((v * a + 127) / 255); };
+-                px[(size_t)y * stride + x] = ((uint32_t)q[3] << 24) | (pre(q[0]) << 16) | (pre(q[1]) << 8) | pre(q[2]);
+-            }
++            for (int x = 0; x < w; ++x) { px[(size_t)y * stride + x] = pictureP3(&rgba[((size_t)y * w + x) * 4]); }
+         cairo_surface_mark_dirty(pic);
+     } else if (pic) {
+         cairo_surface_destroy(std::exchange(pic, nullptr));   // (cairo couldn't make it: nothing drawn)
+@@ -1052,7 +1067,7 @@
+ static std::shared_ptr<Svg> parsedOf(ID2D1SvgDocument& d)
+ {
+     auto& mine = svgCache()[&d];
+-    const std::string key = d.stroke + "|" + d.fill;
++    const std::string key = d.stroke + "|" + d.fill + (::d2dshim_srgbSpace ? "|s" : "|p");   // (its <image>s are pictures, taken to the canvas's space as they are decoded)
+     if (auto it = mine.find(key); it != mine.end()) return it->second;
+     if (mine.size() > 32) mine.clear();
+     return mine[key] = parse(d);
+@@ -1131,7 +1146,12 @@
+     }
+     return ids;
+ }
+-static void svgColour(cairo_t* c, unsigned v, float opacity) { setColour(c, (v & 255) / 255.0, ((v >> 8) & 255) / 255.0, ((v >> 16) & 255) / 255.0, ((v >> 24) & 255) / 255.0 * opacity); }
++static D2D1_COLOR_F svgP3(unsigned v) { return inP3({ (float)(v & 255) / 255, (float)((v >> 8) & 255) / 255, (float)((v >> 16) & 255) / 255, 1 }); }
++static void svgColour(cairo_t* c, unsigned v, float opacity)
++{
++    const D2D1_COLOR_F p = svgP3(v);
++    setColour(c, p.r, p.g, p.b, ((v >> 24) & 255) / 255.0 * opacity);
++}
+ static cairo_pattern_t* svgGradient(const NSVGpaint& paint, float opacity)   // (null: none to draw)
+ {
+     const NSVGgradient* g = paint.gradient;
+@@ -1139,7 +1159,8 @@
+     cairo_pattern_t* pat = paint.type == NSVG_PAINT_LINEAR_GRADIENT ? cairo_pattern_create_linear(0, 0, 0, 1) : cairo_pattern_create_radial(g->fx, g->fy, 0, 0, 0, 1);
+     for (int i = 0; i < g->nstops; ++i) {
+         const unsigned v = g->stops[i].color;
+-        cairo_pattern_add_color_stop_rgba(pat, g->stops[i].offset, (v & 255) / 255.0, ((v >> 8) & 255) / 255.0, ((v >> 16) & 255) / 255.0, ((v >> 24) & 255) / 255.0 * opacity);
++        const D2D1_COLOR_F p = svgP3(v);
++        cairo_pattern_add_color_stop_rgba(pat, g->stops[i].offset, p.r, p.g, p.b, ((v >> 24) & 255) / 255.0 * opacity);
+     }
+     cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
+     // (nanosvg's xform takes a point to the gradient's own space: a pattern's matrix as it is)
+@@ -1506,14 +1527,10 @@
+ 
+ // A face at a size (and a variable one's at a weight), as a CTFont: Cairo's face to draw it, HarfBuzz's to shape it, its
+ // line metrics; and the faces it falls back to for characters it has not, found as they are asked for
+-#if OOIDGET_UI_GL
+ static std::atomic<uint64_t> sceneFontId{ 0 };
+-#endif
+ struct Font : Counted {
+-#if OOIDGET_UI_GL
+-    const uint64_t sceneId = ++sceneFontId;
+-    bool color = false;
+-#endif
++    const uint64_t sceneId = ++sceneFontId;   // (which font this is, for good: an address is reused once a font is freed)
++    bool color = false;   // (a colour face: emoji, drawn as pictures of their own colours)
+     const void* file = nullptr;   // (which face it is: its file's bytes, its index)
+     int index = 0;
+     cairo_font_face_t* face = nullptr;
+@@ -1562,9 +1579,7 @@
+         }
+     }
+     auto* f = new Font;
+-#if OOIDGET_UI_GL
+     f->color = FT_HAS_COLOR(ft);
+-#endif
+     f->file = from.bytes.get();
+     f->index = from.index;
+     f->size = size;
+@@ -2015,7 +2030,10 @@
+ }
+ HRESULT ID2D1Effect::SetValue(UINT prop, D2D1_VECTOR_4F v)
+ {
+-    if (kind == CLSID_D2D1Shadow && prop == D2D1_SHADOW_PROP_COLOR) colour = v;
++    if (kind == CLSID_D2D1Shadow && prop == D2D1_SHADOW_PROP_COLOR) {
++        const D2D1_COLOR_F c = inP3({ v.x, v.y, v.z, v.w });
++        colour = { c.r, c.g, c.b, c.a };
++    }
+     if (kind == CLSID_D2D1Crop && prop == D2D1_CROP_PROP_RECT) rect = v;
+     return S_OK;
+ }
+@@ -2082,7 +2100,7 @@
+             s.src = *(const D2D1_RECT_U*)((const BYTE*)src + (size_t)i * ss);
+             s.hasSrc = true;
+         }
+-        if (colours) s.colour = *(const D2D1_COLOR_F*)((const BYTE*)colours + (size_t)i * cs);
++        if (colours) s.colour = inP3(*(const D2D1_COLOR_F*)((const BYTE*)colours + (size_t)i * cs));
+         if (transforms) s.transform = *(const D2D1_MATRIX_3X2_F*)((const BYTE*)transforms + (size_t)i * ts);
+         sprites.push_back(s);
+     }
+@@ -2476,11 +2494,7 @@
+     p->w = (UINT)w;
+     p->h = (UINT)h;
+     p->px.resize((size_t)w * h);
+-    for (size_t i = 0; i < p->px.size(); ++i) {
+-        const stbi_uc* q = &rgba[i * 4];
+-        auto pre = [a = q[3]](stbi_uc v) { return (uint32_t)((v * a + 127) / 255); };
+-        p->px[i] = ((uint32_t)q[3] << 24) | (pre(q[0]) << 16) | (pre(q[1]) << 8) | pre(q[2]);
+-    }
++    for (size_t i = 0; i < p->px.size(); ++i) { p->px[i] = pictureP3(&rgba[i * 4]); }
+     stbi_image_free(rgba);
+     return p;
+ }
+@@ -2719,6 +2733,7 @@
+     if (!n) return E_INVALIDARG;
+     auto* s = new ID2D1GradientStopCollection;
+     s->stops.assign(stops, stops + n);
++    for (auto& stop : s->stops) stop.color = inP3(stop.color);
+     std::stable_sort(s->stops.begin(), s->stops.end(), [](auto& a, auto& b) { return a.position < b.position; });
+     *out = s;
+     return S_OK;
+@@ -2810,9 +2825,9 @@
+     if (gpu::Target* g = gpuOf(dc); g && sh && strokeOf(style, width, st)) g->stroke(*sh, st, brushOf(p), gpuXf(dc, w), aaOf(dc), blendOf(dc));
+     else strokePath(dc, w, path(), width, style, p);
+ }
+-void ID2D1DeviceContext::Clear(const D2D1_COLOR_F& col)
+-{
+-    submit(*this, [col](ID2D1DeviceContext& dc, const D2D1_MATRIX_3X2_F& world) {
++void ID2D1DeviceContext::Clear(const D2D1_COLOR_F& sRGB)
++{
++    submit(*this, [col = inP3(sRGB)](ID2D1DeviceContext& dc, const D2D1_MATRIX_3X2_F& world) {
+         if (gpu::Target* g = gpuOf(dc)) {
+             g->clear(col);
+             return;
+@@ -3038,6 +3053,55 @@
+         return;
+     }
+     if (auto* l = dynamic_cast<ID2D1CommandList*>(i)) submit(*this, [list = ComPtr<ID2D1CommandList>(l)](ID2D1DeviceContext& dc, const D2D1_MATRIX_3X2_F& w) { replay(dc, list.Get(), w); });
++}
++// A run of glyphs of one font. A colour face's glyphs (emoji) are pictures of their own colours, which cairo draws as they
++// are: here the run is drawn to a group (the current clip aside, so its edge is not made twice, and the source and operator
++// as they are for the paint after), the group's pixels taken from sRGB to the canvas's Display P3 (DisplayP3.h), and the
++// group painted. That holds for any matrix, a turned or mirrored run too, and nothing is kept between calls. A layer a
++// colour font draws in the text's own colour is taken to P3 once more (the colour came in already): the colour fonts in use
++// (Noto Color Emoji: bitmaps, and COLR layers of fixed palette colours) have none.
++static void showGlyphs(cairo_t* c, Font* f, const cairo_glyph_t* run, int n)
++{
++    if (!f->color || ::d2dshim_srgbSpace || n <= 0) return cairo_show_glyphs(c, run, n);
++    cairo_text_extents_t e;
++    cairo_glyph_extents(c, run, n, &e);
++    cairo_matrix_t m;
++    cairo_get_matrix(c, &m);
++    if (!(e.width > 0 && e.height > 0)) return cairo_show_glyphs(c, run, n);
++    double x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30;   // (the ink's box in device pixels, a pixel wider each way)
++    for (const auto corner : { std::pair{ e.x_bearing, e.y_bearing }, std::pair{ e.x_bearing + e.width, e.y_bearing }, std::pair{ e.x_bearing, e.y_bearing + e.height },
++                               std::pair{ e.x_bearing + e.width, e.y_bearing + e.height } }) {
++        double x = corner.first + run[0].x, y = corner.second + run[0].y;   // (cairo gives the box from the first glyph's origin)
++        cairo_user_to_device(c, &x, &y);
++        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
++    }
++    x0 = std::floor(x0) - 1, y0 = std::floor(y0) - 1, x1 = std::ceil(x1) + 1, y1 = std::ceil(y1) + 1;
++    if (!(x1 - x0 < 8192 && y1 - y0 < 8192)) return cairo_show_glyphs(c, run, n);
++    cairo_save(c);
++    cairo_identity_matrix(c);
++    cairo_rectangle(c, x0, y0, x1 - x0, y1 - y0);   // (whole pixels: no edge to blend)
++    cairo_clip(c);
++    cairo_set_matrix(c, &m);
++    const cairo_operator_t op = cairo_get_operator(c);
++    cairo_push_group(c);
++    cairo_reset_clip(c);
++    cairo_set_operator(c, CAIRO_OPERATOR_OVER);
++    cairo_show_glyphs(c, run, n);
++    cairo_pattern_t* group = cairo_pop_group(c);
++    cairo_surface_t* surface = nullptr;
++    if (cairo_pattern_get_surface(group, &surface) == CAIRO_STATUS_SUCCESS && surface && cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_IMAGE &&
++        cairo_image_surface_get_format(surface) == CAIRO_FORMAT_ARGB32) {
++        cairo_surface_flush(surface);
++        auto* px = (uint32_t*)cairo_image_surface_get_data(surface);
++        const int stride = cairo_image_surface_get_stride(surface) / 4, width = cairo_image_surface_get_width(surface), height = cairo_image_surface_get_height(surface);
++        for (int y = 0; y < height; ++y) ooidget_ui::backdrop::p3::convert(px + (size_t)y * stride, (size_t)width, true);
++        cairo_surface_mark_dirty(surface);
++    }
++    cairo_set_operator(c, op);
++    cairo_set_source(c, group);
++    cairo_paint(c);
++    cairo_pattern_destroy(group);
++    cairo_restore(c);
+ }
+ static void drawLines(cairo_t* c, D2D1_POINT_2F at, IDWriteTextLayout* lay, Lines* L, const Paint& p, D2D1_DRAW_TEXT_OPTIONS o)
+ {
+@@ -3068,7 +3132,7 @@
+             cairo_set_font_face(c, f->face);
+             cairo_set_font_size(c, f->size);
+             cairo_set_font_options(c, f->options);
+-            cairo_show_glyphs(c, run.data(), (int)run.size());
++            showGlyphs(c, f, run.data(), (int)run.size());
+         }
+         y += lh;
+     }
+@@ -3251,7 +3315,7 @@
+             cairo_set_font_face(c, font->face);
+             cairo_set_font_size(c, font->size);
+             cairo_set_font_options(c, font->options);
+-            cairo_show_glyphs(c, run.data(), (int)run.size());
++            showGlyphs(c, font, run.data(), (int)run.size());
+         }
+         run.clear();
+     }
+@@ -3273,7 +3337,7 @@
+             base = std::round(base);
+             cairo_device_to_user(c, &bx, &base);
+             for (const Glyph& g : ln.glyphs) {
+-                batch.use(g.font, t.colour);
++                batch.use(g.font, inP3(t.colour));
+                 batch.run.push_back({ g.index, x + g.x + g.dx, base - g.dy });
+             }
+             y += lh;
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -15,6 +15,7 @@
+ #include "d2dshim_gl_effects.h"
+ #include "SmokeShader.h"
+ #include "SceneGles.h"
++#include "../DisplayP3.h"
+ #include <EGL/egl.h>
+ #include <EGL/eglext.h>
+ #include <GLES3/gl3.h>
+@@ -34,6 +35,7 @@
+ #include <unordered_map>
+ #include <utility>
+ 
++extern thread_local int d2dshim_captureSRGB;   // (d2dshim_cairo.cpp's: a read of the frame is asked for as sRGB; 2: it was)
+ extern double d2dshim_presentMs, d2dshim_endMs;   // (the last frame's end and present, ms: an app's frame log - d2dshim_cairo.cpp's)
+ 
+ namespace d2dshim::gpu {
+@@ -179,6 +181,7 @@
+ }
+ // what the context draws with: EGL's swap with damage, if it has one, and the renderer (a software one: the frames on the
+ // CPU rather, unless asked)
++bool smokeProgram(Device& d);
+ bool Device::usable(const char* ext, const char*& why)
+ {
+     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+@@ -199,6 +202,10 @@
+     }
+     if (!effects.make()) {
+         why = "OpenGL ES does not run the effects' shaders";
++        return false;
++    }
++    if (!smokeProgram(*this)) {   // (the frame is Display P3: the shader that takes it to sRGB at the window is not optional)
++        why = "OpenGL ES does not run the present shader (Display P3 to sRGB)";
+         return false;
+     }
+     if (std::getenv("OOIDGET_UI_GPU_LOG")) std::fprintf(stderr, "ooidget-ui: frames on the GPU - OpenGL ES on %s%s\n", renderer, swapWithDamage ? ", damage swapped" : "");
+@@ -244,8 +251,10 @@
+     f = {};
+ }
+ // a framebuffer of a texture of NanoVG's (premultiplied RGBA), with a stencil buffer for NanoVG's fills unless it is only
+-// copied into; the one bound before kept bound (one made in the middle of a frame: its draws still go there)
+-Fb makeFb(NVGcontext* vg, int w, int h, bool stencil = true)
++// copied into; the one bound before kept bound (one made in the middle of a frame: its draws still go there). Half floats
++// (`fine`: the frame and its layers), which hold Display P3 (DisplayP3.h) to a few thousandths where 8 bits would lose a level
++// or two of sRGB's colours; 8 bits for a framebuffer that only holds flags (the damage's tiles).
++Fb makeFb(NVGcontext* vg, int w, int h, bool stencil = true, bool fine = true)
+ {
+     OOIDGET_UI_TRACE("gl.framebuffer");
+     Fb f;
+@@ -253,6 +262,11 @@
+     f.h = h;
+     f.image = nvgCreateImageRGBA(vg, w, h, NVG_IMAGE_PREMULTIPLIED, nullptr);
+     if (!f.image) return {};
++    if (fine) {   // (the texture NanoVG made, its filters and wrapping kept, said again to hold half floats)
++        glBindTexture(GL_TEXTURE_2D, textureOf(vg, f));
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
++        glBindTexture(GL_TEXTURE_2D, 0);
++    }
+     GLint was = 0;
+     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+     glGenFramebuffers(1, &f.fbo);
+@@ -602,6 +616,7 @@
+     void nearest(const Fb& f, bool on) const;
+     void popFiltered(Layer l);
+     void readPixels(const Fb& f, int w, int h, std::vector<uint8_t>& into);
++    void readFloats(const Fb& f, int w, int h, std::vector<float>& into);
+     void cutCorners(float radius);
+     bool surfaceFor(unsigned serial, void* win, bool alpha);
+     void dropSurface();
+@@ -914,6 +929,15 @@
+     ++counts().readBacks;
+     glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
+ }
++void GlTarget::readFloats(const Fb& f, int fw, int fh, std::vector<float>& into)
++{
++    into.resize((size_t)fw * fh * 4);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, f.fbo);
++    glPixelStorei(GL_PACK_ALIGNMENT, 4);
++    glReadPixels(0, 0, fw, fh, GL_RGBA, GL_FLOAT, into.data());
++    ++counts().readBacks;
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, current().fbo);
++}
+ void GlTarget::read(uint32_t* out)
+ {
+     if (!vg || !frame || !out) return;
+@@ -925,20 +949,30 @@
+         segment();
+         queued = previous;
+     }
+-    std::vector<uint8_t> in;
++    std::vector<float> in;
+     const unsigned tw = w * ss, th = h * ss;   // (its texture's size)
+-    readPixels(frame, (int)tw, (int)th, in);   // (what is drawn so far: NanoVG's flushes)
++    readFloats(frame, (int)tw, (int)th, in);   // (what is drawn so far: NanoVG's flushes; half floats, taken to 8 bits here)
+     // RGBA to BGRA; supersampled, each pixel the mean of its ss x ss (premultiplied: averaged as they are)
+     const unsigned k = (unsigned)ss, n = k * k;
+     for (unsigned y = 0; y < h; ++y)
+         for (unsigned x = 0; x < w; ++x) {
+-            unsigned sum[4] = {};
++            float sum[4] = {};
+             for (unsigned j = 0; j < k; ++j)
+                 for (unsigned i = 0; i < k; ++i) {
+-                    const uint8_t* p = &in[((size_t)(y * k + j) * tw + (x * k + i)) * 4];
++                    const float* p = &in[((size_t)(y * k + j) * tw + (x * k + i)) * 4];
+                     for (int c = 0; c < 4; ++c) sum[c] += p[c];
+                 }
+-            auto q = [&](int c) { return (uint32_t)((sum[c] + n / 2) / n); };
++            float v[4];
++            for (int c = 0; c < 4; ++c) v[c] = std::clamp(sum[c] / (float)n, 0.f, 1.f);
++            if (::d2dshim_captureSRGB && v[3] > 0) {   // (a picture of the frame as shown: Display P3 to sRGB in floats, as the present shader does)
++                float r = std::min(v[0] / v[3], 1.f), g = std::min(v[1] / v[3], 1.f), b = std::min(v[2] / v[3], 1.f);
++                ooidget_ui::backdrop::p3::toSRGB(r, g, b);
++                v[0] = r * v[3];
++                v[1] = g * v[3];
++                v[2] = b * v[3];
++                ::d2dshim_captureSRGB = 2;
++            }
++            auto q = [&](int c) { return (uint32_t)(v[c] * 255.f + .5f); };
+             out[(size_t)y * w + x] = (q(3) << 24) | (q(0) << 16) | (q(1) << 8) | q(2);
+         }
+ }
+@@ -969,7 +1003,7 @@
+ {
+     const int tw = ((int)w + kTile - 1) / kTile, th = ((int)h + kTile - 1) / kTile;
+     if (!shown) shown = makeFb(vg, (int)w, (int)h, false);
+-    if (!tiles) tiles = makeFb(vg, tw, th, false);
++    if (!tiles) tiles = makeFb(vg, tw, th, false, false);   // (flags: 8 bits)
+     std::vector<EGLint> rects;
+     if (fresh || !shown || !tiles || !diffProgram(dev)) rects = { 0, 0, (EGLint)w, (EGLint)h };
+     else {
+@@ -1062,12 +1096,8 @@
+ void GlTarget::swap(const std::vector<EGLint>& rects, bool forceOpaque, float smoked)
+ {
+     dev.use(surface);
+-    if (smoked > 0) smokeTo(smoked);
+-    else {
+-        glBindFramebuffer(GL_READ_FRAMEBUFFER, frame.fbo);
+-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+-        glBlitFramebuffer(0, 0, (GLint)w, (GLint)h, 0, (GLint)h, (GLint)w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+-    }
++    smokeTo(smoked);   // (the frame taken from Display P3 to sRGB on the way: SmokeShader.h; amount 0, as it is. A device without
++    //  the program is not used: Device::usable)
+     if (forceOpaque) {   // (an opaque window on a config with alpha: its alpha 1)
+         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+@@ -1109,7 +1139,7 @@
+     cutCorners(window->cornerRadius());
+     std::vector<EGLint> rects = damageOfFrame();
+     // (smoke moves all of it, whatever changed in the frame under it; the first frame without it too)
+-    const float smoked = alpha && window->smoke() > 0 && smokeProgram(dev) ? window->smoke() : 0;   // (an opaque window is shown as it is)
++    const float smoked = alpha && window->smoke() > 0 ? window->smoke() : 0;   // (an opaque window is shown as it is)
+     if (smoked != smokeShown || (smoked > 0 && !rects.empty())) rects = { 0, 0, (EGLint)w, (EGLint)h };
+     if (!window->presenting(w, h, !rects.empty())) return true;   // (nothing new, or not to be shown now)
+     smokeShown = smoked;
+@@ -1403,7 +1433,8 @@
+ void GlTarget::unspare(const Fb& f)
+ {
+     // (nothing queued draws with one any more: it was flushed before it came back)
+-    if (f) pool.give(keyOf(f.w, f.h), (size_t)f.w * (size_t)f.h * 5, f, [&](Fb old) { drop(vg, old); });
++    // (what it holds on the card: 8 bytes a pixel of half floats and a byte of stencil, as `spare` makes it)
++    if (f) pool.give(keyOf(f.w, f.h), (size_t)f.w * (size_t)f.h * 9, f, [&](Fb old) { drop(vg, old); });
+ }
+ void GlTarget::nearest(const Fb& f, bool on) const
+ {
 diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
 --- a/ooidget-native/compat/d2dshim_gl.h
 +++ b/ooidget-native/compat/d2dshim_gl.h
-@@ -89,7 +89,7 @@ inline Boxes filterBoxes(float sigma)
+@@ -89,7 +89,7 @@
  }
  struct PixelBox { int x = 0, y = 0, w = 0, h = 0; };
  struct Glass {   // (Canvas::Glass, its lengths in pixels)
@@ -271,7 +1155,7 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
  constexpr int kMaxFactor = 32, kRound = 64;   // (surfaces: in steps of 64, a multiple of every factor - and reused)
  constexpr int kTaps = 33;   // (a pass's samples, two texels a sample)
  constexpr size_t kMaps = 32;
-@@ -36,15 +37,33 @@ const char* const kConvolve = HEAD "uniform sampler2D src;\n"
+@@ -36,15 +37,33 @@
                                     "  for (int i = 0; i < taps; ++i) sum += weights[i] * texture(src, uv + offsets[i] * step_);\n"
                                     "  o = sum;\n"
                                     "}\n";
@@ -287,14 +1171,14 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
 +// (sRGB and Display P3, which share a curve: DisplayP3.h's two steps. Straight colours, 0..1)
 +#define DISPLAY_P3                                                                                                                                                                                     \
 +    "vec3 decode(vec3 v) { return mix(pow((clamp(v, 0.0, 1.0) + 0.055) / 1.055, vec3(2.4)), v / 12.92, lessThanEqual(v, vec3(0.04045))); }\n"                                                          \
-+    "vec3 encode(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308))); }\n"                                              \
-+    "vec3 fromSRGB(vec3 c) {\n"                                                                                                                                                                         \
-+    "  vec3 l = decode(c);\n"                                                                                                                                                                           \
-+    "  return encode(vec3(dot(vec3(0.8224621, 0.1775380, 0.0), l), dot(vec3(0.0331941, 0.9668058, 0.0), l), dot(vec3(0.0170827, 0.0723974, 0.9105199), l)));\n"                                         \
++    "vec3 encode(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308))); }\n"                                             \
++    "vec3 fromSRGB(vec3 c) {\n"                                                                                                                                                                        \
++    "  vec3 l = decode(c);\n"                                                                                                                                                                          \
++    "  return encode(vec3(dot(vec3(0.8224621, 0.1775380, 0.0), l), dot(vec3(0.0331941, 0.9668058, 0.0), l), dot(vec3(0.0170827, 0.0723974, 0.9105199), l)));\n"                                        \
 +    "}\n"                                                                                                                                                                                              \
-+    "vec3 toSRGB(vec3 c) {\n"                                                                                                                                                                           \
-+    "  vec3 l = decode(c);\n"                                                                                                                                                                           \
-+    "  return encode(vec3(dot(vec3(1.2249401, -0.2249404, 0.0), l), dot(vec3(-0.0420569, 1.0420571, 0.0), l), dot(vec3(-0.0196376, -0.0786361, 1.0982735), l)));\n"                                     \
++    "vec3 toSRGB(vec3 c) {\n"                                                                                                                                                                          \
++    "  vec3 l = decode(c);\n"                                                                                                                                                                          \
++    "  return encode(vec3(dot(vec3(1.2249401, -0.2249404, 0.0), l), dot(vec3(-0.0420569, 1.0420571, 0.0), l), dot(vec3(-0.0196376, -0.0786361, 1.0982735), l)));\n"                                    \
 +    "}\n"
 +// (Display P3 first, where asked; then saturation before the blurs, each channel held under white - the alpha,
 +// premultiplied - or over black)
@@ -314,28 +1198,49 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
  // (where a pixel is taken from: itself, or further in by the bend's map, as feDisplacementMap reads it)
  #define BENT                                                                                                                                                                                           \
      "uniform sampler2D seen, map;\n"                                                                                                                                                                   \
-@@ -59,8 +78,8 @@ const char* const kEarly = HEAD "uniform sampler2D src;\n"
+@@ -59,23 +78,24 @@
      "  vec4 c = texture(s, (q + 0.5 + pad) / size);\n"                                                                                                                                                 \
      "  return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a);\n"                                                                                                                                       \
      "}\n"
 -const char* const kGlass = HEAD BENT "uniform sampler2D face, soft;\n"
 -                                     "uniform float lift, mixed, black, slope, saturation, curve, low, high;\n"
-+const char* const kGlass = HEAD DISPLAY_P3 BENT "uniform sampler2D face, soft;\n"
-+                                     "uniform float lift, mixed, black, slope, saturation, curve, low, high, displayP3;\n"
-                                      "uniform int two;\n"
-                                      "void main() {\n"
-                                      "  vec2 q = taken();\n"
-@@ -74,7 +93,8 @@ const char* const kGlass = HEAD BENT "uniform sampler2D face, soft;\n"
-                                      "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
-                                      "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
-                                      "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
+-                                     "uniform int two;\n"
+-                                     "void main() {\n"
+-                                     "  vec2 q = taken();\n"
+-                                     "  if (outside(q)) { o = vec4(0.0); return; }\n"
+-                                     "  vec3 c = straight(face, q).rgb;\n"
+-                                     "  if (two != 0) {\n"
+-                                     "    vec3 y = straight(soft, q).rgb;\n"
+-                                     "    vec3 lifted = c + abs(lift) * ((lift > 0.0 ? max(c, y) : min(c, y)) - c);\n"
+-                                     "    c = (1.0 - mixed) * lifted + mixed * y;\n"
+-                                     "  }\n"
+-                                     "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+-                                     "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
+-                                     "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
 -                                     "  o = vec4(clamp(clamp(v, low, max(low, high)), 0.0, 1.0) * a, a);\n"
-+                                     "  v = clamp(clamp(v, low, max(low, high)), 0.0, 1.0);\n"
-+                                     "  o = vec4((displayP3 > 0.0 ? toSRGB(v) : v) * a, a);\n"
-                                      "}\n";
+-                                     "}\n";
++const char* const kGlass = HEAD DISPLAY_P3 BENT "uniform sampler2D face, soft;\n"
++                                                "uniform float lift, mixed, black, slope, saturation, curve, low, high, displayP3;\n"
++                                                "uniform int two;\n"
++                                                "void main() {\n"
++                                                "  vec2 q = taken();\n"
++                                                "  if (outside(q)) { o = vec4(0.0); return; }\n"
++                                                "  vec3 c = straight(face, q).rgb;\n"
++                                                "  if (two != 0) {\n"
++                                                "    vec3 y = straight(soft, q).rgb;\n"
++                                                "    vec3 lifted = c + abs(lift) * ((lift > 0.0 ? max(c, y) : min(c, y)) - c);\n"
++                                                "    c = (1.0 - mixed) * lifted + mixed * y;\n"
++                                                "  }\n"
++                                                "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
++                                                "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
++                                                "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
++                                                "  v = clamp(clamp(v, low, max(low, high)), 0.0, 1.0);\n"
++                                                "  o = vec4((displayP3 > 0.0 ? toSRGB(v) : v) * a, a);\n"
++                                                "}\n";
  const char* const kFrost = HEAD BENT "uniform sampler2D face;\n"
                                       "uniform float m[20];\n"
-@@ -156,7 +176,7 @@ struct Effects::Kernel {
+                                      "void main() {\n"
+@@ -156,7 +176,7 @@
              const float n = (float)(left + right + 1);
              variance += (n * n - 1) / 12;
          }
@@ -344,7 +1249,20 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
          if (factor == 1) {
              for (const auto& [left, right] : boxes)
                  if (left + right) passes.emplace_back(-left, std::vector<float>((size_t)(left + right + 1), 1.f / (float)(left + right + 1)));
-@@ -424,13 +444,14 @@ void Effects::glass(Box& seen, const Glass& g, const Bend& bend, const Picture&
+@@ -282,10 +302,10 @@
+     }
+ }
+ 
+-std::unique_ptr<Effects::Box> Effects::box(int w, int h, const Boxes& widest)
++std::unique_ptr<Effects::Box> Effects::box(int w, int h, const Boxes& widest, bool fine)
+ {
+     const int pad = reach(widest) + (Kernel(widest).factor > 1 ? 2 * kMaxFactor : 2);
+-    auto b = std::unique_ptr<Box>(new Box{ *this, take(rounded(w + 2 * pad), rounded(h + 2 * pad), false), w, h, pad });
++    auto b = std::unique_ptr<Box>(new Box{ *this, take(rounded(w + 2 * pad), rounded(h + 2 * pad), fine), w, h, pad, fine });
+     if (!b->p.fbo) return nullptr;
+     GLint was = 0;
+     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+@@ -424,13 +444,14 @@
  {
      Picture before;
      GLuint source = seen.p.tex;
@@ -360,7 +1278,7 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
          pass(before, 0, 0, before.w, before.h);
          source = before.tex;
      }
-@@ -456,6 +477,7 @@ void Effects::glass(Box& seen, const Glass& g, const Bend& bend, const Picture&
+@@ -456,6 +477,7 @@
      glUniform1f(at("curve"), g.curve);
      glUniform1f(at("low"), g.floor);
      glUniform1f(at("high"), g.cap);
@@ -368,6 +1286,305 @@ diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compa
      pass(out, 0, 0, seen.w, seen.h);
      finish(face);
      finish(soft);
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.h b/ooidget-native/compat/d2dshim_gl_effects.h
+--- a/ooidget-native/compat/d2dshim_gl_effects.h
++++ b/ooidget-native/compat/d2dshim_gl_effects.h
+@@ -78,9 +78,10 @@
+         Effects& fx;
+         Picture p;
+         int w, h, pad;   // (the box's size, and the room around it in p)
+-        ~Box() { fx.give(p, false); }
++        bool fine;   // (in half floats: what it holds is not rounded to the 8 bits of a level; else 8, half the memory to move)
++        ~Box() { fx.give(p, fine); }
+     };
+-    std::unique_ptr<Box> box(int w, int h, const Boxes& widest);
++    std::unique_ptr<Box> box(int w, int h, const Boxes& widest, bool fine = true);
+     // `from` laid into the box at x, y (its pixels), scaled to w x h: over what is there, or in its place
+     void put(Box& into, const Part& from, float x, float y, float w, float h, bool over);
+     void opaque(Box& b);   // (alpha 1: an opaque window's, whatever it holds)
+diff --git a/ooidget-native/compat/win32ui_wayland.cpp b/ooidget-native/compat/win32ui_wayland.cpp
+--- a/ooidget-native/compat/win32ui_wayland.cpp
++++ b/ooidget-native/compat/win32ui_wayland.cpp
+@@ -39,6 +39,7 @@
+ #endif
+ #undef namespace
+ #include "wayland/ShmBuffer.h"
++#include "../DisplayP3.h"
+ #if OOIDGET_UI_GL
+ #include <wayland-egl.h>   // (the GPU path's frames: d2dshim_gl.cpp's EGL surface on the window's)
+ #endif
+@@ -232,7 +233,8 @@
+     bool pendingMaximized = false, pendingFullscreen = false, pendingActivated = false;
+     unsigned pendingTiled = 0;
+     std::vector<std::unique_ptr<Buffer>> buffers;
+-    std::vector<uint32_t> shownPx;   // (the last frame presented: what the next changes)
++    std::vector<uint32_t> shownPx;   // (the last frame presented, as drawn - Display P3: what the next changes)
++    std::vector<uint32_t> shownSRGB;   // (the same in sRGB, which is what the compositor is given)
+     unsigned shownW = 0, shownH = 0;
+     HFONT font = nullptr;
+     HMENU menu = nullptr;   // (its menu bar, win32ui::setMenu's: on the desktop's global menu bar while it is active)
+@@ -435,10 +437,21 @@
+     Buffer* b = freeBuffer(bw, bh);
+     if (!b) return;
+     shownPx.resize((size_t)bw * bh);
++    // (the canvas holds P3: only what changed is taken to sRGB, the rest of the frame is the last one's)
++    const bool part = same && shownSRGB.size() == (size_t)bw * bh && top < bottom;
++    if (!part) shownSRGB.resize((size_t)bw * bh);
+     for (unsigned y = 0; y < bh; ++y) {
+         const auto* row = (const uint32_t*)((const BYTE*)px + y * stride);
+-        std::memcpy(&b->px[(size_t)y * bw], row, (size_t)bw * 4);
+         std::memcpy(&shownPx[(size_t)y * bw], row, (size_t)bw * 4);
++        uint32_t* out = &shownSRGB[(size_t)y * bw];
++        if (!part) {
++            std::memcpy(out, row, (size_t)bw * 4);
++            ooidget_ui::backdrop::p3::convert(out, bw, false);
++        } else if (y >= top && y < bottom) {
++            std::memcpy(out + left, row + left, (size_t)(right - left) * 4);
++            ooidget_ui::backdrop::p3::convert(out + left, right - left, false);
++        }
++        std::memcpy(&b->px[(size_t)y * bw], out, (size_t)bw * 4);
+     }
+     win32ui::cutCorners(b->px, bw, bh, cornerRadius());
+     shownW = bw;
+diff --git a/ooidget-native/tests/Canvas_test.cpp b/ooidget-native/tests/Canvas_test.cpp
+--- a/ooidget-native/tests/Canvas_test.cpp
++++ b/ooidget-native/tests/Canvas_test.cpp
+@@ -1,5 +1,6 @@
+ // The Canvas itself, offscreen: the interface's own zoom, icons on whole device pixels, the built-in faces by their own names.
+ #include <catch2/catch_test_macros.hpp>
++#include "Shown.h"
+ #include "Assets.h"
+ #include "Canvas.h"
+ #include "OoidgetHost.h"
+@@ -106,8 +107,8 @@
+     REQUIRE(c.initialiseOffscreen(60, 60, 96));
+     CHECK(c.pixelScale() == 1.5f);
+     const Shot s = shoot(c, 60, 60, [](Canvas& c) { c.fill({ 10, 10, 20, 20 }, 0xffffff, 1); });   // (DIPs: 15..45 device pixels)
+-    CHECK(s.at(15, 15) == 0xffffff);
+-    CHECK(s.at(44, 44) == 0xffffff);
++    CHECK(s.at(15, 15) == Shown{ 0xffffff });
++    CHECK(s.at(44, 44) == Shown{ 0xffffff });
+     CHECK(s.at(14, 20) == kGround);
+     CHECK(s.at(45, 20) == kGround);
+ }
+@@ -430,9 +431,36 @@
+ }
+ 
+ #ifndef _WIN32
++// An SVG's paints come into the canvas from sRGB like every other colour: a mid-tone, translucent one over white on a canvas
++// that holds Display P3 is what a fill of the same colour and alpha is there, not the numbers as they are
++TEST_CASE("Canvas SVG: a translucent mid-tone paint is taken to Display P3 like a fill's colour", "[canvas][svg][p3]")
++{
++    Canvas c;
++    REQUIRE(c.initialiseOffscreen(40, 10, 96));
++    const auto doc = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10">
++        <rect width="20" height="10" fill="#2060c0" fill-opacity="0.5"/>
++        <rect x="20" width="20" height="10" fill="rgba(200, 60, 40, 0.5)"/>
++    </svg>)SVG";
++    const Shot s = shoot(c, 40, 10, [&](Canvas& c) {
++        c.fill({ 0, 0, 40, 10 }, 0xffffff, 1);
++        c.svg({ 0, 0, 40, 10 }, L"svg-p3-paint", doc, 40, 10);
++    });
++    const Shot f = shoot(c, 40, 10, [&](Canvas& c) {
++        c.fill({ 0, 0, 40, 10 }, 0xffffff, 1);
++        c.fill({ 0, 0, 20, 10 }, 0x2060c0, 0.5f);
++        c.fill({ 20, 0, 20, 10 }, 0xc83c28, 0.5f);
++    });
++    for (const unsigned x : { 10u, 30u })
++        for (const int shift : { 16, 8, 0 }) {
++            INFO("x " << x << ", shift " << shift << ": svg " << std::hex << s.at(x, 5) << ", fill " << f.at(x, 5));
++            CHECK(std::abs((int)(s.at(x, 5) >> shift & 255) - (int)(f.at(x, 5) >> shift & 255)) <= 1);
++        }
++}
++
+ TEST_CASE("Canvas SVG parses CSS colours and composes paint alpha", "[canvas][svg][hex-alpha]")
+ {
+     Canvas c;
++    c.srgbSpace = true;   // (paint alpha is composed in sRGB, as a page does: this canvas holds it so, to be held to that)
+     REQUIRE(c.initialiseOffscreen(110, 10, 96));
+     const auto doc = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 10">
+         <defs>
+@@ -467,9 +495,9 @@
+         CAPTURE(x, pixel, expected);
+         for (const int shift : { 0, 8, 16 }) CHECK(std::abs(int((pixel >> shift) & 255) - int((expected >> shift) & 255)) <= 1);
+     }
+-    CHECK(s.at(55, 5) == 0xffffff);   // transparent leaves the background untouched
+-    CHECK(s.at(75, 5) == 0x808080);   // malformed hex cannot be read as a valid prefix
+-    CHECK(s.at(85, 5) == 0x808080);
++    CHECK(s.at(55, 5) == Shown{ 0xffffff });   // transparent leaves the background untouched
++    CHECK(s.at(75, 5) == Shown{ 0x808080 });   // malformed hex cannot be read as a valid prefix
++    CHECK(s.at(85, 5) == Shown{ 0x808080 });
+     CHECK(s.at(95, 5) == 0);   // the default fill and stop colours must be fully opaque
+     CHECK(s.at(105, 5) == 0);
+ }
+@@ -488,7 +516,7 @@
+     REQUIRE(c.initialiseOffscreen(40, 40, 96));
+     const Shot s = shoot(c, 40, 40, [&](Canvas& c) { c.svg({ 0, 0, 40, 40 }, L"svg-image", doc, 20, 20); });
+     const auto channel = [](uint32_t p, int shift) { return (int)((p >> shift) & 0xff); };
+-    CHECK(s.at(30, 10) == 0xe02010);   // (translated to the right half's top)
++    CHECK(s.at(30, 10) == Shown{ 0xe02010 });   // (translated to the right half's top)
+     CHECK(s.at(10, 10) == kGround);   // (nothing at the left's top)
+     const uint32_t half = s.at(10, 30);   // (at half opacity over the ground: between the two)
+     CHECK(std::abs(channel(half, 16) - (0xe0 + channel(kGround, 16)) / 2) <= 2);
+@@ -501,8 +529,8 @@
+                                "height=\"10\" href=\"" +
+                                red + "\"/><image x=\"10\" y=\"20\" width=\"10\" height=\"10\" href=\"" + wide + "\"/></svg>";
+     const Shot v = shoot(c, 40, 40, [&](Canvas& c) { c.svg({ 0, 0, 40, 40 }, L"svg-image-viewed", viewed, 40, 40); });
+-    CHECK(v.at(21, 1) == 0xe02010);
+-    CHECK(v.at(38, 18) == 0xe02010);
++    CHECK(v.at(21, 1) == Shown{ 0xe02010 });
++    CHECK(v.at(38, 18) == Shown{ 0xe02010 });
+     CHECK(v.at(18, 10) == kGround);
+     CHECK(v.at(21, 22) == kGround);
+     CHECK(v.at(10, 30) == kGround);   // (the picture too wide: not drawn)
+@@ -521,17 +549,17 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(80, 80, 96));
+     const Shot s = shoot(c, 80, 80, [&](Canvas& c) { c.svg({ 0, 0, 80, 80 }, L"svg-nested", doc, 40, 40); });
+-    CHECK(s.at(22, 22) == 0xff0000);   // (its box from 10, 10 to 30, 20, twice the size: the viewBox's top half red)
+-    CHECK(s.at(58, 28) == 0xff0000);
++    CHECK(s.at(22, 22) == Shown{ 0xff0000 });   // (its box from 10, 10 to 30, 20, twice the size: the viewBox's top half red)
++    CHECK(s.at(58, 28) == Shown{ 0xff0000 });
+     CHECK(s.at(18, 22) == kGround);   // (clipped at its left and right, however wide the content)
+     CHECK(s.at(62, 22) == kGround);
+     CHECK(s.at(30, 32) == kGround);   // (below the half drawn)
+     CHECK(s.at(4, 45) == kGround);
+     CHECK(s.at(44, 45) == kGround);
+-    CHECK(s.at(17, 45) == 0x0000ff);   // (the inner one's, its half of the outer's viewBox)
+-    CHECK(s.at(23, 45) == 0x00ff00);
+-    CHECK(s.at(2, 62) == 0xff00ff);   // (what follows: neither moved nor clipped)
+-    CHECK(s.at(78, 78) == 0xff00ff);
++    CHECK(s.at(17, 45) == Shown{ 0x0000ff });   // (the inner one's, its half of the outer's viewBox)
++    CHECK(s.at(23, 45) == Shown{ 0x00ff00 });
++    CHECK(s.at(2, 62) == Shown{ 0xff00ff });   // (what follows: neither moved nor clipped)
++    CHECK(s.at(78, 78) == Shown{ 0xff00ff });
+ }
+ 
+ // A clip-path's shapes are in the coordinates of the element that refers to it (SVG's userSpaceOnUse): its transforms
+@@ -553,14 +581,14 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(100, 100, 96));
+     const Shot s = shoot(c, 100, 100, [&](Canvas& c) { c.svg({ 0, 0, 100, 100 }, L"svg-clip-space", doc, 100, 100); });
+-    CHECK(s.at(40, 20) == 0xff0000);
++    CHECK(s.at(40, 20) == Shown{ 0xff0000 });
+     CHECK(s.at(20, 20) == kGround);
+-    CHECK(s.at(70, 20) == 0x00ff00);
++    CHECK(s.at(70, 20) == Shown{ 0x00ff00 });
+     CHECK(s.at(70, 65) == kGround);
+-    CHECK(s.at(20, 60) == 0x0000ff);   // (10..30 across, 50..70 down)
++    CHECK(s.at(20, 60) == Shown{ 0x0000ff });   // (10..30 across, 50..70 down)
+     CHECK(s.at(7, 60) == kGround);
+     CHECK(s.at(20, 20) == kGround);
+-    CHECK(s.at(80, 80) == 0xff00ff);   // (70..90 both ways)
++    CHECK(s.at(80, 80) == Shown{ 0xff00ff });   // (70..90 both ways)
+     CHECK(s.at(65, 65) == kGround);
+ }
+ 
+@@ -572,8 +600,8 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(40, 40, 96));
+     const Shot s = shoot(c, 40, 40, [&](Canvas& c) { c.svg({ 0, 0, 40, 40 }, L"svg-clip-viewbox", doc, 40, 40); });
+-    CHECK(s.at(30, 10) == 0xff0000);   // (the right half's top)
+-    CHECK(s.at(22, 18) == 0xff0000);
++    CHECK(s.at(30, 10) == Shown{ 0xff0000 });   // (the right half's top)
++    CHECK(s.at(22, 18) == Shown{ 0xff0000 });
+     CHECK(s.at(10, 10) == kGround);
+     CHECK(s.at(30, 30) == kGround);
+ }
+@@ -587,9 +615,9 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(40, 40, 96));
+     const Shot s = shoot(c, 40, 40, [&](Canvas& c) { c.svg({ 0, 0, 40, 40 }, L"svg-clip-root", doc, 40, 40); });
+-    CHECK(s.at(10, 10) == 0xff0000);
++    CHECK(s.at(10, 10) == Shown{ 0xff0000 });
+     CHECK(s.at(10, 30) == kGround);
+-    CHECK(s.at(30, 15) == 0x00ff00);
++    CHECK(s.at(30, 15) == Shown{ 0x00ff00 });
+     CHECK(s.at(30, 30) == kGround);
+ }
+ 
+@@ -606,9 +634,9 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(40, 40, 96));
+     const Shot s = shoot(c, 40, 40, [&](Canvas& c) { c.svg({ 0, 0, 40, 40 }, L"svg-clip-many", doc, 40, 40); });
+-    CHECK(s.at(15, 10) == 0xff0000);
++    CHECK(s.at(15, 10) == Shown{ 0xff0000 });
+     CHECK(s.at(15, 12) == kGround);
+-    CHECK(s.at(5, 35) == 0x0000ff);   // (a clip flattened to nothing leaves the rest drawn)
++    CHECK(s.at(5, 35) == Shown{ 0x0000ff });   // (a clip flattened to nothing leaves the rest drawn)
+ }
+ 
+ // A <use> draws the element it refers to where it says, with its own paint - nanosvg has none, so they are expanded first
+@@ -622,10 +650,10 @@
+     Canvas c;
+     REQUIRE(c.initialiseOffscreen(60, 40, 96));
+     const Shot s = shoot(c, 60, 40, [&](Canvas& c) { c.svg({ 0, 0, 60, 40 }, L"svg-use", doc, 60, 40); });
+-    CHECK(s.at(10, 10) == 0xff0000);
++    CHECK(s.at(10, 10) == Shown{ 0xff0000 });
+     CHECK(s.at(2, 2) == kGround);   // (the definition itself is not drawn)
+-    CHECK(s.at(35, 25) == 0x00ff00);
+-    CHECK(s.at(45, 25) == 0x0000ff);
++    CHECK(s.at(35, 25) == Shown{ 0x00ff00 });
++    CHECK(s.at(45, 25) == Shown{ 0x0000ff });
+ }
+ #endif
+ 
+@@ -639,3 +667,32 @@
+     CHECK(Canvas::placedVersion(v, { 10, 20, 30, 40 }) != Canvas::placedVersion(v, { 11, 20, 30, 40 }));
+     CHECK(Canvas::placedVersion(v, { 10, 20, 30, 40 }) != Canvas::placedVersion(v + 1, { 10, 20, 30, 40 }));
+ }
++
++// A colour emoji is a picture of its own colours, which Cairo draws as they are: drawn to a group, taken from sRGB to the
++// Display P3 the canvas holds, like a brush or a photo, then painted - turned or not. A canvas that holds sRGB (a bitmap's
++// drawing) draws it as it is.
++TEST_CASE("Canvas: a colour emoji's own colours are taken to Display P3 once, as every other colour is", "[canvas][fonts][emoji][p3]")
++{
++    Canvas held, plain;
++    REQUIRE(held.initialiseOffscreen(96, 96, 96));
++    REQUIRE(plain.initialiseOffscreen(96, 96, 96));
++    plain.srgbSpace = true;
++    const auto draw = [](Canvas& c) { c.text({ 0, 0, 96, 96 }, L"\U0001F7E9", 72, 0xffffff, false, true); };   // (a green square: flat, a mid-tone)
++    const uint32_t as_is = shoot(plain, 96, 96, draw).at(48, 48), taken = shoot(held, 96, 96, draw).at(48, 48);
++    const int r = (int)(as_is >> 16 & 255), g = (int)(as_is >> 8 & 255), b = (int)(as_is & 255);
++    if (as_is == kGround || std::max({ r, g, b }) - std::min({ r, g, b }) < 40 || std::min({ r, g, b }) < 30 || std::max({ r, g, b }) > 230) SKIP("no colour emoji face with a mid-tone square here");
++    // (taken to P3 and back through 8 bits: a level or two; not the 60 an unconverted picture is off)
++    for (const int shift : { 16, 8, 0 }) CHECK(std::abs((int)(taken >> shift & 255) - (int)(as_is >> shift & 255)) <= 3);
++    // (and again: the same)
++    CHECK(shoot(held, 96, 96, draw).at(48, 48) == taken);
++    // (a turned run, a quarter turn about the middle, is converted as well, not left as the face's sRGB; and under a text
++    //  colour that is not white the same: the colour is the glyph's alpha, not its ink)
++    const auto turned = [](Canvas& c) {
++        c.pushRotation(90, 48, 48);
++        c.text({ 0, 0, 96, 96 }, L"\U0001F7E9", 72, 0x204060, false, true);
++        c.popTransform();
++    };
++    const uint32_t turnedAsIs = shoot(plain, 96, 96, turned).at(48, 48), turnedTaken = shoot(held, 96, 96, turned).at(48, 48);
++    for (const int shift : { 16, 8, 0 }) CHECK(std::abs((int)(turnedTaken >> shift & 255) - (int)(turnedAsIs >> shift & 255)) <= 3);
++    CHECK(turnedTaken != kGround);
++}
+diff --git a/ooidget-native/tests/Decorate_test.cpp b/ooidget-native/tests/Decorate_test.cpp
+--- a/ooidget-native/tests/Decorate_test.cpp
++++ b/ooidget-native/tests/Decorate_test.cpp
+@@ -2,6 +2,7 @@
+ // written as the page's SVG: one frame's lines of other heights, panels, backgrounds, faces and italics - the same places
+ // in both, and in the window's pixels.
+ #include <catch2/catch_test_macros.hpp>
++#include "Shown.h"
+ #include <catch2/catch_approx.hpp>
+ #include "Kit.h"
+ #include "SvgWrite.h"
+@@ -163,9 +164,9 @@
+     const ooidget::RunsOp r = written(host, def).runs;
+     const auto& panel = r.fills[0];
+     const auto& chip = r.fills[1];
+-    CHECK(d.at(panel.r.x + panel.r.w - 3, panel.r.y + panel.r.h / 2) == 0x203040);
++    CHECK(d.at(panel.r.x + panel.r.w - 3, panel.r.y + panel.r.h / 2) == Shown{ 0x203040 });
+     CHECK(d.at(panel.r.x + panel.r.w - 3, panel.r.y - 2) == 0);
+-    CHECK(d.at(chip.r.x + chip.r.w / 2, chip.r.y + 1) == 0x604020);
++    CHECK(d.at(chip.r.x + chip.r.w / 2, chip.r.y + 1) == Shown{ 0x604020 });
+     // the heading's line is its size's: the next line's baseline clear of it by more than a plain line
+     std::set<float> baselines;
+     for (const auto& g : r.glyphs) baselines.insert(g.baseline);
 diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFrame_test.cpp
 --- a/ooidget-native/tests/GpuFrame_test.cpp
 +++ b/ooidget-native/tests/GpuFrame_test.cpp
@@ -379,34 +1596,14 @@ diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFr
  #include <algorithm>
  #include <chrono>
  #include <cstdio>
-@@ -614,6 +615,7 @@ Canvas::Glass regular(bool dark, float side)
-     if (dark) g.curve = g.black + g.slope - .6f;
-     g.bend = std::min(side / 4, 15.f);
-     g.width = std::min(side / 4, 20.f);
-+    g.displayP3 = 1;
-     return g;
- }
- Canvas::Glass clearGlass(float side)
-@@ -627,6 +629,7 @@ Canvas::Glass clearGlass(float side)
-     g.saturation = 1.33f;
-     g.bend = std::min(side / 3, 27.f);
-     g.width = std::min(side / 2, 20.f);
-+    g.displayP3 = 1;
-     return g;
- }
- Canvas::Glass material(float sigma, bool dark)
-@@ -639,6 +642,32 @@ Canvas::Glass material(float sigma, bool dark)
-     g.saturation = dark ? 2.1f : 2;
-     g.floor = dark ? .107f : 0;
+@@ -641,6 +642,30 @@
      g.cap = dark ? 1 : .945f;
-+    g.displayP3 = 1;
-+    return g;
-+}
+     return g;
+ }
 +// (the glass of a real popover and menu, as the adapters draw them: Backdrop.panel's four recipes)
 +Canvas::Glass panel(bool menu, bool dark)
 +{
 +    Canvas::Glass g;
-+    g.displayP3 = 1;
 +    if (!menu) {
 +        g.sigma = dark ? 9.5f : 11.625f;
 +        g.wide = dark ? 18.5f : 18;
@@ -425,21 +1622,15 @@ diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFr
 +        g.saturation = dark ? 1 : 1.33f;
 +        g.curve = dark ? .614f : .126f;
 +    }
-     return g;
- }
++    return g;
++}
  const std::array<float, 20> kAsIs{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
-@@ -670,6 +699,22 @@ const std::vector<Scene>& scenes()
+ void glassPane(Canvas& c, Rect r, float radius, const Canvas::Glass& g) { c.glass(rounded(r, radius), g); }
+ void blurGroup(Canvas& c, Rect reach, float sigma, const std::function<void()>& draw, const std::vector<float>& clip = {})
+@@ -669,6 +694,23 @@
+               glassPane(c, { 360, 40, 500, 60 }, 30, regular(true, 60));
                glassPane(c, { 100, 340, 700, 36 }, 18, regular(false, 36));
                glassPane(c, { 120, 400, 300, 140 }, 24, regular(true, 140));
-           } },
-+        { "glass-srgb",
-+          [](Canvas& c) {
-+              Canvas::Glass g = regular(false, 80);
-+              g.displayP3 = 0;
-+              glassPane(c, { 120, 40, 200, 80 }, 40, g);
-+              g = clearGlass(120);
-+              g.displayP3 = 0;
-+              glassPane(c, { 400, 340, 260, 120 }, 60, g);
 +          } },
 +        { "glass-panels",
 +          [](Canvas& c) {
@@ -448,10 +1639,39 @@ diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFr
 +              glassPane(c, { 480, 20, 220, 130 }, 10, panel(true, false));
 +              glassPane(c, { 710, 20, 220, 130 }, 10, panel(true, true));
 +          } },
++        { "colours",
++          [](Canvas& c) {
++              // (translucent colours over colours, a fade of them, edges of colours: all blended in P3)
++              c.fill({ 40, 340, 300, 120 }, 0x2060c0, .5f, 20);
++              c.ellipse(240, 400, 90, 50, 0xe08020);
++              c.fill({ 100, 380, 400, 60 }, 0x40c060, .6f);
++              c.fade({ 0, 300, (float)W, 300 }, .7f);
++              c.fill({ 500, 330, 300, 200 }, 0xd040a0, 1, 40);
++              c.unclip();
+           } },
          { "glass-clear",
            [](Canvas& c) {
-               glassPane(c, { 60, 60, 260, 120 }, 30, clearGlass(120));
-@@ -856,3 +901,29 @@ TEST_CASE("spares: the longest idle dropped, none taken for a size never given",
+@@ -752,6 +794,7 @@
+         INFO(scene.name);
+         const auto frame = [&](Canvas& c) {
+             c.captureNext = true;
++            c.testCaptureInCanvasSpace = true;   // (compared as drawn, in Display P3: not through the sRGB output step, which rounds)
+             REQUIRE(c.begin());
+             busy(c);
+             scene.draw(c);
+@@ -836,8 +879,9 @@
+     REQUIRE(card.initialise(&window));
+     REQUIRE(second.initialise(&other));
+     REQUIRE(cpu.initialiseOffscreen(64, 64, 96));
+-    CHECK(cardBitmapBlurredElsewhere(card, cpu) == 0xffff0000u);   // (onto a context not on the card)
+-    CHECK(cardBitmapBlurredElsewhere(card, second) == 0xffff0000u);   // (onto another window's)
++    // (red, as the canvas holds it: Display P3's 234, 51, 35)
++    CHECK(cardBitmapBlurredElsewhere(card, cpu) == 0xffea3323u);   // (onto a context not on the card)
++    CHECK(cardBitmapBlurredElsewhere(card, second) == 0xffea3323u);   // (onto another window's)
+ }
+ 
+ TEST_CASE("spares: the longest idle dropped, none taken for a size never given", "[gpu]")
+@@ -856,3 +900,203 @@
      CHECK(dropped == std::vector<int>{ 1, 3 });   // (past the bytes: all but the latest)
      CHECK(spares.take(4) == 4);
  }
@@ -481,3 +1701,354 @@ diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFr
 +        CHECK(std::abs(z - c[2]) < 2e-3f);
 +    }
 +}
++
++// The pixels of a picture, in the canvas's space and out of it: within a level or two (8 bits in P3 between), and
++// what is translucent keeps its alpha. Gray is exactly itself.
++TEST_CASE("Display P3: a pixel round trip stays within two levels", "[p3]")
++{
++    namespace p3 = ooidget_ui::backdrop::p3;
++    int worst = 0;
++    for (uint32_t a : { 255u, 200u, 90u })
++        for (uint32_t r = 0; r < 256; r += 15)
++            for (uint32_t g = 0; g < 256; g += 15)
++                for (uint32_t b = 0; b < 256; b += 15) {
++                    const auto pre = [a](uint32_t v) { return (v * a + 127) / 255; };
++                    const uint32_t px = a << 24 | pre(r) << 16 | pre(g) << 8 | pre(b);
++                    const uint32_t back = p3::convert(p3::convert(px, true), false);
++                    CHECK((back >> 24) == a);
++                    for (int shift : { 16, 8, 0 }) worst = std::max(worst, std::abs((int)((back >> shift) & 255) - (int)((px >> shift) & 255)));
++                }
++    // (8: a green's red, 0 in sRGB, is 110 in P3, where a level is 3 of sRGB's at the dark end - the Mac's own 8 for half of blue)
++    CHECK(worst <= 8);
++    for (uint32_t v : { 0u, 17u, 128u, 255u }) CHECK(p3::convert(0xff000000u | v << 16 | v << 8 | v, true) == (0xff000000u | v << 16 | v << 8 | v));
++}
++
++// A canvas holds Display P3; the card holds it in half floats (the CPU's 8 bits), and what it shows is sRGB again. Every colour
++// of a lattice of sRGB (a step of 5 and the ends), drawn as a pixel and read as the window shows it: the card's within a level,
++// the CPU's within the 9 levels 8-bit P3 cannot do better than (a green's red, 8 for a Mac's own half blue). `[.p3full]`
++// does all 16,777,216 and prints the numbers.
++namespace {
++struct RoundTrip {
++    uint64_t colours = 0, changed = 0, twoOrMore = 0;
++    int worst = 0;
++    void add(uint32_t wanted, uint32_t got)
++    {
++        int d = 0;
++        for (int shift : { 16, 8, 0 }) d = std::max(d, std::abs((int)(got >> shift & 255) - (int)(wanted >> shift & 255)));
++        ++colours;
++        changed += d > 0;
++        twoOrMore += d >= 2;
++        worst = std::max(worst, d);
++    }
++};
++// the colours r, g, b of `levels` (a step of `stride` and 255), a pixel each, in frames of a side x a side
++void roundTrip(Canvas& c, unsigned side, int stride, RoundTrip& into)
++{
++    std::vector<int> levels;
++    for (int v = 0; v < 255; v += stride) levels.push_back(v);
++    levels.push_back(255);
++    std::vector<uint32_t> all;
++    for (int r : levels)
++        for (int g : levels)
++            for (int b : levels) all.push_back((uint32_t)(r << 16 | g << 8 | b));
++    for (size_t from = 0; from < all.size(); from += (size_t)side * side) {
++        const size_t n = std::min((size_t)side * side, all.size() - from);
++        c.captureNext = true;
++        REQUIRE(c.begin());
++        for (size_t i = 0; i < n; ++i) c.fill({ (float)(i % side), (float)(i / side), 1, 1 }, all[from + i], 1);
++        REQUIRE(c.end());
++        REQUIRE(c.capturedW == side);
++        for (size_t i = 0; i < n; ++i) into.add(all[from + i], c.captured[i] & 0xffffff);
++    }
++}
++void roundTripBoth(int stride, unsigned side)
++{
++    offscreen::OffscreenWindow window(side, side);
++    Canvas gpu, cpu;
++    REQUIRE(gpu.initialise(&window));
++    REQUIRE(cpu.initialiseOffscreen(side, side, 96));
++    RoundTrip onCard, onCpu;
++    roundTrip(gpu, side, stride, onCard);
++    roundTrip(cpu, side, stride, onCpu);
++    const auto show = [](const char* name, const RoundTrip& r) {
++        std::printf("round trip %-4s %llu colours: %.2f%% changed, %.2f%% by 2 or more, worst %d\n", name, (unsigned long long)r.colours, 100. * (double)r.changed / (double)r.colours,
++                    100. * (double)r.twoOrMore / (double)r.colours, r.worst);
++    };
++    show("card", onCard);
++    show("CPU", onCpu);
++    CHECK(onCard.worst <= 1);
++    CHECK(onCpu.worst <= 9);
++}
++}
++TEST_CASE("Display P3: sRGB colours come back from the card within a level, from the CPU within 9", "[gpu][p3]")
++{
++    if (!onCard()) SKIP("no GPU here (no EGL / GLES 3, OOIDGET_UI_GPU=0, or a software renderer)");
++    roundTripBoth(5, 512);
++}
++// What a colour comes to under a blur or a backdrop - the effects' boxes, which hold what they blur: a lattice of sRGB colours
++// in cells, a blur of 1.5 px over them (a cell's middle is its own colour but for what the boxes round), the middle read as
++// the window shows it. The card's boxes hold half floats; the CPU's 8 bits of Display P3, as it draws everything.
++namespace {
++void roundTripUnder(Canvas& c, unsigned side, bool backdrop, RoundTrip& into)
++{
++    constexpr unsigned kCell = 12, kPerRow = 42;
++    std::vector<uint32_t> all;
++    for (int r = 0; r <= 255; r += r == 255 ? 1 : std::min(15, 255 - r))
++        for (int g = 0; g <= 255; g += g == 255 ? 1 : std::min(15, 255 - g))
++            for (int b = 0; b <= 255; b += b == 255 ? 1 : std::min(15, 255 - b)) all.push_back((uint32_t)(r << 16 | g << 8 | b));
++    const size_t perFrame = (size_t)kPerRow * kPerRow;
++    REQUIRE(kCell * kPerRow <= side);
++    for (size_t from = 0; from < all.size(); from += perFrame) {
++        const size_t n = std::min(perFrame, all.size() - from);
++        const auto cells = [&] {
++            for (size_t i = 0; i < n; ++i) c.fill({ (float)(i % kPerRow * kCell), (float)(i / kPerRow * kCell), (float)kCell, (float)kCell }, all[from + i], 1);
++        };
++        c.captureNext = true;
++        REQUIRE(c.begin());
++        if (backdrop) {
++            cells();
++            c.backdrop(rounded({ 0, 0, (float)side, (float)side }, 0), 1.5f, kAsIs);
++        } else {
++            blurGroup(c, { 0, 0, (float)side, (float)side }, 1.5f, cells);
++        }
++        REQUIRE(c.end());
++        for (size_t i = 0; i < n; ++i) into.add(all[from + i], c.captured[(i / kPerRow * kCell + kCell / 2) * c.capturedW + i % kPerRow * kCell + kCell / 2] & 0xffffff);
++    }
++}
++}
++TEST_CASE("Display P3: sRGB colours under a blur and a backdrop come back from the card within two levels", "[gpu][p3]")
++{
++    if (!onCard()) SKIP("no GPU here (no EGL / GLES 3, OOIDGET_UI_GPU=0, or a software renderer)");
++    constexpr unsigned side = 512;
++    offscreen::OffscreenWindow window(side, side);
++    Canvas gpu, cpu;
++    REQUIRE(gpu.initialise(&window));
++    REQUIRE(cpu.initialiseOffscreen(side, side, 96));
++    for (const bool backdrop : { false, true }) {
++        RoundTrip onCard, onCpu;
++        roundTripUnder(gpu, side, backdrop, onCard);
++        roundTripUnder(cpu, side, backdrop, onCpu);
++        for (const auto& [name, r] : { std::pair{ "card", onCard }, std::pair{ "CPU", onCpu } })
++            std::printf("round trip under a %-8s %-4s %llu colours: %.2f%% changed, %.2f%% by 2 or more, worst %d\n", backdrop ? "backdrop" : "blur", name, (unsigned long long)r.colours,
++                        100. * (double)r.changed / (double)r.colours, 100. * (double)r.twoOrMore / (double)r.colours, r.worst);
++        CHECK(onCard.worst <= 2);
++        CHECK(onCpu.worst <= 9);
++    }
++}
++TEST_CASE("Display P3: every sRGB colour's round trip", "[.p3full]")
++{
++    if (!onCard()) SKIP("no GPU here");
++    roundTripBoth(1, 1024);
++}
++
++// Glass worked out where the canvas holds sRGB (a Windows or macOS host's canvas, which Linux's does when asked): the recipes were
++// fitted in Display P3, so the colours go there first and back, on the CPU and on the card alike.
++TEST_CASE("GPU frames: glass on a canvas that holds sRGB is worked out in Display P3, as the CPU does", "[gpu][p3]")
++{
++    if (!onCard()) SKIP("no GPU here (no EGL / GLES 3, OOIDGET_UI_GPU=0, or a software renderer)");
++    offscreen::OffscreenWindow window(W, H);
++    Canvas gpu, cpu, plain;
++    gpu.srgbSpace = cpu.srgbSpace = plain.srgbSpace = true;
++    gpu.glassInDisplayP3 = cpu.glassInDisplayP3 = true;   // (a Windows or macOS host's canvas, whose default it is)
++    REQUIRE(gpu.initialise(&window));
++    REQUIRE(cpu.initialiseOffscreen(W, H, 96));
++    REQUIRE(plain.initialiseOffscreen(W, H, 96));
++    const auto scene = [](Canvas& c, bool glass) {
++        c.fill({ 0, 0, (float)W, (float)H }, 0xffffff);
++        c.fill({ 40, 40, 300, 300 }, 0x2060c0);
++        c.fill({ 200, 120, 400, 300 }, 0xe08020);
++        if (glass) glassPane(c, { 100, 100, 420, 260 }, 24, regular(false, 260));
++    };
++    const auto frame = [&](Canvas& c, bool glass) {
++        c.captureNext = true;
++        REQUIRE(c.begin());
++        scene(c, glass);
++        REQUIRE(c.end());
++        return c.captured;
++    };
++    const auto a = frame(cpu, true), b = frame(gpu, true), p = frame(plain, false);
++    REQUIRE(a.size() == b.size());
++    int worst = 0;
++    for (size_t i = 0; i < a.size(); ++i) worst = std::max(worst, channelDiff(a[i], b[i]));
++    CHECK(worst <= 24);
++    // (and it is glass: the middle of the pane is not what was under it)
++    const size_t at = (size_t)230 * W + 300;
++    CHECK(channelDiff(a[at], p[at]) > 8);
++}
+diff --git a/ooidget-native/tests/Parity_test.cpp b/ooidget-native/tests/Parity_test.cpp
+--- a/ooidget-native/tests/Parity_test.cpp
++++ b/ooidget-native/tests/Parity_test.cpp
+@@ -1,6 +1,7 @@
+ // Native against the web runtime (ooidget-web, the reference): a component's motions eased frame by frame as there -
+ // a child drawn once an item of its parent's array as much as the top one - with the same timing and easing.
+ #include <catch2/catch_test_macros.hpp>
++#include "Shown.h"
+ #include "Kit.h"
+ #include "Blend.h"
+ #include "ComponentResolve.h"
+@@ -148,12 +149,13 @@
+     uint32_t at(int x, int y) const { return px[(size_t)y * w + x] & 0xffffff; }   // (a device pixel: 0xRRGGBB)
+     uint32_t atUnits(double x, double y) const { return at((int)std::lround(x * k), (int)std::lround(y * k)); }
+ };
+-// (skia: the frame drawn by Skia, as an app's window is, not by Direct2D)
+-Window drawWindow(const json& def, const OoidgetHost::Resolve& resolve, int percent, const json& styles = json::object(), bool retain = false, bool skia = false)
++// (skia: the frame drawn by Skia, as an app's window is, not by Direct2D; srgb: the canvas holds sRGB, not Display P3)
++Window drawWindow(const json& def, const OoidgetHost::Resolve& resolve, int percent, const json& styles = json::object(), bool retain = false, bool skia = false, bool srgb = false)
+ {
+     const int W = def["size"][0], H = def["size"][1];
+     Canvas cv;
+     cv.skiaFrame = skia;
++    cv.srgbSpace = srgb;   // (a page blends and gradients in sRGB: held to it, a canvas that holds sRGB)
+     REQUIRE(cv.initialiseOffscreen(W, H, 96.f * percent / 100));
+     Window out;
+     out.k = percent / 100.0;
+@@ -225,13 +227,16 @@
+ {
+     const json c = caseOf("dither.json");
+     float ca = 1;
+-    for (const int percent : { 100, 125 }) {
+-        const Window w = drawWindow(c["component"], {}, percent);
+-        const double err = columnError(w, c["region"], dither::hexRgb(c["under"], ca), dither::hexRgb(c["over"], ca));
+-        INFO(percent << " %: mean column error " << err);
+-        CHECK(err <= 0.12);
+-        keepFor("OOIDGET_DITHER_OUT", "dither", percent, w);
+-    }
++    // (on a canvas that holds sRGB, as the page does, to the page's limit; on Display P3, which Linux's holds, within what it
++    //  measures there: 0.19 to 0.21, the 8 bits of P3 spreading a gradient's steps a little)
++    for (const bool srgb : { true, false })
++        for (const int percent : { 100, 125 }) {
++            const Window w = drawWindow(c["component"], {}, percent, json::object(), false, false, srgb);
++            const double err = columnError(w, c["region"], dither::hexRgb(c["under"], ca), dither::hexRgb(c["over"], ca));
++            INFO((srgb ? "sRGB" : "Display P3") << ", " << percent << " %: mean column error " << err);
++            CHECK(err <= (srgb ? 0.12 : 0.25));
++            if (srgb) keepFor("OOIDGET_DITHER_OUT", "dither", percent, w);
++        }
+ }
+ 
+ // An arranged page of real components in the window, each frame of its bundle (OOIDGET_ARRANGE_BUNDLE: { root, frames,
+@@ -256,9 +261,9 @@
+ }
+ 
+ // (the Skia frame as an app's window draws: the Direct2D window's pixels, but for a level here and there)
+-static void checkSkiaAsDirect2D(const Window& w, const json& def, const json& comps, int percent)
+-{
+-    const Window d = drawWindow(def, resolverOf(comps), percent);
++static void checkSkiaAsDirect2D(const Window& w, const json& def, const json& comps, int percent, bool srgb = false)
++{
++    const Window d = drawWindow(def, resolverOf(comps), percent, json::object(), false, false, srgb);
+     size_t off = 0;
+     int worst = 0;
+     for (size_t i = 0; i < w.px.size(); ++i) {
+@@ -331,8 +336,8 @@
+         for (const int percent : { 100, 125 }) {
+             if (skia && !skf::available()) continue;
+             INFO((skia ? "the Skia frame" : "Direct2D"));
+-            const Window w = drawWindow(def, resolverOf(comps), percent, json::object(), false, skia);
+-            if (skia) checkSkiaAsDirect2D(w, def, comps, percent);
++            const Window w = drawWindow(def, resolverOf(comps), percent, json::object(), false, skia, true);
++            if (skia) checkSkiaAsDirect2D(w, def, comps, percent, true);
+             const auto probe = [&](const char* name) {
+                 const json& p = c["probes"][name];
+                 return w.atUnits(p[0].get<double>(), p[1].get<double>());
+@@ -438,28 +443,29 @@
+     const json& def = comps[c["root"].get<std::string>()];
+     float ca = 1;
+     const uint32_t bg = dither::hexRgb(c["background"], ca);
+-    for (const int percent : { 100, 125 }) {
+-        const Window w = drawWindow(def, resolverOf(comps), percent);
+-        for (const auto& [name, p] : c["hairlines"].items()) {   // ([x, y, "h" or "v"]: across the line at that point)
+-            const bool across = p[2] == "h";
+-            const int x = (int)std::floor(p[0].get<double>() * w.k), y = (int)std::floor(p[1].get<double>() * w.k);
+-            int inked = 0, at = -1;
+-            for (int d = -3; d <= 3; ++d) {
+-                const uint32_t v = across ? w.at(x, y + d) : w.at(x + d, y);
+-                if (v != bg) {
+-                    ++inked;
+-                    at = d;
++    for (const bool srgb : { true, false })
++        for (const int percent : { 100, 125 }) {
++            const Window w = drawWindow(def, resolverOf(comps), percent, json::object(), false, false, srgb);
++            for (const auto& [name, p] : c["hairlines"].items()) {   // ([x, y, "h" or "v"]: across the line at that point)
++                const bool across = p[2] == "h";
++                const int x = (int)std::floor(p[0].get<double>() * w.k), y = (int)std::floor(p[1].get<double>() * w.k);
++                int inked = 0, at = -1;
++                for (int d = -3; d <= 3; ++d) {
++                    const uint32_t v = across ? w.at(x, y + d) : w.at(x + d, y);
++                    if (!shows(v, bg)) {
++                        ++inked;
++                        at = d;
++                    }
+                 }
++                INFO((srgb ? "sRGB" : "Display P3") << ", " << percent << " %, " << name << ": " << inked << " device pixels inked across it");
++                CHECK(inked == p[3].get<int>());
++                if (inked == 1) CHECK(channel(across ? w.at(x, y + at) : w.at(x + at, y), 1) >= 0xf0);   // (its whole ink: no half-covered pixel)
+             }
+-            INFO(percent << " %, " << name << ": " << inked << " device pixels inked across it");
+-            CHECK(inked == p[3].get<int>());
+-            if (inked == 1) CHECK(channel(across ? w.at(x, y + at) : w.at(x + at, y), 1) >= 0xf0);   // (its whole ink: no half-covered pixel)
++            const double err = columnError(w, c["turned"]["region"], dither::hexRgb(c["turned"]["under"], ca), dither::hexRgb(c["turned"]["over"], ca), c["turned"]["frame"]);
++            INFO((srgb ? "sRGB" : "Display P3") << ", " << percent << " %: the turned gradient's mean column error " << err);
++            CHECK(err <= (srgb ? 0.12 : 0.26));   // (Display P3: 0.245 measured)
++            if (srgb) keepFor("OOIDGET_SNAP_OUT", "snap", percent, w);
+         }
+-        const double err = columnError(w, c["turned"]["region"], dither::hexRgb(c["turned"]["under"], ca), dither::hexRgb(c["turned"]["over"], ca), c["turned"]["frame"]);
+-        INFO(percent << " %: the turned gradient's mean column error " << err);
+-        CHECK(err <= 0.12);
+-        keepFor("OOIDGET_SNAP_OUT", "snap", percent, w);
+-    }
+ }
+ 
+ // A kept picture holds all its node draws: a layer past the node's box (a pill a button shares with the next, as an app's FL
+@@ -980,9 +986,9 @@
+                                                  { { "shape", "rect" }, { "box", { 10, 0, 10, 10 } }, { "effects", json::array({ { { "type", "fill" }, { "color", "rgb(0 0 255)" } } }) } },
+                                                  { { "shape", "rect" }, { "box", { 20, 0, 10, 10 } }, { "effects", json::array({ { { "type", "fill" }, { "color", "hsl(120 100% 50%)" } } }) } } }) } };
+     const AtOne d = drawnAtOne(def, 30, 10);
+-    CHECK(d.at(5, 5) == 0xff0000);
+-    CHECK(d.at(15, 5) == 0x0000ff);
+-    CHECK(d.at(25, 5) == 0x00ff00);
++    CHECK(d.at(5, 5) == Shown{ 0xff0000 });
++    CHECK(d.at(15, 5) == Shown{ 0x0000ff });
++    CHECK(d.at(25, 5) == Shown{ 0x00ff00 });
+ }
+ 
+ TEST_CASE("native: a text's line at the top, in the middle or at the bottom of its box, as its valign says", "[host][text][valign]")
+@@ -1008,11 +1014,11 @@
+         return drawnAtOne({ { "size", { 40, 40 } }, { "layers", json::array({ l }) } }, 40, 40, { { "red.png", kRedPng } });
+     };
+     const AtOne fill = drawn(nullptr), contain = drawn("contain"), cover = drawn("cover");
+-    CHECK(fill.at(4, 20) == 0xe02010);
++    CHECK(fill.at(4, 20) == Shown{ 0xe02010 });
+     CHECK(fill.at(20, 5) == 0);
+     CHECK(contain.at(4, 20) == 0);   // (a square in a wide box: room either side of it)
+-    CHECK(contain.at(20, 20) == 0xe02010);
+-    CHECK(cover.at(4, 20) == 0xe02010);
++    CHECK(contain.at(20, 20) == Shown{ 0xe02010 });
++    CHECK(cover.at(4, 20) == Shown{ 0xe02010 });
+     CHECK(cover.at(20, 5) == 0);   // (past its box: clipped)
+     CHECK(cover.at(20, 35) == 0);
+ }
+diff --git a/ooidget-native/tests/Shown.h b/ooidget-native/tests/Shown.h
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/tests/Shown.h
+@@ -0,0 +1,20 @@
++// A colour as a canvas shows it. Linux's canvas holds Display P3 (DisplayP3.h): a colour of sRGB comes back from it as its
++// round trip through 8 bits, a level or two off, and a pure green's red 3 and not 0 - or, on the card, in half floats, within
++// a level. `at(x, y) == Shown{ 0xe02010 }`, as the tests of the app's slots do. A check on a pure primary (0xff0000, 0x00ff00,
++// 0x0000ff) tests where something is drawn, not its colour: an unconverted primary clamps back to the same value.
++#pragma once
++#include "../DisplayP3.h"
++#include <cstdint>
++#include <cstdlib>
++
++struct Shown { uint32_t rgb; };
++inline bool shows(uint32_t got, uint32_t rgb)
++{
++    namespace p3 = ooidget_ui::backdrop::p3;
++    const uint32_t held = p3::convert(p3::convert(0xff000000u | rgb, true), false) & 0xffffff;
++    if ((got & 0xffffff) == held) return true;
++    for (int shift : { 16, 8, 0 })
++        if (std::abs((int)(got >> shift & 255) - (int)(rgb >> shift & 255)) > 1) return false;
++    return true;
++}
++inline bool operator==(uint32_t got, Shown s) { return shows(got, s.rgb); }

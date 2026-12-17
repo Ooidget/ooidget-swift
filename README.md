@@ -299,15 +299,41 @@ the host has it.
   waits is painted, so work that keeps coming (the main queue's) no longer leaves a window blank. A paint also takes
   over a slot fill's own request for a frame, and on Linux a timer that is due is heard between two queued messages,
   where Windows would wait for the queue to empty (a queue that never does would starve animations).
-- **`11-display-p3`**: glass and materials do their color math in Display P3, as the Mac's screen does. A backdrop's
-  colors are taken from sRGB to P3 (the same curve, P3's primaries) before the blurs, saturation and levels, and the
-  result back after; gray is the same either way. It is the `glass` command's fourteenth number (`displayP3`,
-  `Canvas::Glass`), on the CPU path in `DisplayP3.h` (lookup tables) and on the card in the shaders, where the backdrop
-  is converted by the pass that already saturates a material (one more pass for glass). Both paths keep one recipe
-  (`GpuFrame_test.cpp` has scenes of each, with the four panel recipes). It also lets the card's blur keep the CPU's
-  three boxes up to a standard deviation of 24 pixels (it did to 10), so a popover's blurs, which the half-size
-  Gaussian missed by up to 22 of 255 over the test frame, now match the CPU's within 1 (9 at a single pixel). On the CPU,
-  gray (most of a window) is not converted: it costs nothing, other colors a sixth to a third more.
+- **`11-display-p3`**: the canvas holds Display P3, as the Mac's screen composites (tango's oracle: a translucent blue over
+  white blends to 159, 204, 243 in P3's numbers where sRGB's give 153, 204, 242; an edge's coverage, a fade, `brightness`,
+  `contrast`, `saturation`, `hueRotation`, `colorInvert`, `colorMultiply` and `.blur` all come out of the same formulas
+  worked on P3's numbers). Colours and pictures come into it from sRGB (`DisplayP3.h`, lookup tables): the shim's brushes,
+  gradient stops, sprite tints, clears, text ink, SVG paints (the cache of a parsed document is by canvas space), decoded
+  pictures, a colour emoji's own picture (a run drawn to a group, which is taken to P3 and painted: turned or mirrored too, nothing kept
+  between calls; a layer a colour font draws in the text's own colour would be taken once more, and the fonts in use have
+  none), the pixels
+  an app gives (`devicePixels`, live pictures, slots' `oo_window_slot_pixels`, `texture`, `fillPattern`, `rasterImage*`, a
+  soft glow's colour). A frame goes back to sRGB where it leaves: the CPU's present converts what changed since the last
+  (gray is not touched), the card's present, the pass that was a plain copy (`SmokeShader.h`), converts the frame (a device
+  that cannot build that shader draws on the CPU), and `Canvas::captured`, so snapshots, frame dumps and tests, is sRGB (a
+  frame on the card is taken there in floats as it is read). Not converted: the scene renderer
+  (`OOIDGET_UI_RENDERER=scene`), a mask's tile (`maskPattern`: alpha only), `.backdrop`'s fitted matrices, which now act on
+  P3.
+  **Precision**: the card draws into half floats (`RGBA16F`; the card path already needs `EXT_color_buffer_half_float`), the
+  CPU into 8 bits, where a level of P3 is up to 3 of sRGB's at the dark end. Over all 16,777,216 sRGB colours drawn as a
+  pixel and read as the window shows it (`[.p3full]` in `GpuFrame_test.cpp`): on the card 0.13% change, none by 2 or more,
+  the worst by 1; on the CPU 47.98% change, 6.02% by 2 or more, the worst by 9 (a pure green's red comes back as 8, which
+  the Mac shows for half of blue as well). What a blur, a backdrop or a glass holds is in half floats too (the box of
+  `Effects::Box`): 5,832 colours of a lattice drawn as cells under a 1.5 px blur or a backdrop and read in the cell's middle
+  (`GpuFrame_test.cpp`) come back from the card unchanged (0.00% changed, worst 0), from the CPU as the plain colours do
+  (44.51% changed, 4.72% by 2 or more, worst 8); with the box in 8 bits the card did what the CPU does (46.98% changed,
+  worst 8). Cairo's own 128-bit float surface (`CAIRO_FORMAT_RGBA128F`) draws the same
+  window-sized scene in 3.05 times the time of its 8-bit one (39.4 ms against 12.9 ms, 1920x1080, rounded translucent
+  panels, gradients, pictures), before the 4 times the memory every pixel reader here (glass, blurs, the present) would
+  cost, over a limit of a quarter more, so the CPU stays at 8 bits. Tests of a colour on a CPU canvas take it as its round
+  trip through 8 bits exactly, and within a level on the card.
+  A bitmap's drawing (Core Graphics' contexts, `oo_app_draw_list_pixels`) is not in P3: Core Graphics keeps it in the
+  bitmap's own colour space, sRGB, and its pixels come back as they were (`OOIDGET_RASTER_P3=1`: in P3, which the glass
+  probes need to be compared with the screen). Glass and materials work on what the canvas holds, as their fits were in P3;
+  a canvas that holds sRGB and asks (`Canvas::glassInDisplayP3`, which a Windows or macOS host's has on) takes the colours
+  there first and back after, as that patch's first version did on every canvas, on the CPU and on the card. The card's blur
+  keeps the CPU's three boxes up to a standard deviation of 24 pixels (it did to 10), so a popover's blurs, which the
+  half-size Gaussian missed by up to 22 of 255, match the CPU's within 1 (9 at a single pixel).
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -435,10 +461,11 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
     glass surfaces, median time to draw and present it in the host, before that patch and with it, over several runs
     on a loaded machine: CPU bitmap 41 to 43 ms and 40 to 50 ms; RTX 5080 56 ms and 1.7 to 2.3 ms; a Ryzen's graphics
     77 to 88 ms and 4.4 to 4.6 ms; llvmpipe 107 to 125 ms and 27 to 39 ms. These leave out the app's own work before the list reaches the host. A window that does not
-    change draws nothing. Display P3 (`11-display-p3`) adds a pass over each glass on the card (Welcome's median on the RTX 5080, draw and present: 2.1 ms in sRGB, 2.1 with
-    P3, 2.3 with P3 and the longer boxes of the same patch; eight runs each, 2.1 to 2.4) and, on the CPU,
-    nothing over gray content and 17 to 36% over other colors: 0.25 ms, 2.3 ms, 4.9 ms and 23 ms for the four surfaces
-    above over a colored backdrop (0.21, 2.0, 4.2 and 17 in sRGB, and the same with P3 over gray).
+    change draws nothing. Display P3 (`11-display-p3`) puts the whole canvas in it, glass included: Welcome's median to
+    draw and present, over four interleaved runs each of the host with and without it (each with the app built over it,
+    `tasks/linux/glass-timing/run.sh`): RTX 5080 1.8 to 2.1 ms (1.9 to 2.1 before), CPU 42.2 to 43.9 ms (46.2 to 47.3 before:
+    two builds of the app, so the CPU's two are not a measure of the patch, only of its not costing more). The glass's,
+    blur's and backdrop's boxes in half floats cost nothing that shows (1.8 to 2.2 ms with them in 8 bits, the same runs).
   - **A blur's radius** is its Gaussian's standard deviation in macOS 27.2's own renders for `.blur(radius:)` (10 fits
     10.0 pt), a shadow (10 fits 10.0), the materials (60 fits 54 to 62 pt; ultra thick in light is too faint to fit)
     and the sharp part of `.regular` glass (5 fits 5.5 to 6). `.clear` does not follow it: SwiftUI asks 5.56 and the

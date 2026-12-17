@@ -107,7 +107,7 @@ package struct Painter {
         bytes.append(contentsOf: value.utf8)
     }
     private mutating func colour(_ c: _RGBA) {
-        let c = colourEffects.reversed().reduce(c) { $1.apply($0) }
+        let c = ColourEffect.apply(colourEffects, to: c)
         func part(_ v: Double) -> UInt32 { v.isFinite ? UInt32((min(max(v, 0), 1) * 255).rounded()) : 0 }
         integer(part(c.red) << 24 | part(c.green) << 16 | part(c.blue) << 8 | part(c.alpha))
     }

@@ -138,7 +138,7 @@ enum Drawn: Equatable, CustomStringConvertible {
                 found.append(
                     .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
             case 12: found.append(.backdrop(shape(), sigma: number()))
-            case 13: found.append(.glass(shape(), (0..<14).map { _ in number() }))
+            case 13: found.append(.glass(shape(), (0..<13).map { _ in number() }))
             case 14:
                 let (x, y, w, h) = (number(), number(), number(), number())
                 let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))

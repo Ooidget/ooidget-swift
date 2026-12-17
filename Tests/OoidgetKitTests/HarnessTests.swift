@@ -20,7 +20,10 @@ import Testing
             let page = try StoredPNG(contentsOf: files[0])
             #expect(page.width == 200 && page.height == 100 && page.rgb(100, 50) == 0xFF00FF)
             let other = try StoredPNG(contentsOf: files[1])
-            #expect(other.rgb(20, 10) == 0x00FF00)
+            // (a window's canvas holds Display P3 in 8 bits, so a pure green comes back with its red at 8: the Mac's own step)
+            let green = other.rgb(20, 10)
+            #expect(
+                green >> 16 & 255 <= 8 && green >> 8 & 255 >= 250 && green & 255 <= 8, "\(String(green, radix: 16))")
         }
     }
 

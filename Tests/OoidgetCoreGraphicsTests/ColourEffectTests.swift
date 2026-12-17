@@ -3,31 +3,36 @@ import Testing
 
 @testable import OoidgetCoreGraphics
 
-// The numbers are macOS 27.2's for blue (0, 136, 255) (tango's oracle: tasks/linux/oracle/cases.py, `h2_effect_*`,
-// `h2_gradient_linear_h`).
+// The numbers are macOS 27.2's for blue (0, 136, 255), its screen's: composited in Display P3 (tango's oracle,
+// tasks/linux/oracle/cases.py, `h2_effect_*`, with its Mac side rendering in Display P3 as the screen does), the same
+// formulas on the P3 numbers give them.
 
 @Suite struct ColourEffectTests {
     private let blue = _RGBA(0, 136.0 / 255, 1)
 
     private func bytes(_ c: _RGBA) -> [Int] { [c.red, c.green, c.blue].map { Int(($0 * 255).rounded()) } }
 
+    /// Within a level of what the Mac shows (it keeps 8 bits in P3 between steps).
+    private func near(_ found: _RGBA, _ expected: [Int], _ at: SourceLocation = #_sourceLocation) {
+        #expect(
+            zip(bytes(found), expected).allSatisfy { abs($0 - $1) <= 1 }, "\(bytes(found)), not \(expected)",
+            sourceLocation: at)
+    }
+
     @Test func eachEffectChangesTheColoursAsTheMacDoes() {
-        #expect(bytes(ColourEffect.brightness(0.2).apply(blue)) == [51, 187, 255])
-        #expect(bytes(ColourEffect.contrast(0.5).apply(blue)) == [64, 132, 191])
-        #expect(bytes(ColourEffect.saturation(1 - 1).apply(blue)) == [116, 116, 116])
-        #expect(bytes(ColourEffect.saturation(0.3).apply(blue)) == [81, 122, 157])
-        #expect(bytes(ColourEffect.hueRotation(radians: .pi / 2).apply(blue)) == [255, 62, 231])
-        #expect(bytes(ColourEffect.invert.apply(blue)) == [255, 119, 0])
+        near(ColourEffect.brightness(0.2).apply(blue), [81, 187, 255])
+        near(ColourEffect.contrast(0.5).apply(blue), [81, 132, 192])
+        near(ColourEffect.saturation(1 - 1).apply(blue), [126, 126, 126])
+        near(ColourEffect.saturation(0.3).apply(blue), [100, 129, 165])
+        near(ColourEffect.hueRotation(radians: .pi / 2).apply(blue), [255, 64, 197])
+        near(ColourEffect.invert.apply(blue), [208, 116, 0])
     }
 
     @Test func multiplyingGoesByTheDisplayP3NumbersOfTheColour() {
-        // (red is 234, 51, 35 in Display P3; yellow 247, 206, 70)
-        #expect(bytes(ColourEffect.multiply(_RGBA(1, 0, 0)).apply(blue)) == [0, 27, 35])
-        #expect(bytes(ColourEffect.multiply(_RGBA(1, 204.0 / 255, 0)).apply(blue)) == [0, 110, 70])
-        // (grays are the same in both; half of 255 is 127.5, which the Mac shows as 127 and the one matrix of `Backdrop`
-        //  and this (`_srgbToDisplayP3`, whose rows add up to 1) rounds to 128)
-        let gray = bytes(ColourEffect.multiply(_RGBA(0.5, 0.5, 0.5)).apply(blue))
-        #expect(gray[0] == 0 && gray[1] == 68 && abs(Int(gray[2]) - 127) <= 1)
+        near(ColourEffect.multiply(_RGBA(1, 0, 0)).apply(blue), [58, 25, 34])
+        near(ColourEffect.multiply(_RGBA(1, 204.0 / 255, 0)).apply(blue), [35, 110, 63])
+        // (grays are the same in both)
+        near(ColourEffect.multiply(_RGBA(0.5, 0.5, 0.5)).apply(blue), [8, 68, 127])
         #expect(ColourEffect.multiply(_RGBA(1, 1, 1, 0.5)).apply(blue).alpha == 0.5)
     }
 
@@ -83,13 +88,28 @@ import Testing
         #expect(stopCount(Perceptual.stops(two)) == 65)
     }
 
+    @Test func stackedEffectsAreOneTripThroughDisplayP3() {
+        // (inverted twice, blue is blue: not clamped to sRGB between the two, where 208, 116, 0 inverted is 47, 139, 255)
+        near(ColourEffect.apply([.invert, .invert], to: blue), [0, 136, 255])
+        // (hue, then inversion, on the P3 numbers throughout: the one trip in and the one out)
+        let hue = ColourEffect.hueRotation(radians: .pi / 2)
+        let chained = ColourEffect.apply([.invert, hue], to: blue)  // (the hue first: it is the inner one)
+        let direct = _DisplayP3.toSRGB(ColourEffect.invert.changed(hue.changed(_DisplayP3.from(sRGB: blue))))
+        #expect(bytes(chained) == bytes(direct))
+        #expect(bytes(chained) != bytes(ColourEffect.invert.apply(hue.apply(blue))))
+        #expect(ColourEffect.apply([], to: blue) == blue)
+    }
+
     @Test func aPictureTakesTheEffectsOutermostFirst() throws {
         let image = try #require(CGImage(straightRGBA: [0, 136, 255, 255], width: 1, height: 1))
         let inverted = image.applying([.invert])
-        #expect(inverted._straightPixel(x: 0, y: 0)! == (255, 119, 0, 255))
+        // (the Mac's [208, 116, 0] on its screen, within a level)
+        let one = inverted._straightPixel(x: 0, y: 0)!
+        #expect(abs(Int(one.0) - 208) <= 1 && abs(Int(one.1) - 116) <= 1 && one.2 == 0 && one.3 == 255)
         // (the inner one first: brightened, then inverted)
         let both = image.applying([.invert, .brightness(0.2)])
-        #expect(both._straightPixel(x: 0, y: 0)! == (204, 68, 0, 255))
+        let two = both._straightPixel(x: 0, y: 0)!
+        #expect(abs(Int(two.0) - 156) <= 1 && abs(Int(two.1) - 65) <= 1 && two.2 == 0 && two.3 == 255)
         #expect(image.applying([]) === image)
         // (asked again, the same picture)
         #expect(image.applying([.invert]) === inverted)
@@ -108,6 +128,7 @@ import Testing
         #expect(plain.bytes.count == changed.bytes.count)
         #expect(plain.bytes == after.bytes)
         // (the colour is the last four bytes, its number least first: alpha, blue, green, red)
-        #expect(Array(changed.bytes.suffix(4)) == [255, 0, 119, 255])
+        let end = Array(changed.bytes.suffix(4))
+        #expect(end[0] == 255 && end[1] == 0 && abs(Int(end[2]) - 116) <= 1 && abs(Int(end[3]) - 208) <= 1, "\(end)")
     }
 }

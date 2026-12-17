@@ -159,7 +159,7 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let first = CGPoint(x: rect.minX, y: rect.minY).applying(transforms.last!).y
                 found.append(.image(rect.applying(transforms.last!), firstRow: first, name: name))
             case 12: found.append(.backdrop(shape(), sigma: number()))
-            case 13: found.append(.glass(shape(), (0..<14).map { _ in number() }))
+            case 13: found.append(.glass(shape(), (0..<13).map { _ in number() }))
             case 14:
                 let (x, y, w, h) = (number(), number(), number(), number())
                 let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))

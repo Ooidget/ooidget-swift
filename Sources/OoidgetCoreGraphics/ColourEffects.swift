@@ -13,10 +13,24 @@ package enum ColourEffect: Hashable {
     case invert
     case multiply(_RGBA)
 
-    /// The weights of the colours in a gray (Rec. 709), applied to the colours as written.
+    /// The weights of the colours in a gray (Rec. 709), applied to the Display P3 numbers.
     private static let gray = (red: 0.2126, green: 0.7152, blue: 0.0722)
 
+    /// The colour as the Mac draws it with the change: worked out on its Display P3 numbers (the screen composites
+    /// there, and the same formulas give its colours: tango tasks/linux/oracle, `h2_effect_*`), then written as sRGB.
     package func apply(_ c: _RGBA) -> _RGBA {
+        Self.apply([self], to: c)
+    }
+
+    /// A colour with `effects` (the outermost first) applied, the innermost first, all of it on the Display P3 numbers:
+    /// taken there once and back once, not clamped to sRGB between two effects (two inversions of blue are blue).
+    package static func apply(_ effects: [ColourEffect], to c: _RGBA) -> _RGBA {
+        guard !effects.isEmpty else { return c }
+        return _DisplayP3.toSRGB(effects.reversed().reduce(_DisplayP3.from(sRGB: c)) { $1.changed($0) })
+    }
+
+    /// The change itself, on colours already in Display P3 (and in it afterwards, held to 0...1).
+    package func changed(_ c: _RGBA) -> _RGBA {
         func clamped(_ v: Double) -> Double { min(max(v, 0), 1) }
         func each(_ change: (Double) -> Double) -> _RGBA {
             _RGBA(clamped(change(c.red)), clamped(change(c.green)), clamped(change(c.blue)), c.alpha)
@@ -43,24 +57,9 @@ package enum ColourEffect: Hashable {
                 c.alpha)
         case .invert: return each { 1 - $0 }
         case .multiply(let other):
-            // (by the colour's Display P3 numbers, which the Mac's drawing of a color is in)
-            let p3 = Self.displayP3(other)
+            let p3 = _DisplayP3.from(sRGB: other)
             return _RGBA(c.red * p3.red, c.green * p3.green, c.blue * p3.blue, c.alpha * other.alpha)
         }
-    }
-
-    /// A colour's red, green and blue in Display P3, which shares sRGB's curve.
-    private static func displayP3(_ c: _RGBA) -> _RGBA {
-        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-        func encoded(_ v: Double) -> Double {
-            let v = min(max(v, 0), 1)
-            return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
-        }
-        let (r, g, b) = (linear(c.red), linear(c.green), linear(c.blue))
-        let m = _srgbToDisplayP3
-        return _RGBA(
-            encoded(m[0][0] * r + m[0][1] * g + m[0][2] * b), encoded(m[1][0] * r + m[1][1] * g + m[1][2] * b),
-            encoded(m[2][0] * r + m[2][1] * g + m[2][2] * b), c.alpha)
     }
 }
 
@@ -82,7 +81,7 @@ extension CGImage {
             let was = _RGBA(
                 Double(rgba[at]) / 255, Double(rgba[at + 1]) / 255, Double(rgba[at + 2]) / 255,
                 Double(rgba[at + 3]) / 255)
-            let now = effects.reversed().reduce(was) { $1.apply($0) }
+            let now = ColourEffect.apply(effects, to: was)
             for (index, value) in [now.red, now.green, now.blue].enumerated() {
                 rgba[at + index] = UInt8((min(max(value, 0), 1) * 255).rounded())
             }
