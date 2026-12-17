@@ -268,6 +268,8 @@ public struct Font: Hashable, Sendable {
     var mono = false
     /// The line of a text style, which macOS leads more than its size alone asks.
     var lines: Double?
+    /// What a text in a text style asks to be set below another text; a text in no style asks none.
+    var leading = 0.0
 
     public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> Font {
         Font(size: Double(size), weight: weight.value, mono: design == .monospaced)
@@ -285,19 +287,22 @@ public struct Font: Hashable, Sendable {
     }
     public func monospacedDigit() -> Font { self }
 
+    /// A text with no font said is in this one: the body's, which asks no room below another text.
+    static let standard = Font(size: 13)
+
     // (the sizes and lines macOS 27 gives its text styles; title2's is the height of a SwiftUI text in it, where
     // AppKit's style says 22)
-    public static let largeTitle = Font(size: 26, lines: 32)
-    public static let title = Font(size: 22, lines: 26)
-    public static let title2 = Font(size: 17, lines: 20.5)
-    public static let title3 = Font(size: 15, lines: 20)
-    public static let headline = Font(size: 13, weight: 700)
-    public static let subheadline = Font(size: 11, lines: 14)
-    public static let body = Font(size: 13)
-    public static let callout = Font(size: 12)
-    public static let footnote = Font(size: 10, lines: 13)
-    public static let caption = Font(size: 10, lines: 13)
-    public static let caption2 = Font(size: 10, weight: 500, lines: 13)
+    public static let largeTitle = Font(size: 26, lines: 31, leading: 1.5)
+    public static let title = Font(size: 22, lines: 26, leading: 0.5)
+    public static let title2 = Font(size: 17, lines: 20.5, leading: 2)
+    public static let title3 = Font(size: 15, lines: 19, leading: 2.5)
+    public static let headline = Font(size: 13, weight: 700, leading: 1)
+    public static let subheadline = Font(size: 11, lines: 14, leading: 1.5)
+    public static let body = Font(size: 13, leading: 1)
+    public static let callout = Font(size: 12, leading: 1)
+    public static let footnote = Font(size: 10, lines: 13, leading: 1.5)
+    public static let caption = Font(size: 10, lines: 13, leading: 1.5)
+    public static let caption2 = Font(size: 10, weight: 500, lines: 13, leading: 1.5)
 
     /// The line of the Mac's system face at this size (13 pt makes 16), its baseline below the line's top: the face's
     /// ascender and descender, each rounded, as macOS 27 gives them.

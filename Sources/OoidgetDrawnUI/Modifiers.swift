@@ -79,7 +79,7 @@ extension View {
     }
     /// Digits are not set to one width: the substitute face's own are used.
     public func monospacedDigit() -> some View { environment(changing: { _ in }) }
-    public func monospaced() -> some View { environment(changing: { $0.font = ($0.font ?? .body).monospaced() }) }
+    public func monospaced() -> some View { environment(changing: { $0.font = ($0.font ?? .standard).monospaced() }) }
     /// Accepted; text cannot be selected yet.
     public func textSelection(_ selectability: TextSelectability) -> some View { environment(changing: { _ in }) }
     public func controlSize(_ size: ControlSize) -> some View {
@@ -142,8 +142,13 @@ extension View {
     ) -> some View {
         wrapped { node, _ in
             FrameNode(
-                node, width: .init(least: minWidth.map { Double($0) }, most: maxWidth.map { Double($0) }),
-                height: .init(least: minHeight.map { Double($0) }, most: maxHeight.map { Double($0) }),
+                node,
+                width: .init(
+                    least: minWidth.map { Double($0) }, ideal: idealWidth.map { Double($0) },
+                    most: maxWidth.map { Double($0) }),
+                height: .init(
+                    least: minHeight.map { Double($0) }, ideal: idealHeight.map { Double($0) },
+                    most: maxHeight.map { Double($0) }),
                 alignment: alignment)
         }
     }

@@ -134,12 +134,11 @@ extension View {
 
 extension View {
     public func fontWeight(_ weight: Font.Weight?) -> some View {
-        environment(changing: { if let weight { $0.font = ($0.font ?? .body).weight(weight) } })
+        environment(changing: { if let weight { $0.font = ($0.font ?? .standard).weight(weight) } })
     }
     public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
     }
-    public func brightness(_ amount: Double) -> some View { environment(changing: { _ in }) }
     public func imageScale(_ scale: ImageScale) -> some View { environment(changing: { _ in }) }
     public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat)) -> some View {
         rotationEffect(angle)

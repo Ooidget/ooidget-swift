@@ -1,5 +1,6 @@
 public import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 public enum RoundedCornerStyle: Sendable { case circular, continuous }
 
@@ -241,7 +242,13 @@ extension PaintCanvas {
         }
         painter.fill(
             .rounded(rect, radius, continuous: continuous), from: point(gradient.start), to: point(gradient.end),
-            stops: gradient.stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
+            stops: perceptual(gradient.stops, tint: tint))
+    }
+
+    /// A SwiftUI gradient's stops, blended as SwiftUI does: in Oklab (the host's blending, and Core Graphics', is in the
+    /// colours' numbers).
+    private func perceptual(_ stops: [Gradient.Stop], tint: Color?) -> [(Double, _RGBA)] {
+        Perceptual.stops(stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
     }
 
     /// A gradient out from a point over an outline: the host's runs from the point, so the stops are moved out to
@@ -254,9 +261,10 @@ extension PaintCanvas {
             y: Double(area.minY) + gradient.center.y * Double(area.height))
         painter.fill(
             shape, centre: center, radius: end,
-            stops: gradient.stops.map {
-                ((start + Double($0.location) * (end - start)) / end, rgba($0.color, tint: tint))
-            })
+            stops: Perceptual.stops(
+                gradient.stops.map {
+                    ((start + Double($0.location) * (end - start)) / end, rgba($0.color, tint: tint))
+                }))
     }
 
     /// Any outline, filled or lined: a line is dashed, ended and joined as asked; a gradient fills along its box (`area`).
@@ -295,7 +303,7 @@ extension PaintCanvas {
         }
         painter.fill(
             shape, from: point(gradient.start), to: point(gradient.end),
-            stops: gradient.stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
+            stops: perceptual(gradient.stops, tint: tint))
     }
 }
 

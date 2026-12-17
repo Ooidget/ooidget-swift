@@ -1,5 +1,6 @@
 import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 /// What lasts between renders, each for as long as a render finds its view: state, the tasks started, the values
 /// `onChange` last saw, what is to run when a view goes.

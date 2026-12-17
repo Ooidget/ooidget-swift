@@ -166,9 +166,8 @@ private struct Sectioned: View {
             gridOverACell
         }
         let found = try frames(200, 160, row.frame(width: 200, height: 160))
-        // (this library's own rule, not the Mac's: a stack's baseline is its first view's, here the grid's foot, at
-        // the size it is placed with. The Mac has the stack's foot: the oracle's `h1_stack_baseline`.)
-        #expect(rounded(found, [2, 0, 1]) == [[80, 90, 20, 20], [100, 60, 20, 20], [100, 110, 20, 20]])
+        // (a stack with no text has its foot for a baseline, as the Mac's does: the oracle's `h1_stack_baseline`)
+        #expect(rounded(found, [2, 0, 1]) == [[80, 110, 20, 20], [100, 60, 20, 20], [100, 110, 20, 20]])
     }
 
     @Test func aGridOfRowsKeepsItsRowsAsItWasMeasured() throws {

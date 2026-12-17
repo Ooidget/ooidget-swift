@@ -109,7 +109,7 @@ private struct Marked: View {
             let view = ContentUnavailableView("Nothing", systemImage: "wide").frame(width: 400, height: 300)
             let boxes = try Driven(view, size: CGSize(width: 400, height: 300)).frame.boxes
             let label = try #require(boxes.last { $0.role == "label" && $0.label == "Nothing" })
-            // (the symbol's 40, the gap, a title3's line of 20)
+            // (the symbol's 40, the gap of 21 that makes the Mac's 80 of it with a title3's line of 19)
             #expect(label.frame.height == 80)
         }
     }

@@ -189,7 +189,7 @@ final class TextNode: Node {
         self.mover = mover
     }
 
-    private var font: Font { environment.font ?? .body }
+    private var font: Font { environment.font ?? .standard }
     override var words: String { spans.map(\.text).joined() }
 
     private func face(_ span: Span) -> Font {
@@ -407,4 +407,9 @@ final class TextNode: Node {
     }
 
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { font.line.baseline }
+    override var hasBaseline: Bool { true }
+    override func spacing(_ edge: Edge) -> [EdgeSpacing] {
+        guard edge == .top || edge == .bottom else { return [.standard] }
+        return [.text(size: font.size, top: edge == .top, leading: font.leading)]
+    }
 }

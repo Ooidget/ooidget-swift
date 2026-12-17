@@ -193,6 +193,7 @@ final class FieldNode: Node {
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         (Double(size.height) - font.line.height) / 2 + font.line.baseline
     }
+    override var hasBaseline: Bool { true }
 
     private func shown(_ value: String) -> String { secure ? String(repeating: "•", count: value.count) : value }
 

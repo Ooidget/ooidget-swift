@@ -198,6 +198,7 @@ extension CGContext {
 
     package func draw(_ image: CGImage, in rect: CGRect, alpha: CGFloat) {
         guard rect.width > 0, rect.height > 0, state.alpha * Double(alpha) > 0 else { return }
+        let image = image.applying(painter.openColourEffects)
         let name = _CGPictures.register(image)
         pictureNames.insert(name)
         newPictures.insert(name)

@@ -96,8 +96,7 @@ extension View {
             }, items: true)
     }
 
-    /// Accepted: stacks give each child its own share.
-    public func layoutPriority(_ value: Double) -> some View { environment(changing: { _ in }) }
+    public func layoutPriority(_ value: Double) -> some View { wrapped { node, _ in PriorityNode(node, value: value) } }
 
     public func rotationEffect(_ angle: Angle) -> some View {
         wrapped { node, context in
@@ -117,13 +116,7 @@ extension View {
     public func position(x: CGFloat, y: CGFloat) -> some View {
         wrapped { node, context in
             let at = context.mover("position").value([Double(x), Double(y)])
-            return AroundNode(node) { node, rect, canvas in
-                let size = node.size(Proposal(width: nil, height: nil), canvas.measure)
-                node.place(
-                    CGRect(
-                        x: rect.minX + at[0] - size.width / 2, y: rect.minY + at[1] - size.height / 2,
-                        width: size.width, height: size.height), &canvas)
-            }
+            return PositionNode(node, x: at[0], y: at[1])
         }
     }
 

@@ -1,16 +1,13 @@
 public import Foundation
 public import OoidgetAppKit
 
-/// The spacing of a stack that names none.
-private let defaultSpacing: CGFloat = 8
-
 @MainActor private func stack(
     _ axis: Axis, _ spacing: CGFloat?, _ alignment: Alignment, _ content: any View, _ context: Context
 ) -> [Node] {
     let children = context.with { $0.stackAxis = axis }.resolve(content)
     return [
         StackNode(
-            axis: axis, spacing: Double(spacing ?? defaultSpacing), alignment: alignment, children: children,
+            axis: axis, spacing: spacing.map { Double($0) }, alignment: alignment, children: children,
             mover: context.placing)
     ]
 }
@@ -144,8 +141,9 @@ extension View {
             if let picture = node.find(PictureNode.self) {
                 picture.mode = contentMode
                 if let ratio, ratio > 0 { picture.ratio = Double(ratio) }
+                return node
             }
-            return node
+            return AspectNode(node, ratio: ratio.flatMap { $0 > 0 ? Double($0) : nil }, mode: contentMode)
         }
     }
     public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
@@ -186,7 +184,7 @@ final class PictureNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let name = _CGPictures.register(image)
+        let name = _CGPictures.register(image.applying(canvas.painter.openColourEffects))
         canvas.pictures.insert(name)
         canvas.painter.image(
             name, in: rect, fit: !resizable ? .stretch : (mode == .fill ? .fill : (mode == .fit ? .fit : .stretch)))
@@ -228,6 +226,12 @@ final class SymbolNode: Node {
         canvas.symbol(name, square, canvas.ink(color, tint: tint))
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) * 0.8 }
+    override var hasBaseline: Bool { true }
+    /// A symbol sits in a line of text, so it asks like one (less above and below it, of a shape, than a text does).
+    override func spacing(_ edge: Edge) -> [EdgeSpacing] {
+        guard edge == .top || edge == .bottom else { return [.standard] }
+        return [.symbol(size: font, top: edge == .top)]
+    }
 }
 
 public struct Label<Title: View, Icon: View>: Primitive {
@@ -457,6 +461,6 @@ extension View {
         let large = SymbolNode(
             name: symbol.name, size: 36, color: symbol.color, tint: symbol.tint, mover: symbol.mover)
         return label.arranged(
-            StackNode(axis: .vertical, spacing: 20, alignment: .center, children: [large, row.children[1]]))
+            StackNode(axis: .vertical, spacing: 21, alignment: .center, children: [large, row.children[1]]))
     }
 }

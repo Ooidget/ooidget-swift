@@ -62,6 +62,8 @@ package struct Painter {
     private var transforms: [CGAffineTransform] = []
     /// The blurred groups open: where each says its area, its blur, and what has been drawn in it.
     private var blurred: [(at: Int, sigma: Double, area: CGRect)] = []
+    /// The changes of colour open, the outermost first.
+    private var colourEffects: [ColourEffect] = []
 
     package init() {}
 
@@ -105,6 +107,7 @@ package struct Painter {
         bytes.append(contentsOf: value.utf8)
     }
     private mutating func colour(_ c: _RGBA) {
+        let c = colourEffects.reversed().reduce(c) { $1.apply($0) }
         func part(_ v: Double) -> UInt32 { v.isFinite ? UInt32((min(max(v, 0), 1) * 255).rounded()) : 0 }
         integer(part(c.red) << 24 | part(c.green) << 16 | part(c.blue) << 8 | part(c.alpha))
     }
@@ -236,6 +239,11 @@ package struct Painter {
         number(alpha)
     }
     package mutating func popOpacity() { command(.popOpacity) }
+    /// What is drawn until `popColourEffect` has its colours changed (what pictures hold, not).
+    package mutating func pushColourEffect(_ effect: ColourEffect) { colourEffects.append(effect) }
+    package mutating func popColourEffect() { _ = colourEffects.popLast() }
+    /// The changes of colour open, the outermost first.
+    package var openColourEffects: [ColourEffect] { colourEffects }
     /// What follows is mapped by x' = a x + c y + tx, y' = b x + d y + ty, until `popTransform`.
     package mutating func pushTransform(_ t: (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double)) {
         command(.pushTransform)

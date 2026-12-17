@@ -46,8 +46,25 @@ extension CGSize {
         return sizes.last { $0.1 == size }?.0 ?? own
     }
     func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {}
-    /// From the node's top to its first text's baseline, at a size; its bottom when it has no text.
+    /// From the node's top to its first text's baseline, at a size. Ask it of a node that `hasBaseline`; see
+    /// `firstBaseline`.
     func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }
+    /// Whether text, or something drawn like it, is in the node: a view with none has its bottom for a baseline.
+    var hasBaseline: Bool {
+        if let seen = seenBaseline { return seen }
+        let found = children.contains { $0.hasBaseline }
+        seenBaseline = found
+        return found
+    }
+    /// `hasBaseline`, once asked of a node that holds others (stacks in stacks would be asked again and again).
+    private var seenBaseline: Bool?
+    /// What a stack aligns on: the baseline of the first text in the node, else the node's bottom.
+    final func firstBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        hasBaseline ? baseline(size, measure) : Double(size.height)
+    }
+    /// What the node's `edge` asks for beside a neighbour: none of its own unless it is a text, or a container or
+    /// modifier that passes on those of what it holds.
+    func spacing(_ edge: Edge) -> [EdgeSpacing] { [.standard] }
     /// Higher takes space first in a stack.
     var priority: Double { 0 }
     var children: [Node] { [] }
@@ -80,6 +97,7 @@ class Wrapper: Node {
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { content.place(rect, &canvas) }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { content.baseline(size, measure) }
+    override func spacing(_ edge: Edge) -> [EdgeSpacing] { content.spacing(edge) }
     override var priority: Double { content.priority }
     override var children: [Node] { [content] }
 }

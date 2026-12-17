@@ -1,10 +1,9 @@
 import Foundation
-import OoidgetAppKit
 
 /// The space a colour changes in: SwiftUI's perceptual mix, which is Oklab with the components premultiplied by the
 /// opacity.
-enum ColorMix {
-    static func components(_ color: _RGBA) -> [Double] {
+package enum ColorMix {
+    package static func components(_ color: _RGBA) -> [Double] {
         let (r, g, b) = (linear(color.red), linear(color.green), linear(color.blue))
         let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
         let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
@@ -17,7 +16,7 @@ enum ColorMix {
         ]
     }
 
-    static func color(_ components: [Double]) -> _RGBA {
+    package static func color(_ components: [Double]) -> _RGBA {
         let alpha = min(max(components[3], 0), 1)
         guard components[3] > 0 else { return _RGBA(0, 0, 0, 0) }
         let (lightness, a, b) = (

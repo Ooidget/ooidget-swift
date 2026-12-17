@@ -116,7 +116,11 @@ private struct Icons: View {
 
 /// The grey the solid fill of `box` comes to over the grey `behind`.
 private func composited(_ list: [Drawn], _ box: CGRect, over behind: Double) -> Double? {
-    for case (box, .solid(let paint)) in list.fills {
+    // (the list keeps its numbers in 32 bits, the frames in 64: equal to a hundredth of a point)
+    func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        [a.minX - b.minX, a.minY - b.minY, a.width - b.width, a.height - b.height].allSatisfy { abs($0) < 0.01 }
+    }
+    for case (let drawn, .solid(let paint)) in list.fills where same(drawn, box) {
         let alpha = Double(paint & 255) / 255
         return behind * (1 - alpha) + Double(paint >> 24) * alpha
     }

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 import Testing
 
 @testable import OoidgetDrawnUI
