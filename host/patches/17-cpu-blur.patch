@@ -1,0 +1,198 @@
+diff --git a/ooidget-core/BackdropFilter.h b/ooidget-core/BackdropFilter.h
+index b1baa73..f50cd1c 100644
+--- a/ooidget-core/BackdropFilter.h
++++ b/ooidget-core/BackdropFilter.h
+@@ -85,17 +85,46 @@ inline void displace(std::vector<uint32_t>& px, int w, int h, const std::vector<
+     });
+ }
+ 
+-// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns. A band of lines (a row, or
+-// kLanes columns side by side) is copied out of f, put through the three boxes and copied back; the bands are independent, so
+-// they go to the pool, and every line's sums are added in the order one line alone would add them.
++// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns. A band of lines (kRows
++// rows or kLanes columns side by side: one line's sums each wait for the last, several lines' are added at once) is copied
++// out of f, put through the three boxes and copied back; the bands are independent, so they go to the pool, and every
++// line's sums are added in the order one line alone would add them.
+ struct BoxBlur {
+-    static constexpr int kLanes = 16;
++    static constexpr int kLanes = 16, kRows = 8;
+     std::vector<float>& f;
+     const int w, h;
+ 
++    // slide for a number of lanes known here, and the line in three parts: what enters the box and what leaves it, or only one
++    template <int Lanes> static void slideOf(const float* in, float* out, int n, int left, int right)
++    {
++        constexpr int kStride = Lanes * 4;
++        float sum[kStride] = {};
++        const float span = (float)(left + right + 1);
++        for (int i = 0; i <= right && i < n; ++i)
++            for (int j = 0; j < kStride; ++j) sum[j] += in[(size_t)i * kStride + j];
++        const auto run = [&]<bool Add, bool Drop>(int from, int to) {
++            for (int i = from; i < to; ++i) {
++                float* o = out + (size_t)i * kStride;
++                [[maybe_unused]] const float* add = Add ? in + (size_t)(i + right + 1) * kStride : nullptr;
++                [[maybe_unused]] const float* drop = Drop ? in + (size_t)(i - left) * kStride : nullptr;
++                for (int j = 0; j < kStride; ++j) {
++                    o[j] = sum[j] / span;
++                    if constexpr (Add) sum[j] += add[j];
++                    if constexpr (Drop) sum[j] -= drop[j];
++                }
++            }
++        };
++        const int adds = std::clamp(n - right - 1, 0, n), drops = std::min(left, n);   // (something enters before adds, leaves from drops)
++        run.template operator()<true, false>(0, std::min(adds, drops));
++        if (drops < adds) run.template operator()<true, true>(drops, adds);
++        else run.template operator()<false, false>(adds, drops);
++        run.template operator()<false, true>(std::max(adds, drops), n);
++    }
+     // one box of left + right + 1, moving along the n pixels of lines (lanes of them side by side) in into out
+     static void slide(const float* in, float* out, int n, int lanes, int left, int right)
+     {
++        if (lanes == kLanes) return slideOf<kLanes>(in, out, n, left, right);
++        if (lanes == kRows) return slideOf<kRows>(in, out, n, left, right);
+         const int stride = lanes * 4;
+         float sum[kLanes * 4] = {};
+         const float span = (float)(left + right + 1);
+@@ -111,14 +140,30 @@ struct BoxBlur {
+             }
+         }
+     }
+-    // the three boxes of size d over the lines from first, lanes of them (across: rows, one at a time; else columns)
++    // the three boxes of size d over the lines from first, lanes of them (across: rows; else columns)
+     void band(bool across, int first, int lanes, int d) const
+     {
+         const int n = across ? w : h;
+         const size_t stride = (size_t)lanes * 4;
+         std::vector<float> a(n * stride), b(n * stride);
+-        const auto at = [&](int i) { return across ? ((size_t)first * w + i) * 4 : ((size_t)i * w + first) * 4; };
+-        for (int i = 0; i < n; ++i) std::memcpy(&a[i * stride], &f[at(i)], stride * sizeof(float));
++        // (columns lie side by side already; of rows, pixel i of each is put beside the others')
++        const auto copy = [&](float* lines, bool in) {
++            if (!across) {
++                for (int i = 0; i < n; ++i) {
++                    float *line = lines + i * stride, *own = &f[((size_t)i * w + first) * 4];
++                    std::memcpy(in ? line : own, in ? own : line, stride * sizeof(float));
++                }
++                return;
++            }
++            for (int l = 0; l < lanes; ++l) {
++                float* row = &f[(size_t)(first + l) * w * 4];
++                for (int i = 0; i < n; ++i) {
++                    float *line = lines + i * stride + (size_t)l * 4, *own = row + (size_t)i * 4;
++                    std::memcpy(in ? line : own, in ? own : line, 4 * sizeof(float));
++                }
++            }
++        };
++        copy(a.data(), true);
+         const int left = d / 2, right = d / 2;
+         if (d % 2) {
+             slide(a.data(), b.data(), n, lanes, left, right);
+@@ -129,13 +174,13 @@ struct BoxBlur {
+             slide(b.data(), a.data(), n, lanes, left - 1, right);
+             slide(a.data(), b.data(), n, lanes, left, right);
+         }
+-        for (int i = 0; i < n; ++i) std::memcpy(&f[at(i)], &b[i * stride], stride * sizeof(float));
++        copy(b.data(), false);
+     }
+     // the three boxes of size d along each axis, rows first
+     void blur(int d)
+     {
+-        bands::forEach(h, rowsPerBand(w), [&](int rowBegin, int rowEnd) {
+-            for (int y = rowBegin; y < rowEnd; ++y) band(true, y, 1, d);
++        bands::forEach((h + kRows - 1) / kRows, std::max(1, rowsPerBand(w) / kRows), [&](int groupBegin, int groupEnd) {
++            for (int g = groupBegin; g < groupEnd; ++g) band(true, g * kRows, std::min(kRows, h - g * kRows), d);
+         });
+         const int groups = (w + kLanes - 1) / kLanes;
+         bands::forEach(groups, std::max(1, 16384 / std::max(1, h * kLanes)), [&](int groupBegin, int groupEnd) {
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+index dcbb29d..cc7b187 100644
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -2895,6 +2895,35 @@ Edges edgesOf(const std::vector<float>& P)
+     for (size_t i = 0; i + 1 < P.size(); i += 2) e = { std::min(e.x0, P[i]), std::min(e.y0, P[i + 1]), std::max(e.x1, P[i]), std::max(e.y1, P[i + 1]) };
+     return e;
+ }
++// refractionMap's of the last few outlines: each pixel of one looks at the whole outline, and a window's glass is mostly
++// where it was the frame before. (The window's thread alone draws; good until the next call.)
++const std::vector<uint8_t>& keptMap(const std::vector<float>& outline, int x0, int y0, int W, int H, float amount, float width)
++{
++    struct Kept {
++        std::vector<float> outline;
++        std::array<int, 4> box{};
++        float amount = 0, width = 0;
++        std::vector<uint8_t> map;
++        uint64_t used = 0;
++    };
++    constexpr size_t kMostBytes = 1 << 20;   // (a larger one, a megabyte, is kept only until the next: there are few places for it)
++    thread_local std::array<Kept, 8> kept;
++    thread_local uint64_t now = 0;
++    ++now;
++    const std::array<int, 4> box{ x0, y0, W, H };
++    for (auto& k : kept)
++        if (k.used && k.box == box && k.amount == amount && k.width == width && k.outline == outline) {
++            k.used = now;
++            return k.map;
++        }
++    Kept* oldest = &kept[0];
++    for (auto& k : kept) {
++        if (k.map.size() > kMostBytes) k = {};
++        if (k.used < oldest->used) oldest = &k;
++    }
++    *oldest = { outline, box, amount, width, ooidget_ui::backdrop::refractionMap(outline, x0, y0, 1, W, H, amount, width), now };
++    return oldest->map;
++}
+ // refraction on the CPU: the outline put on device pixels (its point ox, oy at dev's corner, k pixels a unit), and the
+ // pixels of W x H from x0, y0 displaced by its map; amount or width 0: none
+ void bendPixels(std::vector<uint32_t>& px, int x0, int y0, int W, int H, const std::vector<float>& P, float ox, float oy, float k, Rect dev, float amount, float width)
+@@ -2905,8 +2934,7 @@ void bendPixels(std::vector<uint32_t>& px, int x0, int y0, int W, int H, const s
+         dp[i] = dev.x + (P[i] - ox) * k;
+         dp[i + 1] = dev.y + (P[i + 1] - oy) * k;
+     }
+-    const auto map = ooidget_ui::backdrop::refractionMap(dp, x0, y0, 1, W, H, amount, width);
+-    ooidget_ui::backdrop::displace(px, W, H, map, 2 * amount);
++    ooidget_ui::backdrop::displace(px, W, H, keptMap(dp, x0, y0, W, H, amount, width), 2 * amount);
+ }
+ }
+ void Canvas::backdrop(const std::vector<float>& P, float sigma, const std::array<float, 20>& matrix, float refract, float refractWidth)
+diff --git a/ooidget-native/tests/Bands_test.cpp b/ooidget-native/tests/Bands_test.cpp
+index 7b10bf8..3b49409 100644
+--- a/ooidget-native/tests/Bands_test.cpp
++++ b/ooidget-native/tests/Bands_test.cpp
+@@ -325,3 +325,37 @@ TEST_CASE("bands: scaled pictures, gradients and turned layers are the same in b
+         CHECK(std::count(banded.begin(), banded.end(), banded[0]) < (long)banded.size());   // (something is drawn)
+     }
+ }
++
++TEST_CASE("bands: glass bends by its own outline, kept from a frame before or not", "[bands][glass]")
++{
++    // (each way a glass can differ from the one before it: its place, size, corners, and how far and how wide it bends)
++    struct Pane { Rect r; float radius, bend, width; };
++    const std::vector<Pane> panes{ { { 40, 40, 300, 120 }, 30, 14, 20 }, { { 41, 40, 300, 120 }, 30, 14, 20 }, { { 40, 40, 301, 120 }, 30, 14, 20 }, { { 40, 40, 300, 120 }, 50, 14, 20 },
++                                   { { 40, 40, 300, 120 }, 30, 6, 20 },  { { 40, 40, 300, 120 }, 30, 14, 35 }, { { 40.4f, 40, 300, 120 }, 30, 14, 20 } };
++    Canvas c;
++    REQUIRE(c.initialiseOffscreen(W, H, 96));
++    const auto drawn = [&](const Pane& pane) {
++        c.captureNext = true;
++        REQUIRE(c.begin());
++        busy(c);
++        Canvas::Glass glass;
++        glass.sigma = 1, glass.bend = pane.bend, glass.width = pane.width;
++        c.glass(rounded(pane.r, pane.radius), glass);
++        REQUIRE(c.end());
++        return c.captured;
++    };
++    // (more others than are kept, so that the next is made anew)
++    const auto forget = [&] { for (int i = 0; i < 9; ++i) drawn({ { 400.f + (float)i, 300, 200, 100 }, 20, 10, 15 }); };
++    std::vector<std::vector<uint32_t>> anew;
++    for (const auto& pane : panes) {
++        forget();
++        anew.push_back(drawn(pane));
++    }
++    forget();
++    for (int round = 0; round < 3; ++round)
++        for (size_t i = 0; i < panes.size(); ++i) {
++            INFO("pane " << i << ", round " << round);
++            CHECK(drawn(panes[i]) == anew[i]);
++        }
++    for (size_t i = 1; i < panes.size(); ++i) CHECK(anew[i] != anew[0]);
++}
