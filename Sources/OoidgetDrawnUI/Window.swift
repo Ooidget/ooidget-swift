@@ -329,10 +329,14 @@ public import OoidgetKit
         }
     }
 
-    /// From now on the window is made the size its view takes of the one it has, whenever that is another.
+    /// From now on the window is made the size its view takes of the one it has, whenever that is another. As on the Mac
+    /// (`windowResizability(.contentSize)`), the person does not resize it: on Wayland it is held at its size, which a
+    /// tiling compositor floats, and `followContent` moves the limits with the size. (The Mac's disabled zoom button and
+    /// full screen have no Wayland request.)
     func sizeToContent() {
         contentSize = view.size
         view.measuresFitting = true
+        window.setResizable(false)
     }
 
     /// Asks the host for the size the last frame's content takes; true when the window has it now.

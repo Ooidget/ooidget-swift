@@ -1,0 +1,200 @@
+diff --git a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+index c63c17c..de7bb81 100644
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -205,6 +205,14 @@ OO_APP_API int oo_window_request_close(OoWindow* window);
+  * what it shows (a search field that opens a list under it). On Wayland the compositor takes the next frame's size; a
+  * maximised window keeps what the system gave it. 1, or 0 with the reason in oo_last_error. */
+ OO_APP_API int oo_window_resize(OoWindow* window, int w, int h);
++/* Whether the user can resize this window, as oo_app_set_resizable has it for all of them, but for a window already open
++ * and for one alone: a window that is as large as what it shows (the app sizes it with oo_window_resize) is not for the user
++ * to resize. 0: it keeps the size it has, and each size the app gives it from then on. On Wayland it is given equal
++ * smallest and largest sizes, so a tiling compositor floats it instead of tiling it; on Windows its frame has no sizing
++ * border and no maximise button; on macOS nothing is changed. 1, or 0 with the reason in oo_last_error. */
++OO_APP_API int oo_window_set_resizable(OoWindow* window, int resizable);
++/* Whether the user can resize the window: 1 yes, 0 no (oo_app_set_resizable, oo_window_set_resizable). */
++OO_APP_API int oo_window_resizable(OoWindow* window);
+ /* The whole window drawn at alpha (0 clear, 1 as it is) over what is behind it - whatever it draws - by the compositor
+  * (Wayland: wp_alpha_modifier; KWin, Mutter, Sway have it). Applied as the window is shown when it is not yet. 0: this
+  * system or compositor cannot (the window stays as it is: draw the fade in the root instead), with the reason in
+diff --git a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+index 57824f7..5cde881 100644
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -56,6 +56,7 @@ struct OoWindow {
+     ooidget_ui::Canvas canvas;
+     ooidget_ui::OoidgetHost host;
+     bool ready = false;
++    bool resizable = true;   // (whether the user can resize it: its app's at first, then oo_window_set_resizable's)
+     UINT timerMs = 0;
+     ooidget_app::TooltipRest tooltip;
+     json seen = json::object();   // (the root's state as the app last heard it)
+diff --git a/ooidget-native/app/src/CApi.cpp b/ooidget-native/app/src/CApi.cpp
+index 122ff2c..b1c7326 100644
+--- a/ooidget-native/app/src/CApi.cpp
++++ b/ooidget-native/app/src/CApi.cpp
+@@ -131,13 +131,14 @@ OoWindow* makeWindow(OoApp* app, const char* title, int w, int h, const char* bu
+ {
+     auto window = std::make_unique<OoWindow>(app, Document(bundleJson, root, app->imageRoot));
+     window->host.fillArea = true;
++    window->resizable = app->resizable;
+     window->document.adopt(window->host);
+     app->prepare(window->canvas);
+     hookHost(*window);
+     const std::wstring wide = ooidget::render::wide(title ? title : app->name);
+     // (a window the user may not resize has no sizing border and no maximise button)
+     const DWORD shownStyle = app->resizable ? kShownStyle : (kShownStyle & ~static_cast<DWORD>(WS_THICKFRAME | WS_MAXIMIZEBOX));
+-    const ClientPixels size = windowSize(w, h, app->ownTitleBar > 0, GetDpiForSystem(), shownStyle);
++    const ClientPixels size = windowSize(w, h, app->ownTitleBar > 0, GetDpiForSystem(), headless ? kHeadlessStyle : shownStyle);
+     const HWND hwnd = CreateWindowExW(0, kWindowClass, wide.c_str(), headless ? kHeadlessStyle : shownStyle, CW_USEDEFAULT, CW_USEDEFAULT, size.w, size.h, headless ? HWND_MESSAGE : nullptr, nullptr,
+                                       nullptr, window.get());
+     if (!hwnd) throw std::runtime_error("the window could not be made");
+@@ -585,6 +586,32 @@ OO_APP_API int oo_window_resize(OoWindow* window, int w, int h)
+         return 1;
+     });
+ }
++OO_APP_API int oo_window_set_resizable(OoWindow* window, int resizable)
++{
++    return guarded(0, [&] {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        constexpr DWORD kSizing = WS_THICKFRAME | WS_MAXIMIZEBOX;
++        const DWORD style = (DWORD)GetWindowLongPtrW(window->hwnd, GWL_STYLE);
++        SetWindowLongPtrW(window->hwnd, GWL_STYLE, resizable ? style | kSizing : style & ~kSizing);
++        window->resizable = resizable != 0;
++#if defined(_WIN32)
++        // (its frame without the border, or with it, around a client area of the same size)
++        RECT client{};
++        GetClientRect(window->hwnd, &client);
++        SetWindowPos(window->hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++        const int dpi = (int)GetDpiForWindow(window->hwnd);
++        window->resizeTo(MulDiv(client.right, 96, dpi), MulDiv(client.bottom, 96, dpi));
++#endif
++        return 1;
++    });
++}
++OO_APP_API int oo_window_resizable(OoWindow* window)
++{
++    return guarded(0, [&] {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        return window->resizable ? 1 : 0;
++    });
++}
+ OO_APP_API int oo_app_set_resizable(OoApp* app, int resizable)
+ {
+     return guarded(0, [&]() -> int {
+@@ -962,6 +989,6 @@ void OoWindow::resizeTo(int w, int h)
+ {
+     if (IsZoomed(hwnd)) return;   // (the system's size)
+     // (its client area w x h design units at its own DPI, which may differ from the system's; its place kept)
+-    const ooidget_app::ClientPixels size = ooidget_app::windowSize(w, h, app->ownTitleBar > 0, dpi());
++    const ooidget_app::ClientPixels size = ooidget_app::windowSize(w, h, app->ownTitleBar > 0, dpi(), (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE));
+     SetWindowPos(hwnd, nullptr, 0, 0, size.w, size.h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+ }
+diff --git a/ooidget-native/compat/win32ui_wayland.cpp b/ooidget-native/compat/win32ui_wayland.cpp
+index 6fa2341..36ddd84 100644
+--- a/ooidget-native/compat/win32ui_wayland.cpp
++++ b/ooidget-native/compat/win32ui_wayland.cpp
+@@ -47,6 +47,7 @@
+ #include <ft2build.h>
+ #include FT_FREETYPE_H
+ #include <algorithm>
++#include <array>
+ #include <chrono>
+ #include <cmath>
+ #include <cctype>
+@@ -278,6 +279,11 @@ struct Window final : HWND__ {
+     Buffer* freeBuffer(unsigned bw, unsigned bh);
+     void placeBuffer(unsigned bw, unsigned bh);
+     void placeFrame();
++    // (a toplevel no one resizes but the program: its size is the program's, whatever the compositor configures)
++    bool held() const { return toplevel && !(style & (WS_THICKFRAME | WS_POPUP)); }
++    bool floats() const { return !maximized && !fullscreen && !tiled; }
++    std::array<int, 4> limits{};   // (its smallest and largest size as the compositor was last told: 0 none)
++    void placeLimits(bool first = false);   // (first: a new toplevel's, which has no state yet)
+     void committing(unsigned bw, unsigned bh);
+     void dropFrames();
+     bool translucent() const { return ownFrame || layer || popup; }   // (its frames' alpha kept: an own frame's corners and shadow, a layer's)
+@@ -407,6 +413,27 @@ void Window::placeFrame()
+     wl_surface_set_input_region(surface, in);
+     wl_region_destroy(in);
+ }
++// A toplevel's smallest and largest size: both its own when it is held at it (a compositor that tiles then floats it, at
++// that size), else the program's smallest and no largest. Sizes of its window geometry, as placeFrame gives it, and double
++// buffered: told with each frame, they are applied with the frame of the size they hold. Maximised, full screen or tiled
++// they stay as they were.
++void Window::placeLimits(bool first)
++{
++    if (!toplevel) return;
++    std::array<int, 4> now{ minW > 1 ? minW : 0, minH > 1 ? minH : 0, 0, 0 };
++    if (held()) {
++        if (!floats() && !first) return;
++        const double s = scale(), ow = floats() || normalW <= 0 ? w : normalW, oh = floats() || normalH <= 0 ? h : normalH;
++        const auto inset = [&](int pixels) { return ownFrame ? (int)std::lround(pixels / s) : 0; };
++        now[0] = now[2] = std::max(1, (int)std::lround(ow) - inset(insets.left) - inset(insets.right));
++        now[1] = now[3] = std::max(1, (int)std::lround(oh) - inset(insets.top) - inset(insets.bottom));
++    }
++    if (now == limits) return;
++    limits = now;
++    xdg_toplevel_set_max_size(toplevel, 0, 0);   // (none first: a smallest above the largest is an error)
++    xdg_toplevel_set_min_size(toplevel, now[0], now[1]);
++    xdg_toplevel_set_max_size(toplevel, now[2], now[3]);
++}
+ const wl_callback_listener kFrame = { [](void* data, wl_callback* c, uint32_t) {
+     auto* w = (Window*)data;
+     wl_callback_destroy(c);
+@@ -484,6 +511,7 @@ void Window::committing(unsigned bw, unsigned bh)
+ {
+     placeBuffer(bw, bh);
+     placeFrame();
++    placeLimits();
+     shadow.show(gWl.shadows, gWl.shm, surface, shaped() ? (activated ? shape.active : shape.inactive) : nullptr);
+     askFrame();
+     mapped = true;
+@@ -1252,6 +1280,12 @@ bool connected()
+ // the insets' band around it added); true when that changed it
+ bool fitted(Window* w)
+ {
++    if (w->held() && w->floats()) {   // (its own size, also after one that filled the screen: the compositor's may be of before the program resized it)
++        if (w->normalW <= 0 || (w->w == w->normalW && w->h == w->normalH)) return false;
++        w->w = w->normalW;
++        w->h = w->normalH;
++        return true;
++    }
+     if (w->pendingW <= 0 || w->pendingH <= 0) return false;
+     const bool framed = w->toplevel && w->ownFrame;
+     const double s = w->scale(), ew = framed ? (w->insets.left + w->insets.right) / s : 0, eh = framed ? (w->insets.top + w->insets.bottom) / s : 0;
+@@ -1491,10 +1525,8 @@ void makeXdg(Window* w)
+     xdg_toplevel_set_title(w->toplevel, utf8(w->text).c_str());
+     xdg_toplevel_set_app_id(w->toplevel, w->app().c_str());
+     giveIcon(w);
+-    if (!(w->style & (WS_THICKFRAME | WS_POPUP))) {   // (not resizable: held at its size)
+-        xdg_toplevel_set_min_size(w->toplevel, (int)std::lround(w->w), (int)std::lround(w->h));
+-        xdg_toplevel_set_max_size(w->toplevel, (int)std::lround(w->w), (int)std::lround(w->h));
+-    } else if (w->minW > 1 || w->minH > 1) xdg_toplevel_set_min_size(w->toplevel, w->minW, w->minH);
++    w->limits = {};   // (a new toplevel has none)
++    w->placeLimits(true);
+     if (Window* owner = W(w->parent); owner && owner->toplevel) xdg_toplevel_set_parent(w->toplevel, owner->toplevel);
+     if (gWl.decorations) {
+         w->decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(gWl.decorations, w->toplevel);
+@@ -1986,6 +2018,10 @@ WINBOOL SetWindowPos(HWND h, HWND, int x, int y, int cx, int cy, UINT flags)
+         w->w = std::max<double>(std::max(1, cx) / s, w->minW);
+         w->h = std::max<double>(std::max(1, cy) / s, w->minH);
+         keepNormalSize(w);
++        if (w->held()) {   // (the size it goes back to too, when it is tiled now)
++            w->normalW = w->w;
++            w->normalH = w->h;
++        }
+         if (w->layer) {
+             zwlr_layer_surface_v1_set_size(w->layer, (w->layerAs->anchors & 12) == 12 ? 0 : (uint32_t)std::lround(w->w), (w->layerAs->anchors & 3) == 3 ? 0 : (uint32_t)std::lround(w->h));
+             wl_surface_commit(w->surface);
+@@ -2075,6 +2111,10 @@ LONG_PTR SetWindowLongPtrW(HWND h, int i, LONG_PTR v)
+     } else if (i == GWL_STYLE) {
+         old = (LONG_PTR)w->style;
+         w->style = (DWORD)v;
++        if ((old ^ v) & (WS_THICKFRAME | WS_POPUP)) {   // (resizable now, or no longer: told at once, before it is first shown)
++            w->placeLimits();
++            w->reframed = w->dirty = true;
++        }
+     } else if (i == GWLP_USERDATA) {
+         old = w->userdata;
+         w->userdata = v;

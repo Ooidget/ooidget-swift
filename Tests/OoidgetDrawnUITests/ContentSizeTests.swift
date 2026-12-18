@@ -80,6 +80,25 @@ private struct GrowsWithItsWindow: View {
         scene.window.close()
     }
 
+    /// As on the Mac, where `.contentSize` takes the sizing border away: the person cannot resize the window, on Wayland
+    /// it is held at its size (a tiling compositor floats it), and the limits move with the size when the content's does.
+    @Test func aContentSizedWindowIsNotResizableByThePersonThroughItsChanges() async throws {
+        let found = Found()
+        let sized = try scene(Launch(found: found), size: opened)
+        let free = try scene(Launch(found: found), size: opened)
+        #expect(sized.window.isResizable && free.window.isResizable)
+        sized.sizeToContent()
+        #expect(!sized.window.isResizable)
+        #expect(free.window.isResizable)
+
+        found.model = true
+        try await refresh(sized) { try picture(sized.window).height == 700 }
+        #expect(try picture(sized.window).height == 700)
+        #expect(!sized.window.isResizable)
+        sized.window.close()
+        free.window.close()
+    }
+
     /// As a compositor that gives the window a size of its own: the host has it, and no slot report has said so yet.
     @Test func aFrameIsLaidOutForTheHostsSizeBeforeItsSlotsSayIt() throws {
         let found = Found()
