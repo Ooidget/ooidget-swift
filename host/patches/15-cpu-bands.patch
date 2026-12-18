@@ -1,0 +1,984 @@
+diff --git a/ooidget-core/BackdropFilter.h b/ooidget-core/BackdropFilter.h
+index 5b32cbd..b1baa73 100644
+--- a/ooidget-core/BackdropFilter.h
++++ b/ooidget-core/BackdropFilter.h
+@@ -5,11 +5,26 @@
+ #include <array>
+ #include <cmath>
+ #include <cstdint>
+-#include <vector>
++#include <cstring>
+ #include <numbers>
++#include <utility>
++#include <vector>
++
++#include "RowBands.h"
+ 
+ namespace ooidget_ui::backdrop {
+ 
++// (pixels a band of the CPU path's loops is worth sending to another thread for)
++inline int rowsPerBand(int w) { return std::max(1, 16384 / std::max(1, w)); }
++
++// lround(x) for x in [0, 2^31): the same on every such float (a half goes up), without the library call. (Not floor(x + .5f):
++// for the float below a half that sum rounds up to 1.) NaN is nothing it is given: its inputs are clamped to 0..1 and finite.
++inline uint32_t roundToUint(float x)
++{
++    const uint32_t whole = (uint32_t)x;
++    return whole + ((x - (float)whole) >= .5f ? 1u : 0u);
++}
++
+ // refraction's displacement map (effects.md, Backdrop and glass): straight RGBA bytes, W x H samples, sample (i, j) at the
+ // point (x0 + (i + 0.5) * step, y0 + (j + 0.5) * step) of the outline's space. Within width of the closed outline xy a point
+ // is displaced towards the inside by amount * (1 - t)^2 (t: its distance from the outline over width); R and G hold the
+@@ -19,37 +34,39 @@ inline std::vector<uint8_t> refractionMap(const std::vector<float>& xy, double x
+     std::vector<uint8_t> px((size_t)std::max(0, W) * std::max(0, H) * 4);
+     const size_t n = xy.size() / 2;
+     const double scale = 2 * amount;
+-    for (int j = 0; j < H; ++j)
+-        for (int i = 0; i < W; ++i) {
+-            const double px_ = x0 + (i + .5) * step, py = y0 + (j + .5) * step;
+-            double best = 1e30, nx = 0, ny = 0;
+-            bool inside = false;
+-            for (size_t a = 0, b = n - 1; a < n; b = a++) {
+-                const double ax = xy[2 * a], ay = xy[2 * a + 1], bx = xy[2 * b], by = xy[2 * b + 1];
+-                if ((ay > py) != (by > py) && px_ < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
+-                const double ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+-                const double u = l2 > 0 ? std::clamp(((px_ - ax) * ex + (py - ay) * ey) / l2, 0.0, 1.0) : 0;
+-                const double cx = ax + u * ex - px_, cy = ay + u * ey - py, d2 = cx * cx + cy * cy;
+-                if (d2 < best) {
+-                    best = d2;
+-                    nx = cx;
+-                    ny = cy;
++    bands::forEach(H, std::max(1, 2048 / std::max(1, W)), [&](int rowBegin, int rowEnd) {
++        for (int j = rowBegin; j < rowEnd; ++j)
++            for (int i = 0; i < W; ++i) {
++                const double px_ = x0 + (i + .5) * step, py = y0 + (j + .5) * step;
++                double best = 1e30, nx = 0, ny = 0;
++                bool inside = false;
++                for (size_t a = 0, b = n - 1; a < n; b = a++) {
++                    const double ax = xy[2 * a], ay = xy[2 * a + 1], bx = xy[2 * b], by = xy[2 * b + 1];
++                    if ((ay > py) != (by > py) && px_ < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
++                    const double ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
++                    const double u = l2 > 0 ? std::clamp(((px_ - ax) * ex + (py - ay) * ey) / l2, 0.0, 1.0) : 0;
++                    const double cx = ax + u * ex - px_, cy = ay + u * ey - py, d2 = cx * cx + cy * cy;
++                    if (d2 < best) {
++                        best = d2;
++                        nx = cx;
++                        ny = cy;
++                    }
+                 }
++                double dx = 0, dy = 0;
++                const double dist = std::sqrt(best);
++                if (inside && width > 0 && dist < width && dist > 1e-9) {   // (towards the inside: away from the nearest point of the outline)
++                    const double t = dist / width, k = amount * (1 - t) * (1 - t) / dist;
++                    dx = -nx * k;
++                    dy = -ny * k;
++                }
++                uint8_t* o = &px[((size_t)j * W + i) * 4];
++                const auto q = [&](double d) { return (uint8_t)std::clamp(std::floor((scale > 0 ? .5 + d / scale : .5) * 255 + .5), 0.0, 255.0); };
++                o[0] = q(dx);
++                o[1] = q(dy);
++                o[2] = 0;
++                o[3] = 255;
+             }
+-            double dx = 0, dy = 0;
+-            const double dist = std::sqrt(best);
+-            if (inside && width > 0 && dist < width && dist > 1e-9) {   // (towards the inside: away from the nearest point of the outline)
+-                const double t = dist / width, k = amount * (1 - t) * (1 - t) / dist;
+-                dx = -nx * k;
+-                dy = -ny * k;
+-            }
+-            uint8_t* o = &px[((size_t)j * W + i) * 4];
+-            const auto q = [&](double d) { return (uint8_t)std::clamp(std::floor((scale > 0 ? .5 + d / scale : .5) * 255 + .5), 0.0, 255.0); };
+-            o[0] = q(dx);
+-            o[1] = q(dy);
+-            o[2] = 0;
+-            o[3] = 255;
+-        }
++    });
+     return px;
+ }
+ 
+@@ -58,66 +75,72 @@ inline std::vector<uint8_t> refractionMap(const std::vector<float>& xy, double x
+ inline void displace(std::vector<uint32_t>& px, int w, int h, const std::vector<uint8_t>& map, float s)
+ {
+     const std::vector<uint32_t> in = px;
+-    for (int y = 0; y < h; ++y)
+-        for (int x = 0; x < w; ++x) {
+-            const uint8_t* m = &map[((size_t)y * w + x) * 4];
+-            const int sx = (int)std::floor(x + .5 + s * (m[0] / 255.0 - .5)), sy = (int)std::floor(y + .5 + s * (m[1] / 255.0 - .5));
+-            px[(size_t)y * w + x] = sx >= 0 && sy >= 0 && sx < w && sy < h ? in[(size_t)sy * w + sx] : 0;
+-        }
++    bands::forEach(h, rowsPerBand(w), [&](int rowBegin, int rowEnd) {
++        for (int y = rowBegin; y < rowEnd; ++y)
++            for (int x = 0; x < w; ++x) {
++                const uint8_t* m = &map[((size_t)y * w + x) * 4];
++                const int sx = (int)std::floor(x + .5 + s * (m[0] / 255.0 - .5)), sy = (int)std::floor(y + .5 + s * (m[1] / 255.0 - .5));
++                px[(size_t)y * w + x] = sx >= 0 && sy >= 0 && sx < w && sy < h ? in[(size_t)sy * w + sx] : 0;
++            }
++    });
+ }
+ 
+-// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns, one line at a time
++// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns. A band of lines (a row, or
++// kLanes columns side by side) is copied out of f, put through the three boxes and copied back; the bands are independent, so
++// they go to the pool, and every line's sums are added in the order one line alone would add them.
+ struct BoxBlur {
++    static constexpr int kLanes = 16;
+     std::vector<float>& f;
+     const int w, h;
+-    std::vector<float> line, out;   // (one line's pixels, and the box over them)
+ 
+-    // one box of left + right + 1, moving along the n pixels of line into out
+-    void slide(int n, int left, int right)
++    // one box of left + right + 1, moving along the n pixels of lines (lanes of them side by side) in into out
++    static void slide(const float* in, float* out, int n, int lanes, int left, int right)
+     {
+-        float sum[4] = { 0, 0, 0, 0 };
++        const int stride = lanes * 4;
++        float sum[kLanes * 4] = {};
+         const float span = (float)(left + right + 1);
+         for (int i = -left; i <= right; ++i)
+             if (i >= 0 && i < n)
+-                for (int k = 0; k < 4; ++k) sum[k] += line[(size_t)i * 4 + k];
++                for (int j = 0; j < stride; ++j) sum[j] += in[(size_t)i * stride + j];
+         for (int i = 0; i < n; ++i) {
+-            for (int k = 0; k < 4; ++k) out[(size_t)i * 4 + k] = sum[k] / span;
++            for (int j = 0; j < stride; ++j) out[(size_t)i * stride + j] = sum[j] / span;
+             const int add = i + right + 1, drop = i - left;
+-            for (int k = 0; k < 4; ++k) {
+-                if (add < n) sum[k] += line[(size_t)add * 4 + k];
+-                if (drop >= 0) sum[k] -= line[(size_t)drop * 4 + k];
++            for (int j = 0; j < stride; ++j) {
++                if (add < n) sum[j] += in[(size_t)add * stride + j];
++                if (drop >= 0) sum[j] -= in[(size_t)drop * stride + j];
+             }
+         }
+     }
+-    // one box over every line: each copied out of f, slid, and copied back
+-    void pass(bool across, int left, int right)
++    // the three boxes of size d over the lines from first, lanes of them (across: rows, one at a time; else columns)
++    void band(bool across, int first, int lanes, int d) const
+     {
+-        const int n = across ? w : h, lines = across ? h : w;
+-        line.resize((size_t)n * 4);
+-        out.resize((size_t)n * 4);
+-        for (int l = 0; l < lines; ++l) {
+-            const auto at = [&](int i) { return across ? ((size_t)l * w + i) * 4 : ((size_t)i * w + l) * 4; };
+-            for (int i = 0; i < n; ++i)
+-                for (int k = 0; k < 4; ++k) line[(size_t)i * 4 + k] = f[at(i) + k];
+-            slide(n, left, right);
+-            for (int i = 0; i < n; ++i)
+-                for (int k = 0; k < 4; ++k) f[at(i) + k] = out[(size_t)i * 4 + k];
++        const int n = across ? w : h;
++        const size_t stride = (size_t)lanes * 4;
++        std::vector<float> a(n * stride), b(n * stride);
++        const auto at = [&](int i) { return across ? ((size_t)first * w + i) * 4 : ((size_t)i * w + first) * 4; };
++        for (int i = 0; i < n; ++i) std::memcpy(&a[i * stride], &f[at(i)], stride * sizeof(float));
++        const int left = d / 2, right = d / 2;
++        if (d % 2) {
++            slide(a.data(), b.data(), n, lanes, left, right);
++            slide(b.data(), a.data(), n, lanes, left, right);
++            slide(a.data(), b.data(), n, lanes, left, right);
++        } else {   // (an even size: off by half, then back, then centred)
++            slide(a.data(), b.data(), n, lanes, left, right - 1);
++            slide(b.data(), a.data(), n, lanes, left - 1, right);
++            slide(a.data(), b.data(), n, lanes, left, right);
+         }
++        for (int i = 0; i < n; ++i) std::memcpy(&f[at(i)], &b[i * stride], stride * sizeof(float));
+     }
+     // the three boxes of size d along each axis, rows first
+     void blur(int d)
+     {
+-        for (const bool across : { true, false }) {
+-            if (d % 2) {
+-                pass(across, d / 2, d / 2);
+-                pass(across, d / 2, d / 2);
+-                pass(across, d / 2, d / 2);
+-            } else {
+-                pass(across, d / 2, d / 2 - 1);
+-                pass(across, d / 2 - 1, d / 2);
+-                pass(across, d / 2, d / 2);
+-            }   // (an even size: off by half, then back, then centred)
+-        }
++        bands::forEach(h, rowsPerBand(w), [&](int rowBegin, int rowEnd) {
++            for (int y = rowBegin; y < rowEnd; ++y) band(true, y, 1, d);
++        });
++        const int groups = (w + kLanes - 1) / kLanes;
++        bands::forEach(groups, std::max(1, 16384 / std::max(1, h * kLanes)), [&](int groupBegin, int groupEnd) {
++            for (int g = groupBegin; g < groupEnd; ++g) band(false, g * kLanes, std::min(kLanes, w - g * kLanes), d);
++        });
+     }
+ };
+ 
+@@ -127,21 +150,26 @@ inline void apply(std::vector<uint32_t>& px, int w, int h, float sigma, const st
+ {
+     if (w <= 0 || h <= 0) return;
+     std::vector<float> f((size_t)w * h * 4);
+-    for (size_t i = 0; i < (size_t)w * h; ++i)
+-        for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
++    const int grain = rowsPerBand(w);
++    bands::forEach(h, grain, [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i)
++            for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
++    });
+     if (sigma >= .25f) {
+         const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
+-        BoxBlur{ f, w, h, {}, {} }.blur(d);
+-    }
+-    for (size_t i = 0; i < (size_t)w * h; ++i) {
+-        const float a = f[i * 4 + 3] / 255;
+-        float c[3];
+-        for (int k = 0; k < 3; ++k) c[k] = a > 0 ? f[i * 4 + 2 - k] / 255 / a : 0;   // (straight RGB from premultiplied BGRA)
+-        float o[4];
+-        for (int r = 0; r < 4; ++r) o[r] = std::clamp(m[r * 5] * c[0] + m[r * 5 + 1] * c[1] + m[r * 5 + 2] * c[2] + m[r * 5 + 3] * a + m[r * 5 + 4], 0.f, 1.f);
+-        const auto q = [](float v) { return (uint32_t)std::lround(v * 255); };
+-        px[i] = q(o[3]) << 24 | q(o[0] * o[3]) << 16 | q(o[1] * o[3]) << 8 | q(o[2] * o[3]);
++        BoxBlur{ f, w, h }.blur(d);
+     }
++    bands::forEach(h, grain, [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++            const float a = f[i * 4 + 3] / 255;
++            float c[3];
++            for (int k = 0; k < 3; ++k) c[k] = a > 0 ? f[i * 4 + 2 - k] / 255 / a : 0;   // (straight RGB from premultiplied BGRA)
++            float o[4];
++            for (int r = 0; r < 4; ++r) o[r] = std::clamp(m[r * 5] * c[0] + m[r * 5 + 1] * c[1] + m[r * 5 + 2] * c[2] + m[r * 5 + 3] * a + m[r * 5 + 4], 0.f, 1.f);
++            const auto q = [](float v) { return roundToUint(v * 255); };
++            px[i] = q(o[3]) << 24 | q(o[0] * o[3]) << 16 | q(o[1] * o[3]) << 8 | q(o[2] * o[3]);
++        }
++    });
+ }
+ 
+ }
+diff --git a/ooidget-core/RowBands.h b/ooidget-core/RowBands.h
+new file mode 100644
+index 0000000..df5d7a2
+--- /dev/null
++++ b/ooidget-core/RowBands.h
+@@ -0,0 +1,140 @@
++#pragma once
++// Work over bands of rows (or of any run of independent items) on a few threads of our own, for the CPU path's pixel loops
++// (BackdropFilter.h, glass). The threads are made on the first big job and sleep on a condition variable between jobs, so an
++// idle window uses no CPU. Every band is a separate call of the function over [begin, end): it must not depend on another band
++// and must write only what is its own, which makes the result the same as one call over everything.
++#include <algorithm>
++#include <atomic>
++#include <condition_variable>
++#include <cstddef>
++#include <cstdint>
++#include <exception>
++#include <mutex>
++#include <system_error>
++#include <thread>
++#include <type_traits>
++#include <utility>
++
++namespace ooidget_ui::bands {
++
++class Pool {
++public:
++    using Call = void (*)(void* context, int begin, int end);
++
++    static Pool& shared()
++    {
++        static Pool* const made = new Pool;   // (never destroyed: its threads sleep to the end of the process)
++        return *made;
++    }
++    // Tests: every job on the calling thread, to compare what the bands make with what one thread makes
++    void setSerial(bool on) { serial.store(on); }
++    // Calls fn over [0, count) in bands of at least grain items; on this thread alone when the job is small, when the pool
++    // is busy (another thread's job, or a band that itself asks for bands) or when there are no threads.
++    void run(int count, int grain, Call fn, void* context)
++    {
++        if (count <= 0) return;
++        if (count < 2 * grain || inBand() || serial.load()) {
++            fn(context, 0, count);
++            return;
++        }
++        std::unique_lock<std::mutex> submit(submitting, std::try_to_lock);
++        if (submit.owns_lock()) start();
++        if (!submit.owns_lock() || workers == 0) {
++            fn(context, 0, count);
++            return;
++        }
++        const int size = std::max(grain, (count + 4 * (workers + 1) - 1) / (4 * (workers + 1)));
++        const int total = (count + size - 1) / size;
++        {
++            std::lock_guard<std::mutex> lock(m);
++            ++generation;
++            job = { fn, context, count, size, total, generation };
++            cursor.store((uint64_t)generation << 32);
++            failure = nullptr;
++        }
++        for (int i = std::min(workers, total - 1); i > 0; --i) wake.notify_one();   // (no more than there are bands for)
++        take(job);
++        std::unique_lock<std::mutex> lock(m);
++        finished.wait(lock, [&] { return active == 0; });
++        if (failure) std::rethrow_exception(std::exchange(failure, nullptr));
++    }
++
++private:
++    struct Job {
++        Call fn = nullptr;
++        void* context = nullptr;
++        int count = 0, size = 1, total = 0;
++        unsigned generation = 0;
++    };
++    // (whether this thread is in a band now: what it asks for then is done at once)
++    static bool& inBand()
++    {
++        thread_local bool in = false;
++        return in;
++    }
++    // the threads, 4 to 8, as many as the machine has up to that; fewer, or none, when the system gives no more
++    void start()
++    {
++        if (started) return;
++        started = true;
++        try {
++            for (const int most = (int)std::clamp(std::thread::hardware_concurrency(), 4u, 8u); workers < most; ++workers) std::thread([this] { work(); }).detach();
++        } catch (const std::system_error&) {
++        }
++    }
++    void work()
++    {
++        unsigned seen = 0;
++        std::unique_lock<std::mutex> lock(m);
++        for (;;) {
++            wake.wait(lock, [&] { return generation != seen; });
++            seen = generation;
++            const Job mine = job;   // (maybe of a job that is over by now: claim() takes nothing of that)
++            ++active;
++            lock.unlock();
++            take(mine);
++            lock.lock();
++            if (--active == 0) finished.notify_all();
++        }
++    }
++    int claim(const Job& j)
++    {
++        uint64_t seen = cursor.load();
++        for (;;) {
++            if ((unsigned)(seen >> 32) != j.generation || (int)(seen & 0xffffffffu) >= j.total) return -1;
++            if (cursor.compare_exchange_weak(seen, seen + 1)) return (int)(seen & 0xffffffffu);
++        }
++    }
++    void take(const Job& j)
++    {
++        // (a band is claimed from the cursor of this job alone: a thread late for a job that is over finds the next job's cursor and takes nothing of it)
++        for (int band; (band = claim(j)) >= 0;) {
++            inBand() = true;
++            try {
++                j.fn(j.context, band * j.size, std::min(j.count, (band + 1) * j.size));
++            } catch (...) {
++                std::lock_guard<std::mutex> lock(m);
++                if (!failure) failure = std::current_exception();
++            }
++            inBand() = false;
++        }
++    }
++
++    std::mutex submitting, m;
++    std::condition_variable wake, finished;
++    Job job;
++    std::atomic<uint64_t> cursor{ 0 };   // (the job's generation and the next band)
++    std::atomic<bool> serial{ false };
++    unsigned generation = 0;
++    int active = 0, workers = 0;   // (workers: the submitting thread's, under submitting)
++    bool started = false;
++    std::exception_ptr failure;
++};
++
++// fn(begin, end) over [0, count) in bands of at least grain items, the bands on the shared pool
++template <class F> void forEach(int count, int grain, F&& fn)
++{
++    Pool::shared().run(count, std::max(1, grain), [](void* context, int begin, int end) { (*static_cast<std::remove_reference_t<F>*>(context))(begin, end); }, &fn);
++}
++
++}
+diff --git a/ooidget-native/CMakeLists.txt b/ooidget-native/CMakeLists.txt
+index 876246c..ba94924 100644
+--- a/ooidget-native/CMakeLists.txt
++++ b/ooidget-native/CMakeLists.txt
+@@ -397,7 +397,7 @@ if(PROJECT_IS_TOP_LEVEL)
+         target_compile_options(ooidget_ui_tests PRIVATE /utf-8)
+     endif()
+     if(TARGET ooidget_ui_kit)   # (the kit against Chrome.cpp / Widgets.cpp, offscreen; and a window built from it)
+-        add_executable(ooidget_ui_kit_tests tests/Kit_test.cpp tests/TilePicker_test.cpp tests/Winui_test.cpp tests/Macos_test.cpp tests/Dialogs_test.cpp tests/Input_test.cpp tests/ExprProps_test.cpp tests/Parity_test.cpp tests/Golden_test.cpp tests/Shaper_test.cpp tests/FontText_test.cpp tests/Controls_test.cpp tests/BlackMultiply_test.cpp tests/Canvas_test.cpp tests/Decorate_test.cpp tests/Assets_kit.cpp tests/NoDialogs.cpp)
++        add_executable(ooidget_ui_kit_tests tests/Kit_test.cpp tests/TilePicker_test.cpp tests/Winui_test.cpp tests/Macos_test.cpp tests/Dialogs_test.cpp tests/Input_test.cpp tests/ExprProps_test.cpp tests/Parity_test.cpp tests/Golden_test.cpp tests/Shaper_test.cpp tests/FontText_test.cpp tests/Controls_test.cpp tests/BlackMultiply_test.cpp tests/Canvas_test.cpp tests/Bands_test.cpp tests/Decorate_test.cpp tests/Assets_kit.cpp tests/NoDialogs.cpp)
+         ooidget_link_libraries(ooidget_ui_kit_tests PRIVATE ooidget_ui_kit Catch2::Catch2WithMain)
+         target_include_directories(ooidget_ui_kit_tests PRIVATE "${OOIDGET_CORE_DIR}/tests")   # (BenchPage.h: a page as the core frames it)
+         # (the layers apart: a program of the canvas alone links with no toolkit, one of the host alone with no toolkit either)
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+index 6f8a973..65e6f7a 100644
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -2965,86 +2965,96 @@ std::vector<float> normalisedBlur(const std::vector<float>& source, int w, int h
+ {
+     std::vector<float> f = source;
+     const size_t pixels = (size_t)w * h;
+-    for (size_t i = 0; i < pixels && early != 0; ++i) {
+-        float* c = &f[i * 4];   // (B, G, R, A, premultiplied: white is A here)
+-        const float luma = .0722f * c[0] + .7152f * c[1] + .2126f * c[2];
+-        for (int k = 0; k < 3; ++k) {
+-            const float v = luma + saturation * (c[k] - luma);
+-            c[k] = early > 0 ? std::min(v, c[3]) : std::max(v, 0.f);
+-        }
+-    }
++    const int grain = ooidget_ui::backdrop::rowsPerBand(w);
++    if (early != 0)
++        ooidget_ui::bands::forEach(h, grain, [&](int rowBegin, int rowEnd) {
++            for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++                float* c = &f[i * 4];   // (B, G, R, A, premultiplied: white is A here)
++                const float luma = .0722f * c[0] + .7152f * c[1] + .2126f * c[2];
++                for (int k = 0; k < 3; ++k) {
++                    const float v = luma + saturation * (c[k] - luma);
++                    c[k] = early > 0 ? std::min(v, c[3]) : std::max(v, 0.f);
++                }
++            }
++        });
+     if (sigma >= .25f) {
+         const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
+-        ooidget_ui::backdrop::BoxBlur{ f, w, h, {}, {} }.blur(d);
++        ooidget_ui::backdrop::BoxBlur{ f, w, h }.blur(d);
+     }
+     std::vector<float> rgb(pixels * 3);
+-    for (size_t i = 0; i < pixels; ++i) {
+-        const float a = f[i * 4 + 3];
+-        for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = a > 0 ? f[i * 4 + 2 - k] / a : 0;
+-    }
++    ooidget_ui::bands::forEach(h, grain, [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++            const float a = f[i * 4 + 3];
++            for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = a > 0 ? f[i * 4 + 2 - k] / a : 0;
++        }
++    });
+     return rgb;
+ }
+ // (the pixels as floats, B G R A premultiplied; in Display P3 where asked, which is done on the colours as they are
+ // under their alpha)
+-std::vector<float> asFloats(const std::vector<uint32_t>& px, bool displayP3)
++std::vector<float> asFloats(const std::vector<uint32_t>& px, int w, int h, bool displayP3)
+ {
+     std::vector<float> f(px.size() * 4);
+-    for (size_t i = 0; i < px.size(); ++i) {
+-        float* c = &f[i * 4];
+-        for (int k = 0; k < 4; ++k) c[k] = (float)((px[i] >> (8 * k)) & 255);
+-        if (!displayP3 || c[3] <= 0) continue;
+-        float r, g, b;
+-        if (c[3] == 255) {   // (opaque, as a window's pixels nearly always are)
+-            if (c[0] == c[1] && c[1] == c[2]) continue;   // (gray is the same in both: most of a window)
+-            ooidget_ui::backdrop::p3::fromSRGB8((int)c[2], (int)c[1], (int)c[0], r, g, b);
+-            c[2] = r * 255;
+-            c[1] = g * 255;
+-            c[0] = b * 255;
+-            continue;
++    ooidget_ui::bands::forEach(h, ooidget_ui::backdrop::rowsPerBand(w), [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++            float* c = &f[i * 4];
++            for (int k = 0; k < 4; ++k) c[k] = (float)((px[i] >> (8 * k)) & 255);
++            if (!displayP3 || c[3] <= 0) continue;
++            float r, g, b;
++            if (c[3] == 255) {   // (opaque, as a window's pixels nearly always are)
++                if (c[0] == c[1] && c[1] == c[2]) continue;   // (gray is the same in both: most of a window)
++                ooidget_ui::backdrop::p3::fromSRGB8((int)c[2], (int)c[1], (int)c[0], r, g, b);
++                c[2] = r * 255;
++                c[1] = g * 255;
++                c[0] = b * 255;
++                continue;
++            }
++            r = c[2] / c[3], g = c[1] / c[3], b = c[0] / c[3];
++            ooidget_ui::backdrop::p3::fromSRGB(r, g, b);
++            c[2] = r * c[3];
++            c[1] = g * c[3];
++            c[0] = b * c[3];
+         }
+-        r = c[2] / c[3], g = c[1] / c[3], b = c[0] / c[3];
+-        ooidget_ui::backdrop::p3::fromSRGB(r, g, b);
+-        c[2] = r * c[3];
+-        c[1] = g * c[3];
+-        c[0] = b * c[3];
+-    }
++    });
+     return f;
+ }
+ // (a glass's colours on those pixels: each keeps its own alpha)
+ void recolour(std::vector<uint32_t>& px, int w, int h, float k, const Canvas::Glass& g)
+ {
+     const bool displayP3 = g.displayP3 != 0;
+-    const std::vector<float> source = asFloats(px, displayP3);
++    const std::vector<float> source = asFloats(px, w, h, displayP3);
+     const std::vector<float> face = normalisedBlur(source, w, h, g.sigma * k, g.saturation, g.early);
+     const bool two = g.mix != 0 || g.lift != 0;
+     const std::vector<float> soft = two ? normalisedBlur(source, w, h, g.wide * k, g.saturation, g.early) : std::vector<float>();
+     const float saturation = g.early == 0 ? g.saturation : 1;
+-    for (size_t i = 0; i < px.size(); ++i) {
+-        float c[3];
+-        for (int j = 0; j < 3; ++j) {
+-            const float x = face[i * 3 + j];
+-            if (!two) {
+-                c[j] = x;
+-                continue;
++    ooidget_ui::bands::forEach(h, ooidget_ui::backdrop::rowsPerBand(w), [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++            float c[3];
++            for (int j = 0; j < 3; ++j) {
++                const float x = face[i * 3 + j];
++                if (!two) {
++                    c[j] = x;
++                    continue;
++                }
++                const float y = soft[i * 3 + j];
++                const float lifted = x + std::abs(g.lift) * ((g.lift > 0 ? std::max(x, y) : std::min(x, y)) - x);
++                c[j] = (1 - g.mix) * lifted + g.mix * y;
+             }
+-            const float y = soft[i * 3 + j];
+-            const float lifted = x + std::abs(g.lift) * ((g.lift > 0 ? std::max(x, y) : std::min(x, y)) - x);
+-            c[j] = (1 - g.mix) * lifted + g.mix * y;
+-        }
+-        const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
+-        const float a = (float)(px[i] >> 24) / 255;
+-        uint32_t made = px[i] & 0xff000000u;
+-        float out[3];
+-        for (int j = 0; j < 3; ++j) {
+-            const float v = g.black + g.slope * luma + g.slope * saturation * (c[j] - luma) - g.curve * luma * luma;
+-            out[j] = std::clamp(std::clamp(v, g.floor, std::max(g.floor, g.cap)), 0.f, 1.f);
++            const float luma = .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
++            const float a = (float)(px[i] >> 24) / 255;
++            uint32_t made = px[i] & 0xff000000u;
++            float out[3];
++            for (int j = 0; j < 3; ++j) {
++                const float v = g.black + g.slope * luma + g.slope * saturation * (c[j] - luma) - g.curve * luma * luma;
++                out[j] = std::clamp(std::clamp(v, g.floor, std::max(g.floor, g.cap)), 0.f, 1.f);
++            }
++            // (a gray, which comes out of a gray's levels, is the same in sRGB)
++            const float spread = std::max({ out[0], out[1], out[2] }) - std::min({ out[0], out[1], out[2] });
++            if (displayP3 && spread > 1e-4f) ooidget_ui::backdrop::p3::toSRGB(out[0], out[1], out[2]);
++            for (int j = 0; j < 3; ++j) made |= ooidget_ui::backdrop::roundToUint(out[j] * a * 255) << (16 - 8 * j);
++            px[i] = made;
+         }
+-        // (a gray, which comes out of a gray's levels, is the same in sRGB)
+-        const float spread = std::max({ out[0], out[1], out[2] }) - std::min({ out[0], out[1], out[2] });
+-        if (displayP3 && spread > 1e-4f) ooidget_ui::backdrop::p3::toSRGB(out[0], out[1], out[2]);
+-        for (int j = 0; j < 3; ++j) made |= (uint32_t)std::lround(out[j] * a * 255) << (16 - 8 * j);
+-        px[i] = made;
+-    }
++    });
+ }
+ }
+ // What shows in device pixels x0, y0, W x H of the surface drawn on, premultiplied BGRA: under a group, what is in the
+diff --git a/ooidget-native/DisplayP3.h b/ooidget-native/DisplayP3.h
+index d7b05c2..63b322f 100644
+--- a/ooidget-native/DisplayP3.h
++++ b/ooidget-native/DisplayP3.h
+@@ -9,6 +9,8 @@
+ #include <cstddef>
+ #include <cstdint>
+ 
++#include "RowBands.h"
++
+ namespace ooidget_ui::backdrop::p3 {
+ namespace detail {
+ constexpr int kSteps = 16384;
+@@ -108,6 +110,11 @@ inline uint32_t convert(uint32_t px, bool toP3)
+ }
+ inline void convert(uint32_t* px, size_t n, bool toP3)
+ {
+-    for (size_t i = 0; i < n; ++i) px[i] = convert(px[i], toP3);
++    // (a frame's worth or a layer's: split over the pool, pixel by pixel as ever)
++    constexpr int kChunk = 1 << 14;
++    const int chunks = (int)std::min<size_t>((n + kChunk - 1) / kChunk, 1u << 30);
++    ooidget_ui::bands::forEach(chunks, 4, [&](int begin, int end) {
++        for (size_t i = (size_t)begin * kChunk, last = std::min(n, (size_t)end * kChunk); i < last; ++i) px[i] = convert(px[i], toP3);
++    });
+ }
+ }
+diff --git a/ooidget-native/tests/BackdropFilterReference.h b/ooidget-native/tests/BackdropFilterReference.h
+new file mode 100644
+index 0000000..6ab5a38
+--- /dev/null
++++ b/ooidget-native/tests/BackdropFilterReference.h
+@@ -0,0 +1,148 @@
++// BackdropFilter.h as it was before its loops went to bands (RowBands.h): one thread, lround; the tests compare with it
++#pragma once
++// A backdrop's pixels on the CPU (effects.md, Backdrop and glass): the Direct2D window's own filtering of what it has drawn,
++// Backdrop.h's matrix on them. No JSON here: the canvas library includes it.
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <vector>
++#include <numbers>
++
++namespace ooidget_ui::backdrop {
++
++// refraction's displacement map (effects.md, Backdrop and glass): straight RGBA bytes, W x H samples, sample (i, j) at the
++// point (x0 + (i + 0.5) * step, y0 + (j + 0.5) * step) of the outline's space. Within width of the closed outline xy a point
++// is displaced towards the inside by amount * (1 - t)^2 (t: its distance from the outline over width); R and G hold the
++// displacement's x and y as Filter Effects 1's feDisplacementMap reads them with scale = 2 * amount: 0.5 + d / scale
++inline std::vector<uint8_t> refractionMap(const std::vector<float>& xy, double x0, double y0, double step, int W, int H, double amount, double width)
++{
++    std::vector<uint8_t> px((size_t)std::max(0, W) * std::max(0, H) * 4);
++    const size_t n = xy.size() / 2;
++    const double scale = 2 * amount;
++    for (int j = 0; j < H; ++j)
++        for (int i = 0; i < W; ++i) {
++            const double px_ = x0 + (i + .5) * step, py = y0 + (j + .5) * step;
++            double best = 1e30, nx = 0, ny = 0;
++            bool inside = false;
++            for (size_t a = 0, b = n - 1; a < n; b = a++) {
++                const double ax = xy[2 * a], ay = xy[2 * a + 1], bx = xy[2 * b], by = xy[2 * b + 1];
++                if ((ay > py) != (by > py) && px_ < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
++                const double ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
++                const double u = l2 > 0 ? std::clamp(((px_ - ax) * ex + (py - ay) * ey) / l2, 0.0, 1.0) : 0;
++                const double cx = ax + u * ex - px_, cy = ay + u * ey - py, d2 = cx * cx + cy * cy;
++                if (d2 < best) {
++                    best = d2;
++                    nx = cx;
++                    ny = cy;
++                }
++            }
++            double dx = 0, dy = 0;
++            const double dist = std::sqrt(best);
++            if (inside && width > 0 && dist < width && dist > 1e-9) {   // (towards the inside: away from the nearest point of the outline)
++                const double t = dist / width, k = amount * (1 - t) * (1 - t) / dist;
++                dx = -nx * k;
++                dy = -ny * k;
++            }
++            uint8_t* o = &px[((size_t)j * W + i) * 4];
++            const auto q = [&](double d) { return (uint8_t)std::clamp(std::floor((scale > 0 ? .5 + d / scale : .5) * 255 + .5), 0.0, 255.0); };
++            o[0] = q(dx);
++            o[1] = q(dy);
++            o[2] = 0;
++            o[3] = 255;
++        }
++    return px;
++}
++
++// feDisplacementMap on premultiplied BGRA pixels: each pixel takes the one at (x + s * (R - 0.5), y + s * (G - 0.5)) of the
++// input, s in its pixels; the map W x H on the same pixels; outside the input transparent
++inline void displace(std::vector<uint32_t>& px, int w, int h, const std::vector<uint8_t>& map, float s)
++{
++    const std::vector<uint32_t> in = px;
++    for (int y = 0; y < h; ++y)
++        for (int x = 0; x < w; ++x) {
++            const uint8_t* m = &map[((size_t)y * w + x) * 4];
++            const int sx = (int)std::floor(x + .5 + s * (m[0] / 255.0 - .5)), sy = (int)std::floor(y + .5 + s * (m[1] / 255.0 - .5));
++            px[(size_t)y * w + x] = sx >= 0 && sy >= 0 && sx < w && sy < h ? in[(size_t)sy * w + sx] : 0;
++        }
++}
++
++// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns, one line at a time
++struct BoxBlur {
++    std::vector<float>& f;
++    const int w, h;
++    std::vector<float> line, out;   // (one line's pixels, and the box over them)
++
++    // one box of left + right + 1, moving along the n pixels of line into out
++    void slide(int n, int left, int right)
++    {
++        float sum[4] = { 0, 0, 0, 0 };
++        const float span = (float)(left + right + 1);
++        for (int i = -left; i <= right; ++i)
++            if (i >= 0 && i < n)
++                for (int k = 0; k < 4; ++k) sum[k] += line[(size_t)i * 4 + k];
++        for (int i = 0; i < n; ++i) {
++            for (int k = 0; k < 4; ++k) out[(size_t)i * 4 + k] = sum[k] / span;
++            const int add = i + right + 1, drop = i - left;
++            for (int k = 0; k < 4; ++k) {
++                if (add < n) sum[k] += line[(size_t)add * 4 + k];
++                if (drop >= 0) sum[k] -= line[(size_t)drop * 4 + k];
++            }
++        }
++    }
++    // one box over every line: each copied out of f, slid, and copied back
++    void pass(bool across, int left, int right)
++    {
++        const int n = across ? w : h, lines = across ? h : w;
++        line.resize((size_t)n * 4);
++        out.resize((size_t)n * 4);
++        for (int l = 0; l < lines; ++l) {
++            const auto at = [&](int i) { return across ? ((size_t)l * w + i) * 4 : ((size_t)i * w + l) * 4; };
++            for (int i = 0; i < n; ++i)
++                for (int k = 0; k < 4; ++k) line[(size_t)i * 4 + k] = f[at(i) + k];
++            slide(n, left, right);
++            for (int i = 0; i < n; ++i)
++                for (int k = 0; k < 4; ++k) f[at(i) + k] = out[(size_t)i * 4 + k];
++        }
++    }
++    // the three boxes of size d along each axis, rows first
++    void blur(int d)
++    {
++        for (const bool across : { true, false }) {
++            if (d % 2) {
++                pass(across, d / 2, d / 2);
++                pass(across, d / 2, d / 2);
++                pass(across, d / 2, d / 2);
++            } else {
++                pass(across, d / 2, d / 2 - 1);
++                pass(across, d / 2 - 1, d / 2);
++                pass(across, d / 2, d / 2);
++            }   // (an even size: off by half, then back, then centred)
++        }
++    }
++};
++
++// the window's own: premultiplied BGRA pixels (w x h) blurred by sigma device pixels (three box blurs per axis, the sizes
++// Filter Effects 1 gives, as the page's engine blurs; transparent past the edges) and put through the matrix
++inline void apply(std::vector<uint32_t>& px, int w, int h, float sigma, const std::array<float, 20>& m)
++{
++    if (w <= 0 || h <= 0) return;
++    std::vector<float> f((size_t)w * h * 4);
++    for (size_t i = 0; i < (size_t)w * h; ++i)
++        for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
++    if (sigma >= .25f) {
++        const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
++        BoxBlur{ f, w, h, {}, {} }.blur(d);
++    }
++    for (size_t i = 0; i < (size_t)w * h; ++i) {
++        const float a = f[i * 4 + 3] / 255;
++        float c[3];
++        for (int k = 0; k < 3; ++k) c[k] = a > 0 ? f[i * 4 + 2 - k] / 255 / a : 0;   // (straight RGB from premultiplied BGRA)
++        float o[4];
++        for (int r = 0; r < 4; ++r) o[r] = std::clamp(m[r * 5] * c[0] + m[r * 5 + 1] * c[1] + m[r * 5 + 2] * c[2] + m[r * 5 + 3] * a + m[r * 5 + 4], 0.f, 1.f);
++        const auto q = [](float v) { return (uint32_t)std::lround(v * 255); };
++        px[i] = q(o[3]) << 24 | q(o[0] * o[3]) << 16 | q(o[1] * o[3]) << 8 | q(o[2] * o[3]);
++    }
++}
++
++}
+diff --git a/ooidget-native/tests/Bands_test.cpp b/ooidget-native/tests/Bands_test.cpp
+new file mode 100644
+index 0000000..fa300a7
+--- /dev/null
++++ b/ooidget-native/tests/Bands_test.cpp
+@@ -0,0 +1,229 @@
++// The CPU path's pixel loops over bands of rows on the shared pool (RowBands.h): what they make is what one thread makes,
++// byte for byte, against the code as it was before (BackdropFilterReference.h), on random pictures and on drawn frames.
++#include <catch2/catch_test_macros.hpp>
++#include "BackdropFilter.h"
++#include "Canvas.h"
++#include "../DisplayP3.h"
++#include <algorithm>
++#include <atomic>
++#include <bit>
++#include <cmath>
++#include <cstring>
++#include <random>
++#include <stdexcept>
++#include <vector>
++
++namespace reference {
++#include "BackdropFilterReference.h"
++}
++namespace {
++using namespace ooidget_ui;
++
++struct Serial {   // (a block whose jobs run on this thread alone)
++    Serial() { bands::Pool::shared().setSerial(true); }
++    ~Serial() { bands::Pool::shared().setSerial(false); }
++};
++std::vector<uint32_t> randomPixels(std::mt19937& rng, size_t n)
++{
++    std::vector<uint32_t> px(n);
++    for (auto& v : px) {
++        const uint32_t a = rng() % 4 == 0 ? 255 : rng() % 256;   // (premultiplied: no channel above its alpha)
++        const auto c = [&] { return rng() % 3 == 0 ? a : (uint32_t)(rng() % (a + 1)); };
++        v = a << 24 | c() << 16 | c() << 8 | c();
++        if (rng() % 7 == 0) v = a << 24 | (uint32_t)(rng() % (a + 1)) * 0x010101u;   // (some gray)
++    }
++    return px;
++}
++std::array<float, 20> randomMatrix(std::mt19937& rng, bool plain)
++{
++    std::array<float, 20> m{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
++    if (!plain)
++        for (auto& v : m) v = std::uniform_real_distribution<float>(-1, 2)(rng);
++    return m;
++}
++}
++
++TEST_CASE("rounding to a whole number without the library: the same as lround on every float it is given", "[bands]")
++{
++    // (every float from 0 to 255: those are the values v * 255 of a colour channel between 0 and 1)
++    const uint32_t last = std::bit_cast<uint32_t>(255.f);
++    std::atomic<uint32_t> wrong{ 0 }, firstWrong{ 0 };
++    bands::forEach((int)(last >> 8) + 1, 1, [&](int begin, int end) {
++        for (uint32_t bits = (uint32_t)begin << 8; bits < ((uint32_t)end << 8) && bits <= last; ++bits) {
++            const float x = std::bit_cast<float>(bits);
++            if (backdrop::roundToUint(x) != (uint32_t)std::lround(x)) {
++                if (!wrong.fetch_add(1)) firstWrong = bits;
++            }
++        }
++    });
++    INFO("first wrong: " << std::bit_cast<float>(firstWrong.load()));
++    CHECK(wrong == 0);
++    // (a half and what is around it)
++    CHECK(backdrop::roundToUint(.5f) == 1);
++    CHECK(backdrop::roundToUint(std::nextafter(.5f, 0.f)) == 0);
++    CHECK(backdrop::roundToUint(254.5f) == 255);
++    CHECK(backdrop::roundToUint(0) == 0);
++    CHECK(backdrop::roundToUint(255) == 255);
++}
++
++TEST_CASE("bands: every item once, in bands of the grain, and nothing when there is nothing", "[bands]")
++{
++    for (const int count : { 0, 1, 7, 100, 4097, 100000 })
++        for (const int grain : { 1, 3, 64 }) {
++            std::vector<std::atomic<int>> seen(count);
++            bands::forEach(count, grain, [&](int begin, int end) {
++                for (int i = begin; i < end; ++i) seen[i]++;
++            });
++            for (int i = 0; i < count; ++i) REQUIRE(seen[i] == 1);
++        }
++    // (a band that asks for bands runs them where it is; an error comes out of the call)
++    std::atomic<int> inner{ 0 };
++    bands::forEach(1000, 1, [&](int begin, int end) { bands::forEach(end - begin, 1, [&](int a, int b) { inner += b - a; }); });
++    CHECK(inner == 1000);
++    CHECK_THROWS(bands::forEach(1000, 1, [&](int begin, int) {
++        if (begin == 0) throw std::runtime_error("band");
++    }));
++    // (and the pool is still there after it)
++    std::atomic<int> after{ 0 };
++    bands::forEach(1000, 1, [&](int begin, int end) { after += end - begin; });
++    CHECK(after == 1000);
++}
++
++TEST_CASE("bands: a thread late for one job does not take bands of the next", "[bands]")
++{
++    // (many short jobs one after another, each over its own memory, which is gone when the call returns)
++    for (int round = 0; round < 30000; ++round) {
++        const int count = 8 + round % 50;
++        std::vector<int> mine(count, 0);
++        bands::forEach(count, 1, [&](int begin, int end) {
++            for (int i = begin; i < end; ++i) mine[i] += round + 1;
++        });
++        for (int i = 0; i < count; ++i) REQUIRE(mine[i] == round + 1);
++    }
++}
++
++TEST_CASE("bands: blur, matrix, refraction and colour conversion are those of one thread before them", "[bands][glass]")
++{
++    std::mt19937 rng(20241218);
++    const int sizes[][2] = { { 1, 1 }, { 1, 300 }, { 300, 1 }, { 2, 2 }, { 17, 33 }, { 40, 20 }, { 129, 250 }, { 256, 77 }, { 331, 283 }, { 15, 600 } };
++    for (const auto& size : sizes)
++        for (const float sigma : { 0.f, .2f, .3f, 1.f, 2.5f, 6.f, 9.f, 25.f, 400.f }) {
++            const int w = size[0], h = size[1];
++            INFO(w << " x " << h << ", sigma " << sigma);
++            const auto px = randomPixels(rng, (size_t)w * h);
++            const auto m = randomMatrix(rng, sigma < 3);
++            auto expected = px, got = px;
++            reference::ooidget_ui::backdrop::apply(expected, w, h, sigma, m);
++            backdrop::apply(got, w, h, sigma, m);
++            REQUIRE(got == expected);
++        }
++    // (every box size on its own, odd and even, against lines shorter and longer than it)
++    for (int d = 1; d <= 40; ++d)
++        for (const int w : { 1, 5, 16, 17, 33, 70 }) {
++            const int h = 37 + w % 5;
++            INFO("box " << d << ", width " << w);
++            std::vector<float> a((size_t)w * h * 4);
++            for (auto& v : a) v = (float)(rng() % 256) + (rng() % 8) / 8.f;
++            auto b = a;
++            reference::ooidget_ui::backdrop::BoxBlur{ a, w, h, {}, {} }.blur(d);
++            backdrop::BoxBlur{ b, w, h }.blur(d);
++            REQUIRE(std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
++        }
++    // (refraction: the map and the displacement)
++    for (const auto& size : sizes) {
++        const int w = size[0], h = size[1];
++        std::vector<float> outline;
++        const float cx = w / 2.f, cy = h / 2.f, rx = std::max(1.f, w * .4f), ry = std::max(1.f, h * .4f);
++        for (int i = 0; i < 64; ++i) outline.insert(outline.end(), { cx + rx * std::cos(i * .0981748f), cy + ry * std::sin(i * .0981748f) });
++        const float width = std::max(2.f, std::min(w, h) * .3f), amount = 7;
++        const auto expectedMap = reference::ooidget_ui::backdrop::refractionMap(outline, 0, 0, 1, w, h, amount, width);
++        const auto map = backdrop::refractionMap(outline, 0, 0, 1, w, h, amount, width);
++        REQUIRE(map == expectedMap);
++        auto expected = randomPixels(rng, (size_t)w * h), got = expected;
++        reference::ooidget_ui::backdrop::displace(expected, w, h, expectedMap, 2 * amount);
++        backdrop::displace(got, w, h, map, 2 * amount);
++        REQUIRE(got == expected);
++    }
++    // (colour conversion, both ways, over more than the pool takes in one band)
++    for (const size_t n : { (size_t)0, (size_t)1, (size_t)1000, (size_t)(1 << 14) * 9 + 5, (size_t)1500000 })
++        for (const bool toP3 : { true, false }) {
++            auto expected = randomPixels(rng, n), got = expected;
++            for (auto& v : expected) v = backdrop::p3::convert(v, toP3);
++            backdrop::p3::convert(got.data(), got.size(), toP3);
++            REQUIRE(got == expected);
++        }
++}
++
++namespace {
++constexpr unsigned W = 960, H = 600;
++std::vector<float> rounded(Rect r, float radius)
++{
++    std::vector<float> out;
++    const float a = std::min({ radius, r.w / 2, r.h / 2 });
++    const float cx[] = { r.x + r.w - a, r.x + r.w - a, r.x + a, r.x + a }, cy[] = { r.y + a, r.y + r.h - a, r.y + r.h - a, r.y + a };
++    for (int corner = 0; corner < 4; ++corner)
++        for (int i = 0; i <= 12; ++i) {
++            const float angle = ((float)corner - 1 + (float)i / 12) * 1.5707963f;
++            out.insert(out.end(), { cx[corner] + a * std::cos(angle), cy[corner] + a * std::sin(angle) });
++        }
++    return out;
++}
++const std::array<float, 20> kAsIs{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
++void busy(Canvas& c)
++{
++    c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++    const uint32_t colours[] = { 0xe02020, 0x20c040, 0x2040e0, 0x101010, 0xf0d020, 0xffffff };
++    for (int y = 0; y < 8; ++y)
++        for (int x = 0; x < 8; ++x) c.fill({ (float)x * 40, (float)y * 40, 40, 40 }, colours[(x + 2 * y) % 6]);
++    for (int i = 0; i < 80; ++i) c.fill({ 320 + (float)i * 8, 0, 4, 320 }, i % 3 ? 0x101010 : 0xd040d0);
++    c.gradient({ 0, 320, (float)W, 280 }, 0xff8000, 0x0040ff, 1, 1, 0);
++    c.ellipse(500, 450, 180, 90, 0x40c0a0, .6f);
++    c.fill({ 100, 300, 500, 200 }, 0xd040a0, .5f, 30);
++}
++void scene(Canvas& c)
++{
++    busy(c);
++    Canvas::Glass regular;   // (two blurs and the levels, with refraction)
++    regular.sigma = 5, regular.wide = 18, regular.lift = .9f, regular.mix = .4f, regular.black = .5f, regular.slope = .42f;
++    regular.saturation = 1.3f, regular.curve = .2f, regular.cap = .95f, regular.bend = 12, regular.width = 20;
++    c.glass(rounded({ 120, 40, 200, 80 }, 40), regular);
++    c.glass(rounded({ 360, 40, 500, 60 }, 30), regular);
++    Canvas::Glass material;   // (one blur, saturation first, light and dark)
++    material.sigma = 40, material.early = 1, material.black = .58f, material.slope = .4f, material.saturation = 2;
++    c.glass(rounded({ 30, 180, 300, 260 }, 10), material);
++    material.early = -1, material.floor = .1f, material.sigma = 7.5f;
++    c.glass(rounded({ 420, 300, 500, 90 }, 12), material);
++    c.backdrop(rounded({ 60, 60, 240, 120 }, 20), 8, kAsIs, 12, 16);
++    c.backdrop(rounded({ 380, 340, 240, 120 }, 20), 3, { .5f, 0, 0, 0, 0, 0, .5f, 0, 0, 0, 0, 0, .9f, 0, .1f, 0, 0, 0, 1, 0 });
++    REQUIRE(c.pushFilter(10, kAsIs, {}, { 600, 150, 300, 120 }));
++    c.fill({ 620, 170, 90, 60 }, 0x2060c0, 1, 10);
++    c.ellipse(700, 190, 22, 18, 0xffd000);
++    c.popGroup();
++}
++std::vector<uint32_t> frame(Canvas& c)
++{
++    for (int pass = 0; pass < 2; ++pass) {
++        c.captureNext = pass == 1;
++        REQUIRE(c.begin());
++        scene(c);
++        REQUIRE(c.end());
++    }
++    return c.captured;
++}
++}
++
++TEST_CASE("bands: a frame of glass, backdrops and a blurred group is the same bands or not", "[bands][glass]")
++{
++    Canvas c;
++    REQUIRE(c.initialiseOffscreen(W, H, 96));
++    const auto banded = frame(c);
++    std::vector<uint32_t> alone;
++    {
++        Serial serial;
++        alone = frame(c);
++    }
++    REQUIRE(banded.size() == (size_t)W * H);
++    REQUIRE(banded == alone);
++    // (and it is not a frame of one colour)
++    CHECK(std::count(banded.begin(), banded.end(), banded[0]) < (long)banded.size() / 2);
++}
