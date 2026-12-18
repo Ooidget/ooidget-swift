@@ -1,0 +1,335 @@
+diff --git a/ooidget-core/RowBands.h b/ooidget-core/RowBands.h
+index df5d7a2..1f84e41 100644
+--- a/ooidget-core/RowBands.h
++++ b/ooidget-core/RowBands.h
+@@ -28,6 +28,8 @@ public:
+     }
+     // Tests: every job on the calling thread, to compare what the bands make with what one thread makes
+     void setSerial(bool on) { serial.store(on); }
++    // (whether a job asked for here could go to other threads at all)
++    bool shares() const { return !serial.load() && !inBand(); }
+     // Calls fn over [0, count) in bands of at least grain items; on this thread alone when the job is small, when the pool
+     // is busy (another thread's job, or a band that itself asks for bands) or when there are no threads.
+     void run(int count, int grain, Call fn, void* context)
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+index 65e6f7a..dcbb29d 100644
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -3411,11 +3411,17 @@ void Canvas::popProjected(const Group& g, const D2D1_MATRIX_3X2_F& view, float d
+     const D2D1_RECT_U rect = D2D1::RectU(0, 0, w, h);
+     D2D1_MAPPED_RECT mapped;
+     if (FAILED(projectionRead->CopyFromBitmap(&at, g.bitmap.Get(), &rect)) || FAILED(projectionRead->Map(D2D1_MAP_OPTIONS_READ, &mapped))) return;
++    const struct Mapped {   // (let go of however this ends: a picture left mapped is never mapped again)
++        ID2D1Bitmap1* bitmap;
++        ~Mapped() { bitmap->Unmap(); }
++    } held{ projectionRead.Get() };
+     const int across = x1 - x0;
+     projectionPixels.resize((size_t)across * (size_t)(y1 - y0));
+-    projection::Sampler sampler({ reinterpret_cast<const uint32_t*>(mapped.bits), (int)w, (int)h, (int)(mapped.pitch / 4) }, *shown);
+-    for (int y = y0; y < y1; ++y) sampler.row(y, x0, x1, &projectionPixels[(size_t)(y - y0) * (size_t)across]);
+-    projectionRead->Unmap();
++    // (a sampler a band: it keeps what it has found of the layer, which says how fast a pixel is made and not what it is)
++    ooidget_ui::bands::forEach(y1 - y0, std::max(1, 8192 / across), [&](int rowBegin, int rowEnd) {
++        projection::Sampler sampler({ reinterpret_cast<const uint32_t*>(mapped.bits), (int)w, (int)h, (int)(mapped.pitch / 4) }, *shown);
++        for (int row = rowBegin; row < rowEnd; ++row) sampler.row(y0 + row, x0, x1, &projectionPixels[(size_t)row * (size_t)across]);
++    });
+     filteredPixels += (uint64_t)projectionPixels.size();
+     Microsoft::WRL::ComPtr<ID2D1Bitmap1> made;
+     if (FAILED(target->CreateBitmap(D2D1::SizeU(across, y1 - y0), projectionPixels.data(), across * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, dx, dy), made.GetAddressOf()))) return;
+diff --git a/ooidget-native/compat/d2dshim_cairo.cpp b/ooidget-native/compat/d2dshim_cairo.cpp
+index 2a12a8c..75c125b 100644
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -18,6 +18,7 @@
+ #include "win32/d2dshim.h"
+ #include "d2dshim_gl.h"
+ #include "../DisplayP3.h"
++#include "RowBands.h"
+ #include <bit>
+ #include "d2dshim_emoji.h"
+ #include <cairo.h>
+@@ -31,14 +32,17 @@
+ #include <png.h>
+ #include <algorithm>
+ #include <array>
++#include <atomic>
+ #include <chrono>
+ #include <ctime>
++#include <functional>
+ #include <cwctype>
+ #include <map>
+ #include <cstring>
+ #include <memory>
+ #include <mutex>
+ #include <numbers>
++#include <limits>
+ #include <optional>
+ #include <regex>
+ #include <tuple>
+@@ -559,10 +563,127 @@ static cairo_pattern_t* patternOf(const Paint& p)
+     cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);   // (beyond its ends: its end colours)
+     return placed(pat, place);
+ }
++// Cairo gives a pattern's matrix (the target's pixels to its own space) to pixman in 16.16 fixed point. It first takes a whole
++// offset out that keeps its numbers small (this one), then moves what it has rounded so that the middle of what is painted,
++// from that offset, lands where it should: parts of a paint would each be rounded about a middle of their own.
++static std::pair<double, double> wholeOffset(const cairo_matrix_t& m)
++{
++    double tx = m.x0, ty = m.y0, norm = std::max(std::fabs(tx), std::fabs(ty));
++    for (const int i : { -1, 1 })
++        for (const int j : { -1, 1 }) {
++            double den = (m.xx + i) * (m.yy + j) - m.xy * m.yx;
++            if (std::fabs(den) < std::numeric_limits<double>::epsilon()) continue;
++            den = 1 / den;   // (worked out as Cairo does, to the last bit: two of the four are often as good, and that decides)
++            const double x = (m.y0 * m.xy - m.x0 * (m.yy + j)) * den, y = (m.x0 * m.yx - m.y0 * (m.xx + i)) * den;
++            if (const double n = std::max(std::fabs(x), std::fabs(y)); n < norm) norm = n, tx = x, ty = y;
++        }
++    return { std::floor(tx), std::floor(ty) };
++}
++static bool onlyMoves(const cairo_matrix_t& m) { return m.xx == 1 && m.yy == 1 && m.xy == 0 && m.yx == 0; }
++// The fixed-point matrix of a paint whose middle is x, y.
++static cairo_matrix_t inFixedPoint(cairo_matrix_t m, double x, double y)
++{
++    if (onlyMoves(m)) return m;
++    const auto fixed = [](double v) { return std::nearbyint(v * 65536) / 65536; };   // (Cairo's)
++    const auto placed = [](double v) { return std::floor(v * 65536 + .5) / 65536; };   // (pixman's, of a point)
++    const auto [tx, ty] = wholeOffset(m);
++    m = then(translation(tx, ty), m);
++    cairo_matrix_t out{ fixed(m.xx), fixed(m.yx), fixed(m.xy), fixed(m.yy), fixed(m.x0), fixed(m.y0) };
++    for (int i = 0; i < 5; ++i) {
++        const double dx = fixed(placed(out.xx * x + out.xy * y + out.x0) - (m.xx * x + m.xy * y + m.x0)), dy = fixed(placed(out.yx * x + out.yy * y + out.y0) - (m.yx * x + m.yy * y + m.y0));
++        if (dx == 0 && dy == 0) break;
++        out.x0 -= dx;
++        out.y0 -= dy;
++    }
++    return then(translation(-tx, -ty), out);
++}
++// The matrix that Cairo makes `whole` (inFixedPoint's) of, for a part of the paint whose middle is x, y (whole numbers): the
++// scale as it was before it was rounded, which the filter is made for, and moved to agree with `whole` at that middle.
++static cairo_matrix_t forPart(const cairo_matrix_t& m, const cairo_matrix_t& whole, double x, double y)
++{
++    if (onlyMoves(m)) return whole;
++    cairo_matrix_t out{ m.xx, m.yx, m.xy, m.yy, whole.x0, whole.y0 };
++    for (int i = 0; i < 3; ++i) {   // (the offset is of the matrix it moves: settled at once, but for a last bit)
++        const auto [tx, ty] = wholeOffset(out);
++        const double px = x + tx, py = y + ty;
++        out.x0 = whole.xx * px + whole.xy * py + whole.x0 - (m.xx * px + m.xy * py);
++        out.y0 = whole.yx * px + whole.yy * py + whole.y0 - (m.yx * px + m.yy * py);
++    }
++    return out;
++}
++// Paints what is clipped now with a pattern that is slow to make a pixel of (a picture scaled well, a gradient), at alpha:
++// its pixels made first, in bands of rows on the pool, then painted as they are. make: the pattern in c's user space, a new
++// one each call, from any thread. False, and nothing painted: too little to share out, or not a place this does.
++static bool paintInBands(cairo_t* c, double alpha, const std::function<cairo_pattern_t*()>& make)
++{
++    constexpr int kGrain = 4096;   // (pixels a band is worth)
++    constexpr double kMost = 1 << 25;   // (and the most there is memory taken for: 128 MB)
++    if (cairo_get_operator(c) != CAIRO_OPERATOR_OVER || !ooidget_ui::bands::Pool::shared().shares()) return false;
++    cairo_matrix_t user;
++    cairo_get_matrix(c, &user);
++    struct Saved {   // (restored however this ends: the pixels' memory may not be had)
++        cairo_t* c;
++        explicit Saved(cairo_t* on) : c(on) { cairo_save(c); }
++        ~Saved() { cairo_restore(c); }
++        Saved(const Saved&) = delete;
++        Saved& operator=(const Saved&) = delete;
++    } const saved(c);
++    cairo_identity_matrix(c);
++    Box b;
++    cairo_clip_extents(c, &b.l, &b.t, &b.r, &b.b);
++    const double x0 = std::floor(b.l), y0 = std::floor(b.t), wide = std::ceil(b.r) - x0, high = std::ceil(b.b) - y0;
++    if (!(wide >= 1 && high >= 1 && wide <= 16384 && high <= 16384 && wide * high >= 2 * kGrain && wide * high <= kMost)) return false;
++    const int w = (int)wide, h = (int)high;
++    // (an even number each way, and of rows in a band: the middle of each is on a pixel's corner, where forPart can say
++    //  exactly what is there)
++    const int pw = w + w % 2, ph = h + h % 2;
++    const auto px = std::make_unique_for_overwrite<uint32_t[]>((size_t)pw * ph);
++    const auto over = [&] { return cairo_image_surface_create_for_data((unsigned char*)px.get(), CAIRO_FORMAT_ARGB32, pw, ph, pw * 4); };
++    cairo_matrix_t back = user;   // (the target's pixels to the user's space)
++    if (cairo_matrix_invert(&back) != CAIRO_STATUS_SUCCESS) return false;
++    std::atomic<bool> made{ true };
++    ooidget_ui::bands::forEach(ph / 2, std::max(1, kGrain / 2 / pw), [&](int pairBegin, int pairEnd) {
++        cairo_surface_t* s = over();   // (all of it in each band, which draws its own rows of it)
++        cairo_t* band = cairo_create(s);
++        cairo_surface_destroy(s);
++        cairo_rectangle(band, 0, 2 * pairBegin, pw, 2 * (pairEnd - pairBegin));
++        cairo_clip(band);
++        cairo_set_operator(band, CAIRO_OPERATOR_SOURCE);
++        if (cairo_pattern_t* pat = make()) {
++            cairo_matrix_t own;
++            cairo_pattern_get_matrix(pat, &own);
++            own = then(back, own);
++            const cairo_matrix_t whole = then(translation(x0, y0), inFixedPoint(own, x0 + w / 2., y0 + h / 2.));
++            own = forPart(own, whole, pw / 2, pairBegin + pairEnd);
++            cairo_pattern_set_matrix(pat, &own);
++            cairo_set_source(band, pat);
++            cairo_pattern_destroy(pat);
++            cairo_paint(band);
++        } else made = false;
++        if (cairo_status(band) != CAIRO_STATUS_SUCCESS) made = false;
++        cairo_destroy(band);
++    });
++    if (made) {
++        cairo_surface_t* s = over();
++        cairo_set_source_surface(c, s, x0, y0);
++        cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_NEAREST);
++        cairo_rectangle(c, x0, y0, w, h);   // (not the even number's extra)
++        cairo_clip(c);
++        cairo_paint_with_alpha(c, alpha);
++        cairo_set_source_rgb(c, 0, 0, 0);   // (c keeps nothing of px)
++        cairo_surface_finish(s);
++        cairo_surface_destroy(s);
++    }
++    return made;
++}
+ static float opacityLeft(const Paint& p) { return p.kind == Paint::Bitmap ? opacityOf(p) : 1; }
+ // fills what is clipped now with a non-solid paint (the path already set as the clip)
+ static void fillClipWith(cairo_t* c, const Paint& p)
+ {
++    // (a line this long Cairo makes shorter first, its matrix with it: not what forPart follows)
++    const auto far = [](const D2D1_POINT_2F& at) { return !(std::max(std::fabs(at.x), std::fabs(at.y)) < 16383); };
++    const bool shortened = p.kind == Paint::Linear && (far(p.from) || far(p.to));
++    if (p.kind != Paint::Bitmap && !shortened && paintInBands(c, 1, [&] { return patternOf(p); })) return;
+     cairo_pattern_t* pat = patternOf(p);
+     if (!pat) return;
+     cairo_set_source(c, pat);
+@@ -623,12 +744,28 @@ static void drawImageAt(cairo_t* c, cairo_surface_t* img, const Box& r, double a
+     cairo_save(c);
+     cairo_translate(c, r.l, r.t);
+     cairo_scale(c, r.width() / iw, r.height() / ih);
+-    cairo_set_source_surface(c, img, 0, 0);
+-    cairo_pattern_set_filter(cairo_get_source(c), filter);
+-    cairo_pattern_set_extend(cairo_get_source(c), CAIRO_EXTEND_PAD);
+     cairo_rectangle(c, 0, 0, iw, ih);
+     cairo_clip(c);
+-    cairo_paint_with_alpha(c, level(alpha));
++    const auto from = [&](cairo_surface_t* pixels) {
++        cairo_pattern_t* pat = cairo_pattern_create_for_surface(pixels);
++        cairo_pattern_set_filter(pat, filter);
++        cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
++        return pat;
++    };
++    cairo_surface_flush(img);
++    const bool banded = filter == CAIRO_FILTER_GOOD && cairo_surface_get_type(img) == CAIRO_SURFACE_TYPE_IMAGE && paintInBands(c, level(alpha), [&] {
++        // (a surface of its own over the same pixels: Cairo's are not for several threads at once)
++        cairo_surface_t* own = cairo_image_surface_create_for_data(cairo_image_surface_get_data(img), cairo_image_surface_get_format(img), iw, ih, cairo_image_surface_get_stride(img));
++        cairo_pattern_t* pat = from(own);
++        cairo_surface_destroy(own);
++        return pat;
++    });
++    if (!banded) {
++        cairo_pattern_t* pat = from(img);
++        cairo_set_source(c, pat);
++        cairo_pattern_destroy(pat);
++        cairo_paint_with_alpha(c, level(alpha));
++    }
+     cairo_restore(c);
+ }
+ static cairo_surface_t* partOf(cairo_surface_t* img, const Box& want)   // (its pixels in want, a copy; null when none)
+diff --git a/ooidget-native/tests/Bands_test.cpp b/ooidget-native/tests/Bands_test.cpp
+index fa300a7..7b10bf8 100644
+--- a/ooidget-native/tests/Bands_test.cpp
++++ b/ooidget-native/tests/Bands_test.cpp
+@@ -227,3 +227,101 @@ TEST_CASE("bands: a frame of glass, backdrops and a blurred group is the same ba
+     // (and it is not a frame of one colour)
+     CHECK(std::count(banded.begin(), banded.end(), banded[0]) < (long)banded.size() / 2);
+ }
++
++namespace {
++// a picture's file (BMP: 24 bits, its rows from the bottom), w x h: fine detail, hard edges and slow ramps
++std::vector<unsigned char> bitmapFile(int w, int h)
++{
++    const size_t row = ((size_t)w * 3 + 3) / 4 * 4, size = 54 + row * h;
++    std::vector<unsigned char> out(size, 0);
++    const auto put = [&](size_t at, uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) out[at + i] = (unsigned char)(v >> (8 * i)); };
++    out[0] = 'B', out[1] = 'M';
++    put(2, (uint32_t)size, 4), put(10, 54, 4), put(14, 40, 4), put(18, (uint32_t)w, 4), put(22, (uint32_t)h, 4), put(26, 1, 2), put(28, 24, 2);
++    std::mt19937 rng(7);
++    for (int y = 0; y < h; ++y)
++        for (int x = 0; x < w; ++x) {
++            unsigned char* p = &out[54 + row * y + (size_t)x * 3];
++            const bool noisy = x > w / 2;
++            p[0] = (unsigned char)(noisy ? rng() : x * 255 / w), p[1] = (unsigned char)(noisy ? rng() : y * 255 / h), p[2] = (unsigned char)((x / 9 + y / 9) % 2 * 255);
++        }
++    return out;
++}
++constexpr int kPictures = 14;
++std::vector<uint32_t> picture(Canvas& c, const std::vector<unsigned char>& file, int which)   // (a frame of one of them)
++{
++    const Rect turned{ 560, 200, 200, 300 };
++    for (int pass = 0; pass < 2; ++pass) {
++        c.captureNext = pass == 1;
++        REQUIRE(c.begin());
++        c.fill({ 0, 0, (float)W, (float)H }, 0x3060a0);
++        switch (which) {
++        case 0: c.gradient({ 20.3f, 300.6f, 900.2f, 280.7f }, 0xff8000, 0x0040ff, .8f, .2f, 0); break;
++        case 1: REQUIRE(c.picture({ 10, 10, 260, 400 }, L"bands", file, 1)); break;
++        case 2: REQUIRE(c.picture({ 300.37f, 20.61f, 251.3f, 377.7f }, L"bands", file, .63f)); break;   // (edges between pixels)
++        case 3: REQUIRE(c.picture({ 700, -120, 400, 500 }, L"bands", file, 1)); break;   // (past the window's edges)
++        case 4: REQUIRE(c.picture({ -40.2f, -30.7f, 1100.3f, 700.9f }, L"bands", file, 1)); break;   // (larger than it is)
++        case 5: REQUIRE(c.picture({ 31, 17, 603, 911 }, L"bands", file, 1)); break;   // (its own size)
++        case 6:   // (turned, flipped, sheared)
++            c.pushRotation(23, 300, 300);
++            REQUIRE(c.picture({ 150, 100, 260, 400 }, L"bands", file, 1));
++            c.popTransform();
++            break;
++        case 7:
++            c.pushAffine(-1, 0, 0, 1, 500.3f, 0);
++            REQUIRE(c.picture({ 50, 40, 260, 400 }, L"bands", file, 1));
++            c.popTransform();
++            break;
++        case 8:
++            c.pushAffine(.9f, .2f, -.3f, .7f, 200, 20);
++            REQUIRE(c.picture({ 50, 40, 330, 400 }, L"bands", file, .8f));
++            c.popTransform();
++            break;
++        case 9:   // (a gradient turned, far past the window)
++            c.pushRotation(-31, 300, 300);
++            c.gradient({ -20000, -300, 40900, 1100 }, 0x10ff80, 0x8000ff, 1, .4f, 0);
++            c.popTransform();
++            break;
++        case 11:
++            c.pushRotation(-31, 300, 300);
++            c.gradient({ -200, -300, 1400, 1100 }, 0x10ff80, 0x8000ff, 1, .4f, 0);
++            c.popTransform();
++            break;
++        case 12: c.radial(300.4f, 310.7f, 520.9f, 330.3f, 300.4f, 310.7f, { { 0, 0x50a0ff, .3f }, { .5f, 0x50a0ff, .08f }, { 1, 0x50a0ff, 0 } }); break;
++        case 10: c.radial(480, 300, 460.4f, 280.2f, 400, 220, { { 0, 0xffe080, 1 }, { .6f, 0x4060ff, .7f }, { 1, 0x200040, 0 } }); break;
++        default:
++            REQUIRE(c.pushProjection({ .9f, .1f, 10, .05f, .95f, 4, .0004f, .0001f, 1 }, turned));
++            REQUIRE(c.picture(turned, L"bands", file, 1));
++            c.popGroup();
++        }
++        REQUIRE(c.end());
++    }
++    return c.captured;
++}
++}
++
++TEST_CASE("bands: scaled pictures, gradients and turned layers are the same in bands or not", "[bands]")
++{
++    const auto file = bitmapFile(603, 911);
++    Canvas c;
++    REQUIRE(c.initialiseOffscreen(W, H, 96));
++    for (int which = 0; which < kPictures; ++which) {
++        const auto banded = picture(c, file, which);
++        std::vector<uint32_t> alone;
++        {
++            Serial serial;
++            alone = picture(c, file, which);
++        }
++        REQUIRE(banded.size() == alone.size());
++        int worst = 0;
++        long apart = 0;
++        for (size_t i = 0; i < alone.size(); ++i)
++            for (int k = 0; k < 32; k += 8) {
++                const int d = std::abs((int)(banded[i] >> k & 255) - (int)(alone[i] >> k & 255));
++                worst = std::max(worst, d);
++                apart += d != 0;
++            }
++        INFO("picture " << which << ": channels apart " << apart << ", worst " << worst);
++        CHECK(worst == 0);
++        CHECK(std::count(banded.begin(), banded.end(), banded[0]) < (long)banded.size());   // (something is drawn)
++    }
++}
