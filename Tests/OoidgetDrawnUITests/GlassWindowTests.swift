@@ -53,7 +53,7 @@ private let dump = environment["OOIDGET_UI_FRAME_DUMP"]
 private let reference = environment["OOIDGET_UI_FRAME_REFERENCE"]
 
 /// The last frame a window showed (host/patches/09-card-effects): its pixels, and what its effects cost.
-private struct Frame {
+struct Frame {
     let width: Int
     let height: Int
     let bytes: [UInt8]

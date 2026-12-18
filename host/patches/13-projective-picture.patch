@@ -1,0 +1,1490 @@
+diff --git a/ooidget-native/CMakeLists.txt b/ooidget-native/CMakeLists.txt
+--- a/ooidget-native/CMakeLists.txt
++++ b/ooidget-native/CMakeLists.txt
+@@ -369,7 +369,7 @@
+     include(FetchContent)
+     FetchContent_Declare(Catch2 GIT_REPOSITORY https://github.com/catchorg/Catch2.git GIT_TAG v3.5.4)
+     FetchContent_MakeAvailable(Catch2)
+-    add_executable(ooidget_ui_tests ${OOIDGET_UI_TEST_SOURCES} ${OOIDGET_FIELDS_TEST_SOURCES} $<$<TARGET_EXISTS:ooidget_ui_widgets>:${OOIDGET_UI_MOTION_TEST_SOURCES}> tests/Tokens_test.cpp tests/WheelDeltas_test.cpp tests/Assets_stub.cpp tests/NoDialogs.cpp)
++    add_executable(ooidget_ui_tests ${OOIDGET_UI_TEST_SOURCES} ${OOIDGET_FIELDS_TEST_SOURCES} $<$<TARGET_EXISTS:ooidget_ui_widgets>:${OOIDGET_UI_MOTION_TEST_SOURCES}> tests/Tokens_test.cpp tests/WheelDeltas_test.cpp tests/Projection_test.cpp tests/Assets_stub.cpp tests/NoDialogs.cpp)
+     if(TARGET ooidget_ui_waveform)
+         ooidget_link_libraries(ooidget_ui_tests PRIVATE ooidget_ui_waveform)
+     endif()
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -661,6 +661,7 @@
+     moreFrames = false;
+     filteredPixels = 0;
+     clipLayers.clear();
++    clipBoxes.clear();
+     skOpacity.clear();
+     target->BeginDraw();
+     if (skFrame) {
+@@ -3153,6 +3154,12 @@
+     if (!groupSurface(g, size, dx, dy)) return false;
+     D2D1_MATRIX_3X2_F view;
+     target->GetTransform(&view);
++    openGroup(g, view, dx, dy);
++    return true;
++}
++// A group's context made to draw on its surface, under `view`, and made the target until popGroup.
++void Canvas::openGroup(Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy)
++{
+     g.context->SetTarget(g.bitmap.Get());
+     g.context->SetDpi(dx, dy);
+     g.context->SetAntialiasMode(target->GetAntialiasMode());
+@@ -3162,8 +3169,8 @@
+     g.context->Clear(D2D1::ColorF(0, 0, 0, 0));
+     g.context->SetTransform(view);
+     std::swap(target, g.context);
++    clipBoxes.push_back({ -1e30f, -1e30f, 2e30f, 2e30f });   // (its own clips are on its surface: those under it are laid on when it is popped)
+     ++groupDepth;
+-    return true;
+ }
+ // The group at the next nesting level (one context and surface a level, kept), set for mode over r - drawn by Skia, or a filter.
+ Canvas::Group& Canvas::groupAt(uint8_t mode, Rect r, bool skia, bool filter)
+@@ -3175,6 +3182,7 @@
+     g.skia = skia;
+     g.filter = filter;
+     g.onCard = false;
++    g.projection.reset();
+     return g;
+ }
+ // A group's context, and its surface at the size (and DPI) of the one drawn on; false: either not made.
+@@ -3223,6 +3231,74 @@
+     g.clip = clip;
+     return true;
+ }
++namespace {
++// The device pixels a projected layer is drawn in: of everything the rectangle r reaches, what lands on the window when
++// seen through `device` (what is off the window may be seen turned back onto it, so the window does not cut it as it lies),
++// and no further than half a window beyond each side, that a layer is not a surface of any size at all. None: nothing of
++// it lands on the window, or it is not in device pixels.
++std::optional<DeviceSpan> projectionReach(const projection::Matrix& toDevice, const projection::Matrix& device, Rect r, D2D1_SIZE_U window)
++{
++    constexpr double kMargin = 2;   // (pixels more all round: a bilinear read, and the edge's antialiasing)
++    const double wide = window.width, high = window.height;
++    double x0 = -0.5 * wide, y0 = -0.5 * high, x1 = 1.5 * wide, y1 = 1.5 * high;
++    double ax0 = 1e30, ay0 = 1e30, ax1 = -1e30, ay1 = -1e30;
++    for (const float cx : { r.x, r.x + r.w })
++        for (const float cy : { r.y, r.y + r.h }) {
++            const auto p = projection::apply(toDevice, cx, cy);
++            if (!p) return std::nullopt;
++            ax0 = std::min(ax0, p->x), ax1 = std::max(ax1, p->x), ay0 = std::min(ay0, p->y), ay1 = std::max(ay1, p->y);
++        }
++    x0 = std::max(x0, ax0), y0 = std::max(y0, ay0), x1 = std::min(x1, ax1), y1 = std::min(y1, ay1);
++    if (const auto back = projection::inverse(device)) {   // (the window taken back into the layer: all the layer that can be seen)
++        const projection::Polygon landed = projection::seenPart(*back, 0, 0, wide, high);
++        if (!landed.count) return std::nullopt;
++        double bx0 = 1e30, by0 = 1e30, bx1 = -1e30, by1 = -1e30;
++        for (size_t i = 0; i < landed.count; ++i)
++            bx0 = std::min(bx0, landed.corner[i].x), bx1 = std::max(bx1, landed.corner[i].x), by0 = std::min(by0, landed.corner[i].y), by1 = std::max(by1, landed.corner[i].y);
++        x0 = std::max(x0, bx0 - kMargin), y0 = std::max(y0, by0 - kMargin), x1 = std::min(x1, bx1 + kMargin), y1 = std::min(y1, by1 + kMargin);
++    }
++    if (!(x1 > x0 && y1 > y0)) return std::nullopt;
++    return DeviceSpan{ (int)std::floor(x0), (int)std::floor(y0), (int)std::ceil(x1), (int)std::ceil(y1) };
++}
++}
++// A projected group (Projection.h): a surface of the pixels its area reaches, drawn under the transform now in force (and
++// that put at its corner); popped, it is laid over what is under it, through the matrix with that transform taken out of
++// it (`device` below: the surface's pixels to the surface's).
++bool Canvas::pushProjection(const std::array<float, 9>& matrix, Rect r)
++{
++    if (sk() || !target || !d2dDevice) return false;
++    D2D1_MATRIX_3X2_F view;
++    target->GetTransform(&view);
++    const float s = scale;
++    // (the layout units under the transform now in force, to device pixels)
++    const projection::Matrix toDevice{ view._11 * s, view._21 * s, view._31 * s, view._12 * s, view._22 * s, view._32 * s, 0, 0, 1 };
++    const auto fromDevice = projection::inverse(toDevice);
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!fromDevice || !targetBitmap(under)) return false;
++    projection::Matrix local;
++    std::copy(matrix.begin(), matrix.end(), local.begin());
++    const projection::Matrix device = projection::then(projection::then(*fromDevice, local), toDevice);
++    // (none of it on the window: a pixel of it, which no pixel of the window shows)
++    const auto [x0, y0, x1, y1] = projectionReach(toDevice, device, r, under->GetPixelSize()).value_or(DeviceSpan{ 0, 0, 1, 1 });
++#if OOIDGET_UI_GL
++    if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
++        card->pushProjected({ x0, y0, x1 - x0, y1 - y0 }, device);
++        groupAt(0, r, false, true).onCard = true;
++        ++groupDepth;
++        return true;
++    }
++#endif
++    float dx = 96, dy = 96;
++    target->GetDpi(&dx, &dy);
++    Group& g = groupAt(0, r, false, false);
++    // (a surface in steps of 64 pixels, as the card's: a layer that moves or breathes keeps its surface)
++    if (!groupSurface(g, D2D1::SizeU((UINT)(x1 - x0 + 63) / 64 * 64, (UINT)(y1 - y0 + 63) / 64 * 64), dx, dy)) return false;
++    D2D1_MATRIX_3X2_F shifted = view;
++    shifted._31 -= x0 / s, shifted._32 -= y0 / s;
++    openGroup(g, shifted, dx, dy);
++    g.projection = Group::Projected{ device, view, x0, y0, x1 - x0, y1 - y0 };
++    return true;
++}
+ void Canvas::popGroup()
+ {
+     if (!groupDepth) return;
+@@ -3242,12 +3318,19 @@
+     target->EndDraw();
+     target->SetTarget(nullptr);
+     std::swap(target, g.context);
++    clipBoxes.pop_back();
++    if (g.projection) view = g.projection->view;   // (its surface's own was shifted to its corner)
+     target->SetTransform(view);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+     const D2D1_SIZE_U size = g.bitmap->GetPixelSize();
+     const float k = dx / 96;
+     target->SetTransform(D2D1::Matrix3x2F::Identity());
++    if (g.projection) {   // (projected: its box's pixels laid over what is under it, through the matrix)
++        target->SetTransform(view);
++        popProjected(g, view, dx, dy);
++        return;
++    }
+     if (g.filter) {   // (filtered: its pixels over the area it reaches, blurred and put through the matrix, laid over what is under it)
+         target->SetTransform(view);
+         popFiltered(g, view, dx, dy);
+@@ -3289,6 +3372,48 @@
+     target->SetTransform(view);
+     if (clipped) unclip();
+ }
++// popGroup's projected group: the pixels of its box, each seen through the matrix (an inverse map, bilinear, and the
++// polygon's own edges for the antialiasing), over what is under it.
++void Canvas::popProjected(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy)
++{
++    const Group::Projected& box = *g.projection;
++    const auto shown = projection::make(box.device, box.x, box.y, box.w, box.h);
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!shown || !targetBitmap(under)) return;
++    const D2D1_SIZE_U window = under->GetPixelSize();
++    const double wide = window.width, high = window.height;
++    const int wx0 = (int)std::clamp(std::floor(shown->left), 0., wide), wy0 = (int)std::clamp(std::floor(shown->top), 0., high);
++    const int wx1 = (int)std::clamp(std::ceil(shown->right), 0., wide), wy1 = (int)std::clamp(std::ceil(shown->bottom), 0., high);
++    // (and within what the clips leave of it)
++    const Rect clipped = clipBoxes.empty() ? Rect{ -1e30f, -1e30f, 2e30f, 2e30f } : clipBoxes.back();
++    const int x0 = std::max(wx0, (int)std::clamp(std::floor((double)clipped.x), 0., wide)), y0 = std::max(wy0, (int)std::clamp(std::floor((double)clipped.y), 0., high));
++    const int x1 = std::min(wx1, (int)std::clamp(std::ceil((double)clipped.x + clipped.w), 0., wide)), y1 = std::min(wy1, (int)std::clamp(std::ceil((double)clipped.y + clipped.h), 0., high));
++    if (x1 <= x0 || y1 <= y0) return;
++    // (the layer's pixels, read where they lie: its surface's own copy, kept from one frame to the next)
++    const UINT w = (UINT)box.w, h = (UINT)box.h;
++    if (!projectionRead || projectionRead->GetPixelSize().width != w || projectionRead->GetPixelSize().height != h) {
++        const auto props =
++            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g.bitmap->GetPixelFormat(), dx, dy);   // (its own format: an opaque window's alpha ignored)
++        projectionRead.Reset();
++        if (FAILED(target->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, props, projectionRead.GetAddressOf()))) return;
++    }
++    const D2D1_POINT_2U at = D2D1::Point2U(0, 0);
++    const D2D1_RECT_U rect = D2D1::RectU(0, 0, w, h);
++    D2D1_MAPPED_RECT mapped;
++    if (FAILED(projectionRead->CopyFromBitmap(&at, g.bitmap.Get(), &rect)) || FAILED(projectionRead->Map(D2D1_MAP_OPTIONS_READ, &mapped))) return;
++    const int across = x1 - x0;
++    projectionPixels.resize((size_t)across * (size_t)(y1 - y0));
++    projection::Sampler sampler({ reinterpret_cast<const uint32_t*>(mapped.bits), (int)w, (int)h, (int)(mapped.pitch / 4) }, *shown);
++    for (int y = y0; y < y1; ++y) sampler.row(y, x0, x1, &projectionPixels[(size_t)(y - y0) * (size_t)across]);
++    projectionRead->Unmap();
++    filteredPixels += (uint64_t)projectionPixels.size();
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> made;
++    if (FAILED(target->CreateBitmap(D2D1::SizeU(across, y1 - y0), projectionPixels.data(), across * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, dx, dy), made.GetAddressOf()))) return;
++    const float k = dx / 96;
++    target->SetTransform(D2D1::Matrix3x2F::Identity());
++    target->DrawBitmap(made.Get(), D2D1::RectF(x0 / k, y0 / k, x1 / k, y1 / k), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
++    target->SetTransform(view);
++}
+ // popGroup's blended group: the backdrop under the area it reaches (r through the view; all of it, when that is no box)
+ // read back, each pixel blended by the mode's formula, put back in its place.
+ void Canvas::popBlended(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy)
+@@ -4071,17 +4196,33 @@
+         SUCCEEDED(target->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(cx, cy), D2D1::Point2F(0, 0), rr, rr), collection.Get(), g.GetAddressOf())))
+         target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rr, rr), g.Get());
+ }
++// A clip pushed (a layer of the target's, or an axis-aligned clip): where it leaves the surface drawn on, in device pixels,
++// is kept with it, as far as it is known (`device`: the box of this clip alone) - popProjected's.
++void Canvas::pushedClip(bool layer, const Rect* device)
++{
++    Rect left = clipBoxes.empty() ? Rect{ -1e30f, -1e30f, 2e30f, 2e30f } : clipBoxes.back();
++    if (device) {
++        const float x0 = std::max(left.x, device->x), y0 = std::max(left.y, device->y);
++        const float x1 = std::min(left.x + left.w, device->x + device->w), y1 = std::min(left.y + left.h, device->y + device->h);
++        left = { x0, y0, std::max(0.f, x1 - x0), std::max(0.f, y1 - y0) };
++    }
++    clipLayers.push_back(layer);
++    clipBoxes.push_back(left);
++}
+ void Canvas::clip(Rect r)
+ {
+     if (sk()) {
+         skSync();
+         const auto s = snapped(r);
+         skf::clipRect(skFrame, s.left, s.top, s.right - s.left, s.bottom - s.top, false);
+-        clipLayers.push_back(true);
++        pushedClip(true);
+         return;
+     }
+     target->PushAxisAlignedClip(snapped(r), D2D1_ANTIALIAS_MODE_ALIASED);
+-    clipLayers.push_back(false);
++    Rect dev;
++    const bool known = deviceRect(r, dev);
++    dev = { dev.x - 1, dev.y - 1, dev.w + 2, dev.h + 2 };   // (a pixel more all round: the clip is on whole pixels)
++    pushedClip(false, known ? &dev : nullptr);
+ }
+ void Canvas::clipRounded(Rect r, float radius)
+ {
+@@ -4090,7 +4231,7 @@
+         skSync();
+         const auto s = snapped(r);
+         skf::clipRounded(skFrame, s.left, s.top, s.right - s.left, s.bottom - s.top, radius);
+-        clipLayers.push_back(true);
++        pushedClip(true);
+         return;
+     }
+     Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry> shape;
+@@ -4099,7 +4240,7 @@
+         return;
+     }
+     target->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
+-    clipLayers.push_back(true);
++    pushedClip(true);
+ }
+ void Canvas::clipPath(const std::vector<float>& xy)
+ {
+@@ -4107,7 +4248,7 @@
+     if (sk()) {
+         skSync();
+         skf::clipPath(skFrame, xy);
+-        clipLayers.push_back(true);
++        pushedClip(true);
+         return;
+     }
+     auto p = pathOf(factory.Get(), xy, true);
+@@ -4116,7 +4257,7 @@
+         return;
+     }   // (still one on the stack: unclip() pops it)
+     target->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), p.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
+-    clipLayers.push_back(true);
++    pushedClip(true);
+ }
+ namespace {
+ // The dissolve's noise: value noise on a hashed lattice, smoothly interpolated; fbm of 3 octaves (0..1); and its curl
+@@ -4432,11 +4573,11 @@
+         const auto s = snapped(r);
+         const float b[4] = { s.left, s.top, s.right - s.left, s.bottom - s.top };
+         skf::layer(skFrame, opacity, b);
+-        clipLayers.push_back(true);
++        pushedClip(true);
+         return;
+     }
+     target->PushLayer(D2D1::LayerParameters1(snapped(r), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), std::clamp(opacity, 0.f, 1.f)), nullptr);
+-    clipLayers.push_back(true);
++    pushedClip(true);
+ }
+ bool Canvas::maskPattern(Rect r, const std::wstring& key, int size, const std::function<void(uint32_t*, int)>& make)
+ {
+@@ -4455,7 +4596,7 @@
+         return false;
+     br->SetTransform(D2D1::Matrix3x2F::Translation(std::round(r.x), std::round(r.y)));   // (anchored to the rect)
+     target->PushLayer(D2D1::LayerParameters1(snapped(r), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.f, br.Get()), nullptr);
+-    clipLayers.push_back(true);
++    pushedClip(true);
+     return true;
+ }
+ void Canvas::unclip()
+@@ -4466,6 +4607,7 @@
+     }
+     const bool layer = clipLayers.back();
+     clipLayers.pop_back();
++    clipBoxes.pop_back();
+     if (sk()) {
+         skf::pop(skFrame);
+         return;
+@@ -4478,11 +4620,11 @@
+     if (sk()) {
+         skSync();
+         skf::clipRect(skFrame, r.left, r.top, r.right - r.left, r.bottom - r.top, false);
+-        clipLayers.push_back(true);
++        pushedClip(true);
+         return;
+     }
+     target->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+-    clipLayers.push_back(false);
++    pushedClip(false);
+ }
+ 
+ // --- Procedural hardware: arcs, ellipses, gradients, rotation, textures made in code ------------------------------
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -14,6 +14,7 @@
+ // Errors: a drawing call that cannot draw says so by returning false (see each call); the callers here do not rely on exceptions.
+ #include <span>
+ #include "Rect.h"
++#include "Projection.h"
+ #include <windows.h>
+ #include <d2d1_3.h>
+ #include <d3d11.h>
+@@ -251,6 +252,10 @@
+     // A filtered group (effects.md, Filters on the layer): what is drawn until popGroup, blurred by sigma (layout units) and put
+     // through the colour matrix, over area r (all it can reach); clip (points, or empty): the result kept inside that outline
+     bool pushFilter(float sigma, const std::array<float, 20>& matrix, const std::vector<float>& clip, Rect r);
++    // A projected group (Projection.h): what is drawn until popGroup, laid over what is under it through `matrix` (3 x 3,
++    // row-major, from the layout units under the transform now in force to the same ones), over area r (all it can reach).
++    // false: no group here - drawn straight; popGroup is then not called.
++    bool pushProjection(const std::array<float, 9>& matrix, Rect r);
+     // A backdrop (effects.md, Backdrop and glass): what is drawn so far under the outline (points, layout units) - and as far
+     // round it as the blur reaches - blurred by sigma (layout units), put through the colour matrix (4 x 5, straight sRGB
+     // RGBA, Backdrop.h) and laid back inside the outline. The Skia frame blurs with Skia's own blur, as Chrome does.
+@@ -529,6 +534,8 @@
+     virtual void trimCaches() {}
+     virtual void deviceLost() {}
+     std::vector<bool> clipLayers;
++    std::vector<Rect> clipBoxes;   // (parallel to clipLayers: the device pixels the clips so far leave, as far as they are known)
++    void pushedClip(bool layer, const Rect* device = nullptr);
+     // UI typeface: Inter loaded privately from <exe dir>\Fonts, else Segoe UI.
+     Microsoft::WRL::ComPtr<IDWriteInMemoryFontFileLoader> fontLoader;   // keeps the built-in Inter readable
+     Microsoft::WRL::ComPtr<IDWriteFontCollection1> uiFonts;
+@@ -700,6 +707,13 @@
+         std::array<float, 20> matrix{};
+         std::vector<float> clip;
+         bool onCard = false;   // (a filtered group that is a layer of the card's frame: no surface of its own)
++        // (a projected group's: its pixels' box, and where its surface's pixels go - Projection.h's device matrix)
++        struct Projected {
++            projection::Matrix device;
++            D2D1_MATRIX_3X2_F view;   // (the target's transform when it was pushed: the surface's own is shifted to its corner)
++            int x, y, w, h;
++        };
++        std::optional<Projected> projection;
+     };
+     struct FrameDump;
+     bool targetBitmap(Microsoft::WRL::ComPtr<ID2D1Bitmap1>& out) const;   // (what the target draws into, as a bitmap)
+@@ -824,7 +838,11 @@
+     bool glassOnCard(const std::vector<float>& outline, const Glass& g);
+ #endif
+     bool groupSurface(Group& g, D2D1_SIZE_U size, float dx, float dy);
++    void openGroup(Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> projectionRead;   // (popProjected's: its layer's pixels as the CPU reads them, kept from frame to frame)
++    std::vector<uint32_t> projectionPixels;   // (and the pixels it has made)
+     void popFiltered(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
++    void popProjected(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+     void popBlended(const Group& g, const D2D1_MATRIX_3X2_F& view, float dx, float dy);
+     struct SvgDraw;   // (svg's)
+     ID2D1SvgDocument* svgDocument(const std::wstring& k, std::string_view text, float vw, float vh);
+diff --git a/ooidget-native/Projection.h b/ooidget-native/Projection.h
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/Projection.h
+@@ -0,0 +1,387 @@
++// A draw list's projection (app/src/DrawList.h, pushProject): a layer's picture drawn through a 3 x 3 projective
++// transform, as a view turned in three dimensions is. Everything that decides where a pixel goes is here, so that the
++// CPU's sampler (Canvas.cpp) and the card's shader (compat/d2dshim_gl_effects.cpp) are made from the same numbers: the
++// matrix that takes a destination pixel back into the layer, and the edges of the polygon the layer's box lands on, as
++// distances in destination pixels (the antialiasing).
++#pragma once
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <iterator>
++#include <optional>
++#include <vector>
++
++namespace ooidget_ui::projection {
++
++// Row-major: x' = (m0 x + m1 y + m2) / (m6 x + m7 y + m8), y' = (m3 x + m4 y + m5) / (m6 x + m7 y + m8).
++using Matrix = std::array<double, 9>;
++struct Point { double x, y; };
++
++// A point whose divisor is this small or less is at the eye or behind it, and is not seen: the plane is clipped there, as
++// Core Animation does, and what is in front of it is drawn (a door turned past the eye shows the part of it before the
++// eye, out to the edge of the window).
++constexpr double kNearest = 1e-3;
++
++inline Matrix then(const Matrix& a, const Matrix& b)   // (a, then b)
++{
++    Matrix out{};
++    for (int r = 0; r < 3; ++r)
++        for (int c = 0; c < 3; ++c)
++            for (int k = 0; k < 3; ++k) out[(size_t)(r * 3 + c)] += b[(size_t)(r * 3 + k)] * a[(size_t)(k * 3 + c)];
++    return out;
++}
++// None when the matrix cannot be turned back, or has a number that is not one.
++inline std::optional<Matrix> inverse(const Matrix& m)
++{
++    for (const double v : m)
++        if (!std::isfinite(v)) return std::nullopt;
++    const double a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
++    const double A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
++    const double det = a * A + b * B + c * C;
++    if (!(std::fabs(det) > 1e-18)) return std::nullopt;
++    const double k = 1 / det;
++    return Matrix{ A * k, -(b * i - c * h) * k, (b * f - c * e) * k, B * k, (a * i - c * g) * k, -(a * f - c * d) * k, C * k, -(a * h - b * g) * k, (a * e - b * d) * k };
++}
++// Where the point goes; none when it is at the eye or behind it (or a number is not one).
++inline std::optional<Point> apply(const Matrix& m, double x, double y)
++{
++    const double w = m[6] * x + m[7] * y + m[8];
++    if (!(w > kNearest && std::isfinite(w))) return std::nullopt;
++    const Point p{ (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w };
++    if (!std::isfinite(p.x) || !std::isfinite(p.y)) return std::nullopt;
++    return p;
++}
++
++// The part of a rectangle before the eye, as the polygon it is seen as: up to five corners, turned the same way as the
++// rectangle (none seen: no corners).
++struct Polygon {
++    std::array<Point, 5> corner;
++    size_t count = 0;
++};
++inline Polygon seenPart(const Matrix& m, double x, double y, double w, double h)
++{
++    Polygon out;
++    if (!(std::isfinite(x) && std::isfinite(y) && std::isfinite(w) && std::isfinite(h))) return out;
++    struct Homogeneous { double x, y, w; };
++    const double xs[4] = { x, x + w, x + w, x }, ys[4] = { y, y, y + h, y + h };
++    std::array<Homogeneous, 4> corner;
++    for (size_t i = 0; i < 4; ++i) corner[i] = { m[0] * xs[i] + m[1] * ys[i] + m[2], m[3] * xs[i] + m[4] * ys[i] + m[5], m[6] * xs[i] + m[7] * ys[i] + m[8] };
++    std::array<Homogeneous, 5> kept;
++    size_t n = 0;
++    for (size_t i = 0; i < 4; ++i) {
++        const Homogeneous a = corner[i], b = corner[(i + 1) % 4];
++        const bool inA = a.w > kNearest, inB = b.w > kNearest;
++        if (inA) kept[n++] = a;
++        if (inA != inB) {   // (the edge crosses the plane where the divisor is kNearest)
++            const double t = (kNearest - a.w) / (b.w - a.w);
++            kept[n++] = { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, kNearest };
++        }
++    }
++    if (n < 3) return out;
++    for (size_t i = 0; i < n; ++i) {
++        const Point at{ kept[i].x / kept[i].w, kept[i].y / kept[i].w };
++        if (!std::isfinite(at.x) || !std::isfinite(at.y)) return {};
++        out.corner[i] = at;
++    }
++    out.count = n;
++    return out;
++}
++
++constexpr size_t kEdges = 5;
++// Where a layer's box lands: `inverse` takes a destination pixel's point into the layer's pixels (from its corner); an
++// edge's a x + b y + c is the distance in destination pixels from it, positive inside the polygon (the unused ones, far
++// off).
++struct Projected {
++    Matrix inverse;
++    std::array<std::array<double, 3>, kEdges> edges;
++    double left, top, right, bottom;   // (the polygon's bounds)
++};
++
++// The layer's box x, y, w x h put through `device` (its pixels to the destination's): the part of it before the eye. None
++// when none of it is, or what is is seen edge-on, or the matrix does not turn back.
++inline std::optional<Projected> make(const Matrix& device, double x, double y, double w, double h)
++{
++    const Polygon seen = seenPart(device, x, y, w, h);
++    if (!seen.count) return std::nullopt;
++    double twice = 0;   // (twice the signed area: which way round the corners run)
++    for (size_t i = 0; i < seen.count; ++i) {
++        const Point a = seen.corner[i], b = seen.corner[(i + 1) % seen.count];
++        twice += a.x * b.y - b.x * a.y;
++    }
++    if (!(std::fabs(twice) > 1e-6)) return std::nullopt;
++    const auto back = inverse(device);
++    if (!back) return std::nullopt;
++    Projected out;
++    out.inverse = then(*back, { 1, 0, -x, 0, 1, -y, 0, 0, 1 });
++    for (auto& e : out.edges) e = { 0, 0, 1e9 };
++    out.left = out.right = seen.corner[0].x;
++    out.top = out.bottom = seen.corner[0].y;
++    const double turn = twice > 0 ? 1 : -1;
++    for (size_t i = 0; i < seen.count; ++i) {
++        const Point a = seen.corner[i], b = seen.corner[(i + 1) % seen.count];
++        const double dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
++        // (a corner on top of the next: that edge bounds nothing, the others still do)
++        if (length > 0) {
++            const double nx = turn * -dy / length, ny = turn * dx / length;
++            out.edges[i] = { nx, ny, -(nx * a.x + ny * a.y) };
++        }
++        out.left = std::min(out.left, b.x);
++        out.right = std::max(out.right, b.x);
++        out.top = std::min(out.top, b.y);
++        out.bottom = std::max(out.bottom, b.y);
++    }
++    return out;
++}
++
++// How much of the destination pixel centred on (dx, dy) the polygon covers: 1 less what each edge leaves out, its own
++// distance to the centre (a pixel across it, by half a pixel either way) taken as that. Exact for one edge along the
++// pixels and for a sliver between two parallel ones (which two coverages multiplied would make wider than it is); at a
++// corner of two it is up to a quarter too little.
++inline double coverage(const Projected& p, double dx, double dy)
++{
++    double left = 0;
++    for (const auto& e : p.edges) left += 1 - std::clamp(e[0] * dx + e[1] * dy + e[2] + .5, 0., 1.);
++    return std::clamp(1 - left, 0., 1.);
++}
++
++// Where a hard edge in the layer shows in a destination pixel (its alpha leaps by more than this between the centre and
++// the corners of the pixel), the pixel is sampled at kSteps x kSteps places, which is its coverage: one bilinear fetch of
++// an edge ramps over a source pixel however the edge runs and however it is shrunk, and then is darker or lighter than
++// the area it covers.
++constexpr double kHardEdge = 64;
++constexpr int kSteps = 4;
++
++// A layer's pixels: w x h of them, 8 bits a channel, premultiplied, as 0xAARRGGBB, `stride` pixels from a row to the next.
++struct Layer {
++    const uint32_t* px;
++    int w, h, stride;
++};
++
++// A destination point's place in the layer, by the matrix that goes back (`inverse` above): none where the point is not
++// seen (its divisor, the reciprocal of the forward one, says that what is there is at the eye or behind it).
++inline std::optional<Point> back(const Matrix& m, double x, double y)
++{
++    const double z = m[6] * x + m[7] * y + m[8];
++    if (!(z > kNearest && std::isfinite(z))) return std::nullopt;
++    const double reciprocal = 1 / z;
++    const Point p{ (m[0] * x + m[1] * y + m[2]) * reciprocal, (m[3] * x + m[4] * y + m[5]) * reciprocal };
++    if (!std::isfinite(p.x) || !std::isfinite(p.y)) return std::nullopt;
++    return p;
++}
++
++// One bilinear fetch of the layer's pixel centres at (u, v) in its pixels, held at the border's pixels (as a texture
++// clamped to its edge): premultiplied channels 0..255.
++inline std::array<double, 4> fetch(const Layer& from, double u, double v)
++{
++    const double x = std::clamp(u, .5, from.w - .5) - .5, y = std::clamp(v, .5, from.h - .5) - .5;
++    const int i = (int)x, j = (int)y;   // (x and y are not below 0: this is their floor)
++    const double tx = x - i, ty = y - j;
++    const int i1 = std::min(i + 1, from.w - 1), j1 = std::min(j + 1, from.h - 1);
++    const uint32_t* up = from.px + (size_t)j * (size_t)from.stride;
++    const uint32_t* down = from.px + (size_t)j1 * (size_t)from.stride;
++    const uint32_t a = up[i], b = up[i1], c = down[i], d = down[i1];
++    std::array<double, 4> into{};
++    for (int k = 0; k < 4; ++k) {
++        const int shift = 8 * k;
++        const auto channel = [shift](uint32_t pixel) { return (double)((pixel >> shift) & 255); };
++        const double top = channel(a) + (channel(b) - channel(a)) * tx, bottom = channel(c) + (channel(d) - channel(c)) * tx;
++        into[(size_t)k] = top + (bottom - top) * ty;
++    }
++    return into;
++}
++
++// A channel's value, kept in 0..255 (`value` is not below 0).
++inline uint32_t channelOf(double value)
++{
++    return (uint32_t)std::min(255., value + .5);   // (the value is not below 0: this is the floor of it)
++}
++// The pixel the channels `mean` make, as much of it as `cover`.
++inline uint32_t packed(const std::array<double, 4>& mean, double cover)
++{
++    uint32_t out = 0;
++    for (int k = 0; k < 4; ++k) out |= channelOf(mean[(size_t)k] * cover) << (8 * k);
++    return out;
++}
++
++// The destination pixel whose centre is at (px + .5, py + .5), as the layer shows there: its pixels sampled at the point
++// that the matrix takes back to, as much of it as the polygon covers there, and, where the layer has a hard edge, its
++// area's mean. (The plain way: `Sampler` below gives the same pixels faster.)
++inline uint32_t seen(const Layer& from, const Projected& p, int px, int py)
++{
++    const double dx = px + .5, dy = py + .5;
++    const double cover = coverage(p, dx, dy);
++    if (cover <= 0) return 0;
++    const auto sample = [&](double x, double y) -> std::optional<std::array<double, 4>> {
++        const auto at = back(p.inverse, x, y);
++        if (!at) return std::nullopt;
++        return fetch(from, at->x, at->y);
++    };
++    auto mean = sample(dx, dy);
++    if (!mean) return 0;
++    double least = (*mean)[3], most = (*mean)[3];
++    for (const double x : { dx - .5, dx + .5 })
++        for (const double y : { dy - .5, dy + .5 })
++            if (const auto corner = sample(x, y)) least = std::min(least, (*corner)[3]), most = std::max(most, (*corner)[3]);
++    if (most - least > kHardEdge) {
++        std::array<double, 4> sum{};
++        int taken = 0;
++        for (int i = 0; i < kSteps; ++i)
++            for (int j = 0; j < kSteps; ++j)
++                if (const auto one = sample(px + (i + .5) / kSteps, py + (j + .5) / kSteps)) {
++                    for (size_t k = 0; k < 4; ++k) sum[k] += (*one)[k];
++                    ++taken;
++                }
++        for (size_t k = 0; k < 4; ++k) (*mean)[k] = sum[k] / std::max(taken, 1);
++    }
++    return packed(*mean, cover);
++}
++
++// A layer to be seen through a projection, many pixels of it: the same pixels as `seen`, found with the work `seen` does
++// for every pixel done for few. `seen` reads the layer at the pixel's centre and corners to know whether a hard edge
++// crosses the pixel. Here the layer's alpha is kept as a range for each block of it (made when first asked), and for a
++// run of pixels a row long the four corners of the run say which blocks all the pixels' places are in: when the alpha
++// there varies by no more than kHardEdge, no pixel of the run can find a hard edge, so each takes one fetch, at a place
++// that is stepped from the run's first, and one that is well within the polygon has no coverage to work out. Only the
++// runs that might have an edge go pixel by pixel through `seen`.
++class Sampler {
++public:
++    Sampler(const Layer& layer, const Projected& shown) : layer_(layer), p_(shown)
++    {
++        across_ = (layer.w + kBlock - 1) / kBlock;
++        down_ = (layer.h + kBlock - 1) / kBlock;
++        low_.assign((size_t)across_ * (size_t)down_, 255);
++        high_.assign((size_t)across_ * (size_t)down_, 0);   // (a block not yet looked at: its low above its high)
++    }
++    // The pixels x0 .. x1 of row y, to out (the first of them at out[0]).
++    void row(int y, int x0, int x1, uint32_t* out)
++    {
++        if (x1 <= x0) return;
++        std::fill(out, out + (x1 - x0), 0u);
++        int from = x0, to = x1;
++        covered(y, from, to);
++        if (from >= to) return;
++        // (the corners of the runs' pixels: each run's last are the next one's first)
++        Corners now{ back(p_.inverse, from, y), back(p_.inverse, from, y + 1) };
++        for (int x = from; x < to; x += kRun) {
++            const int n = std::min(kRun, to - x);
++            const Corners next{ back(p_.inverse, x + n, y), back(p_.inverse, x + n, y + 1) };
++            run(x, y, n, now, next, out + (x - x0));
++            now = next;
++        }
++    }
++
++private:
++    static constexpr int kBlock = 4;   // (texels a side that an alpha range is kept for)
++    static constexpr int kRun = 16;   // (pixels that are told apart from the rest of the row together)
++    static constexpr int kLeast = 4;   // (and, where they cannot be, the least that are: a run that is not told apart is halved down to this)
++
++    // Narrows x0 .. x1 of row y to the pixels the polygon can touch: those whose centre is within half a pixel of each edge's
++    // inside (a few too many, never too few: `coverage` decides).
++    void covered(int y, int& x0, int& x1) const
++    {
++        const double dy = y + .5;
++        for (const auto& e : p_.edges) {
++            const double rest = e[1] * dy + e[2] + .5;   // (the edge's distance, but for the part that is from x)
++            if (std::fabs(e[0]) < 1e-12) {
++                if (!(rest > 0)) x1 = x0;
++                continue;
++            }
++            const double at = -rest / e[0] - .5;   // (where it is half a pixel outside)
++            if (e[0] > 0) x0 = std::max(x0, (int)std::clamp(std::floor(at) - 1, (double)x0, (double)x1));
++            else x1 = std::min(x1, (int)std::clamp(std::ceil(at) + 2, (double)x0, (double)x1));
++        }
++    }
++    // Where the top and the bottom of a run's first pixel, or its last, are in the layer.
++    struct Corners { std::optional<Point> top, bottom; };
++    // The n pixels from x of row y, whose first and last corners are given: stepped when none can have a hard edge, else
++    // halved, and, as few as kLeast, each through `seen`.
++    void run(int x, int y, int n, const Corners& first, const Corners& last, uint32_t* out)
++    {
++        if (flat(first, last)) return stepped(x, y, n, out);
++        if (n <= kLeast) {
++            for (int i = 0; i < n; ++i) out[i] = seen(layer_, p_, x + i, y);
++            return;
++        }
++        const int half = n / 2;
++        const Corners middle{ back(p_.inverse, x + half, y), back(p_.inverse, x + half, y + 1) };
++        run(x, y, half, first, middle, out);
++        run(x + half, y, n - half, middle, last, out + half);
++    }
++    // Whether the places that `seen` reads for the pixels of a run (a row high) between these corners are all among texels
++    // whose alpha varies by no more than kHardEdge.
++    bool flat(const Corners& first, const Corners& last)
++    {
++        double lowU = 1e300, highU = -1e300, lowV = 1e300, highV = -1e300;
++        for (const auto* at : { &first.top, &first.bottom, &last.top, &last.bottom }) {
++            if (!*at) return false;   // (a place that is not seen: `seen` knows what to do with it)
++            lowU = std::min(lowU, (*at)->x), highU = std::max(highU, (*at)->x);
++            lowV = std::min(lowV, (*at)->y), highV = std::max(highV, (*at)->y);
++        }
++        // (the quadrilateral these corners are the image of is convex while its divisor is positive; a fetch at u reads the
++        //  texels floor(u - .5) and the next, held in the layer)
++        const int bx0 = block(lowU - 1, layer_.w), bx1 = block(highU + 1, layer_.w);
++        const int by0 = block(lowV - 1, layer_.h), by1 = block(highV + 1, layer_.h);
++        int least = 255, most = 0;
++        for (int by = by0; by <= by1; ++by)
++            for (int bx = bx0; bx <= bx1; ++bx) {
++                range(bx, by);
++                least = std::min<int>(least, low_[(size_t)by * (size_t)across_ + (size_t)bx]);
++                most = std::max<int>(most, high_[(size_t)by * (size_t)across_ + (size_t)bx]);
++            }
++        return most - least <= kHardEdge;
++    }
++    // The block a texel is in, the texel held in the layer (size texels across).
++    static int block(double texel, int size) { return (int)std::clamp(texel, 0., (double)(size - 1)) / kBlock; }
++    // The alpha range of block (bx, by), looked at the first time it is asked for.
++    void range(int bx, int by)
++    {
++        const size_t at = (size_t)by * (size_t)across_ + (size_t)bx;
++        if (low_[at] <= high_[at]) return;
++        uint8_t low = 255, high = 0;
++        const int y1 = std::min(layer_.h, (by + 1) * kBlock), x1 = std::min(layer_.w, (bx + 1) * kBlock);
++        for (int y = by * kBlock; y < y1; ++y) {
++            const uint32_t* row = layer_.px + (size_t)y * (size_t)layer_.stride;
++            for (int x = bx * kBlock; x < x1; ++x) {
++                const uint8_t a = (uint8_t)(row[x] >> 24);
++                low = std::min(low, a);
++                high = std::max(high, a);
++            }
++        }
++        low_[at] = low;
++        high_[at] = high;
++    }
++    // Whether every pixel centre from x to x + n - 1 in row y is at least half a pixel inside each edge: none of them is
++    // covered by less than all of it (an edge's distance is linear: its least among them is at the first or the last).
++    bool inside(int x, int y, int n) const
++    {
++        const double first = x + .5, last = x + n - .5, dy = y + .5;
++        for (const auto& e : p_.edges)
++            if (std::min(e[0] * first, e[0] * last) + e[1] * dy + e[2] < .5) return false;
++        return true;
++    }
++    // The n pixels from x of row y, one fetch each at the place the matrix takes the centre to, which is stepped along the
++    // row (from the run's own first, so that no step is far from a sum made whole).
++    void stepped(int x, int y, int n, uint32_t* out) const
++    {
++        const Matrix& m = p_.inverse;
++        const double dx = x + .5, dy = y + .5;
++        double u = m[0] * dx + m[1] * dy + m[2], v = m[3] * dx + m[4] * dy + m[5], z = m[6] * dx + m[7] * dy + m[8];
++        const bool whole = inside(x, y, n);
++        for (int i = 0; i < n; ++i, u += m[0], v += m[3], z += m[6]) {
++            const double cover = whole ? 1 : coverage(p_, dx + i, dy);
++            if (cover <= 0 || !(z > kNearest)) continue;
++            const double reciprocal = 1 / z, placeU = u * reciprocal, placeV = v * reciprocal;
++            if (!std::isfinite(placeU) || !std::isfinite(placeV)) continue;
++            out[i] = packed(fetch(layer_, placeU, placeV), cover);
++        }
++    }
++
++    Layer layer_;
++    const Projected& p_;
++    int across_, down_;
++    std::vector<uint8_t> low_, high_;
++};
++
++}
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -141,7 +141,7 @@
+     {
+         const auto shape = geometry(path);
+         c.target->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
+-        c.clipLayers.push_back(true);
++        c.pushedClip(true);
+     }
+ };
+ 
+@@ -261,6 +261,8 @@
+         case Command::glass: return glass(in);
+         case Command::pushBlur: return pushBlur(in);
+         case Command::popBlur: return pop(Command::pushBlur);
++        case Command::pushProject: return pushProject(in);
++        case Command::popProject: return pop(Command::pushProject);
+         }
+         throw std::invalid_argument("a draw list has an unknown command");
+     }
+@@ -270,7 +272,7 @@
+     {
+         if (pushed == Command::pushTransform) c.popTransform();
+         else if (pushed == Command::pushOpacity) c.popOpacity();
+-        else if (pushed == Command::pushBlur) {
++        else if (pushed == Command::pushBlur || pushed == Command::pushProject) {
+             if (grouped_.back()) c.popGroup();
+             grouped_.pop_back();
+         } else c.unclip();
+@@ -408,6 +410,16 @@
+         open_.push_back(Command::pushBlur);
+     }
+ 
++    // (the same: a canvas that cannot project draws what follows as it is)
++    void pushProject(Reader& in)
++    {
++        const float x = in.number(), y = in.number(), w = in.number(), h = in.number();
++        std::array<float, 9> m;
++        for (float& v : m) v = in.number();
++        grouped_.push_back(c.pushProjection(m, { x, y, w, h }));
++        open_.push_back(Command::pushProject);
++    }
++
+     std::vector<bool> grouped_;
+ 
+     Canvas& c;
+@@ -437,6 +449,8 @@
+     case Command::backdrop: in.path(), in.sigma(); return;
+     case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
+     case Command::pushBlur: numbers(4), in.sigma(); return;
++    case Command::pushProject: numbers(13); return;
++    case Command::popProject:
+     case Command::popBlur:
+     case Command::popTransform:
+     case Command::popOpacity:
+@@ -453,13 +467,12 @@
+     case Command::popOpacity: return Command::pushOpacity;
+     case Command::unclip: return Command::clip;
+     case Command::popBlur: return Command::pushBlur;
++    case Command::popProject: return Command::pushProject;
+     default: return std::nullopt;
+     }
+ }
+ bool isPush(Command command)
+-{
+-    return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur;
+-}
++{ return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur || command == Command::pushProject; }
+ }
+ 
+ void validateList(const uint8_t* bytes, size_t length)
+@@ -548,7 +561,7 @@
+                 n.end = popped_;
+                 Span held;
+                 for (const Node& h : n.held) held.add(h.box);
+-                if (n.command == Command::pushBlur) effects.push_back(n.box);
++                if (n.command == Command::pushBlur || n.command == Command::pushProject) effects.push_back(n.box);
+                 else if (n.command == Command::clip) n.box = { std::max(held.x0, reach.x0), std::max(held.y0, reach.y0), std::min(held.x1, reach.x1), std::min(held.y1, reach.y1) };
+                 else n.box = held;
+             } else if (n.command == Command::glass || n.command == Command::backdrop) effects.push_back(n.box);
+@@ -618,9 +631,28 @@
+             return spanOf(m, r, kEdge);
+         }
+         case Command::pushOpacity: in_.number(); return {};
++        case Command::pushProject: return projected(m, kEdge);
+         default: throw std::invalid_argument("a draw list has an unknown command");
+         }
+     }
++    // a projection's payload read: where the matrix puts the part of the box before the eye (what the push holds is seen
++    // there, and nowhere else)
++    Span projected(const Affine& m, float by)
++    {
++        Rect r;
++        r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
++        ooidget_ui::projection::Matrix h;
++        for (double& v : h) v = in_.number();
++        const auto seen = ooidget_ui::projection::seenPart(h, r.x, r.y, r.w, r.h);
++        if (!seen.count) return {};
++        const auto limited = [](double v) { return (float)std::clamp(v, (double)-kListLimit, (double)kListLimit); };
++        float x0 = kListLimit, y0 = kListLimit, x1 = -kListLimit, y1 = -kListLimit;
++        for (size_t i = 0; i < seen.count; ++i) {
++            const float x = limited(seen.corner[i].x), y = limited(seen.corner[i].y);
++            x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
++        }
++        return spanOf(m, { x0, y0, x1 - x0, y1 - y0 }, by);
++    }
+     void skipRest()   // (a glass's numbers, after its path)
+     {
+         in_.sigma(), in_.sigma();
+@@ -645,7 +677,7 @@
+     for (size_t i = head; i < head + na; ++i) {
+         const Node &was = a[i], &is = b[i];
+         if (was.same(is)) continue;
+-        if (was.samePush(is) && is.command != Command::pushBlur) changed(was.held, is.held, damage);
++        if (was.samePush(is) && is.command != Command::pushBlur && is.command != Command::pushProject) changed(was.held, is.held, damage);
+         else damage.add(was.box), damage.add(is.box);
+     }
+ }
+diff --git a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -34,6 +34,9 @@
+     glass,   // path (lines only), Canvas::Glass's 13 numbers: what shows under it, blurred, recoloured and bent
+     pushBlur,   // x y w h (all it can reach), sigma: what follows, blurred as one
+     popBlur,
++    pushProject,   // x y w h (all it can reach), then 9 numbers, row-major: what follows, drawn as one picture and seen through
++    // x' = (m0 x + m1 y + m2) / w, y' = (m3 x + m4 y + m5) / w, w = m6 x + m7 y + m8 (a view turned in space)
++    popProject,
+ };
+ 
+ // The encoded pictures (PNG, JPEG) the lists name.
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -416,6 +416,8 @@
+     int x = 0, y = 0, w = 1, h = 1;
+     // (a filtered one: blurred as it is popped, its own box's pixels - the clips put aside until then)
+     std::unique_ptr<Frost> filter;
++    // (a projected one: laid over the one below through this, its pixels to the frame's - the clips put aside likewise)
++    std::unique_ptr<ooidget_ui::projection::Matrix> project;
+     std::vector<Clip> outer;
+ };   // (x, y, w, h: the part of the frame it covers - its texture as big)
+ auto& gTargets = *new std::set<GlTarget*>;   // (the window targets - never destroyed: a static canvas's bitmaps go at exit, after it would be)
+@@ -593,6 +595,7 @@
+     void glass(std::span<Target* const> under, PixelBox box, const Path& mask, bool opaque, const Glass& g, const Bend& bend) override;
+     void frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend) override;
+     void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) override;
++    void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) override;
+     bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) override;
+     Rect clipBounds() const override;
+     void bitmapGone(ID2D1Bitmap1* b);
+@@ -621,6 +624,7 @@
+     void lay(const Fb& made, PixelBox box, const Path& mask);
+     void nearest(const Fb& f, bool on) const;
+     void popFiltered(Layer l);
++    void popProjected(Layer l);
+     void readPixels(const Fb& f, int w, int h, std::vector<uint8_t>& into);
+     void readFloats(const Fb& f, int w, int h, std::vector<float>& into);
+     void cutCorners(float radius);
+@@ -761,6 +765,12 @@
+ Rect GlTarget::clipBounds() const
+ {
+     Rect r{ 0, 0, (float)w, (float)h };
++    // (in a projected layer, all of that, which may reach beyond the window: what is seen turned back onto it)
++    for (auto it = layers.rbegin(); it != layers.rend(); ++it)
++        if (it->project) {
++            r = { (float)it->x, (float)it->y, (float)it->w, (float)it->h };
++            break;
++        }
+     for (auto& c : clips) r = intersection(r, c.r);
+     return r;
+ }
+@@ -1398,6 +1408,7 @@
+     Layer l = std::move(layers.back());
+     layers.pop_back();
+     if (l.filter) return popFiltered(std::move(l));
++    if (l.project) return popProjected(std::move(l));
+     segment();
+     composite(l);
+     flush();   // (its framebuffer back to the pool once this is drawn: flushed now)
+@@ -1531,6 +1542,48 @@
+     unspare(made);
+     unspare(l.fb);
+ }
++void GlTarget::pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device)
++{
++    if (!inFrame) return;
++    flush();
++    Layer l;
++    l.x = reach.x;
++    l.y = reach.y;
++    l.w = std::max(1, reach.w);
++    l.h = std::max(1, reach.h);
++    l.project = std::make_unique<ooidget_ui::projection::Matrix>(device);
++    l.outer = std::exchange(clips, {});
++    l.fb = spare(l.w * ss, l.h * ss);
++    layers.push_back(std::move(l));
++    segment();
++    glClearColor(0, 0, 0, 0);
++    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++}
++// the layer's pixels seen through its matrix (the effects' shader), over the part of the frame its quadrilateral covers
++// and the clips let show
++void GlTarget::popProjected(Layer l)
++{
++    clips = std::move(l.outer);
++    const auto shown = ooidget_ui::projection::make(*l.project, l.x, l.y, l.w, l.h);
++    PixelBox box;
++    if (shown) {
++        const Rect covered = intersection(clipBounds(), { (float)shown->left, (float)shown->top, (float)(shown->right - shown->left), (float)(shown->bottom - shown->top) });
++        if (!covered.empty()) {
++            box.x = (int)std::floor(covered.x);
++            box.y = (int)std::floor(covered.y);
++            box.w = (int)std::ceil(covered.x + covered.w) - box.x;
++            box.h = (int)std::ceil(covered.y + covered.h) - box.y;
++        }
++    }
++    const Fb made = box.w > 0 && box.h > 0 && l.fb && !outsideClip(box) ? spare(box.w, box.h) : Fb();
++    if (made) {
++        const Part drawn{ textureOf(vg, l.fb), l.fb.w, l.fb.h, 0, 0, (float)(l.w * ss), (float)(l.h * ss) };
++        dev.effects.project(drawn, *shown, ss, box.x, box.y, box.w, box.h, pictureOf(made));
++        lay(made, box, {});
++    } else segment();
++    unspare(made);
++    unspare(l.fb);
++}
+ bool GlTarget::effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf)
+ {
+     auto* source = bitmap ? static_cast<GlTarget*>((Target*)bitmap->gpu) : nullptr;
+diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -11,6 +11,7 @@
+ #pragma once
+ #include "win32/d2dshim.h"
+ #include "../PrimitiveScene.h"
++#include "../Projection.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <numbers>
+@@ -146,6 +147,8 @@
+     virtual void frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend) = 0;
+     // A layer the size of `reach`, whatever the clips; popLayer blurs it as one and lays it within them and the mask
+     virtual void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) = 0;
++    // A layer the size of `reach`; popLayer lays it, within the clips, through `device` (its pixels to the frame's: Projection.h)
++    virtual void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) = 0;
+     // A card bitmap's pixels `from`, blurred by the boxes (a colour: their alpha in it - a shadow), drawn at xf, a
+     // pixel a pixel. false: the bitmap is not on the card
+     virtual bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) = 0;
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.cpp b/ooidget-native/compat/d2dshim_gl_effects.cpp
+--- a/ooidget-native/compat/d2dshim_gl_effects.cpp
++++ b/ooidget-native/compat/d2dshim_gl_effects.cpp
+@@ -115,6 +115,50 @@
+                                "  o = tinted != 0 ? vec4(colour.rgb, 1.0) * colour.a * c.a : c;\n"
+                                "}\n";
+ 
++// (a layer seen through a projection, Projection.h's `seen` on the card: a destination pixel's point back into the layer,
++// held within its pixels' centres, the coverage by the polygon's edges, and, at a hard edge of the layer, the mean of
++// a 4 x 4 of places in the pixel, those behind the eye left out; 0.001 is Projection.h's kNearest)
++const char* const kProject = HEAD "uniform sampler2D src;\n"
++                                  "uniform vec2 size, content, origin;\n"
++                                  "uniform float ss;\n"
++                                  "uniform mat3 back;\n"
++                                  "uniform vec3 edge[5];\n"
++                                  "vec2 source(vec2 d) {\n"
++                                  "  vec3 q = back * vec3(d, 1.0);\n"
++                                  "  return clamp(q.xy / q.z * ss, vec2(0.5), content - 0.5);\n"
++                                  "}\n"
++                                  "vec4 taken(vec2 d) { return texture(src, source(d) / size); }\n"
++                                  "bool before(vec2 d) { return (back * vec3(d, 1.0)).z > 0.001; }\n"
++                                  "void main() {\n"
++                                  "  vec2 d = origin + gl_FragCoord.xy;\n"
++                                  "  float left = 0.0;\n"
++                                  "  for (int i = 0; i < 5; ++i) left += 1.0 - clamp(dot(edge[i], vec3(d, 1.0)) + 0.5, 0.0, 1.0);\n"
++                                  "  float cover = clamp(1.0 - left, 0.0, 1.0);\n"
++                                  "  if (!before(d) || cover <= 0.0) { o = vec4(0.0); return; }\n"
++                                  "  vec4 c = taken(d);\n"
++                                  "  float least = c.a, most = c.a;\n"
++                                  "  for (int i = 0; i < 4; ++i) {\n"
++                                  "    vec2 at = d + vec2(float(i & 1) - 0.5, float(i >> 1) - 0.5);\n"
++                                  "    if (!before(at)) continue;\n"
++                                  "    float a = taken(at).a;\n"
++                                  "    least = min(least, a);\n"
++                                  "    most = max(most, a);\n"
++                                  "  }\n"
++                                  "  if (most - least > 64.0 / 255.0) {\n"
++                                  "    c = vec4(0.0);\n"
++                                  "    float count = 0.0;\n"
++                                  "    for (int i = 0; i < 4; ++i)\n"
++                                  "      for (int j = 0; j < 4; ++j) {\n"
++                                  "        vec2 at = d - 0.5 + (vec2(float(i), float(j)) + 0.5) / 4.0;\n"
++                                  "        if (!before(at)) continue;\n"
++                                  "        c += taken(at);\n"
++                                  "        count += 1.0;\n"
++                                  "      }\n"
++                                  "    c /= max(count, 1.0);\n"
++                                  "  }\n"
++                                  "  o = c * cover;\n"
++                                  "}\n";
++
+ GLuint compiled(GLenum kind, const char* source)
+ {
+     const GLuint s = glCreateShader(kind);
+@@ -210,7 +254,7 @@
+ }
+ bool Effects::make()
+ {
+-    const char* const sources[Count] = { kPut, kDown, kConvolve, kEarly, kGlass, kFrost, kTint };
++    const char* const sources[Count] = { kPut, kDown, kConvolve, kEarly, kGlass, kFrost, kTint, kProject };
+     for (int i = 0; i < Count; ++i) {
+         const GLuint v = compiled(GL_VERTEX_SHADER, kVertex), f = compiled(GL_FRAGMENT_SHADER, sources[i]);
+         if (!v || !f) return false;
+@@ -500,6 +544,24 @@
+     finish(face);
+     reset();
+ }
++void Effects::project(const Part& from, const ooidget_ui::projection::Projected& shown, int ss, int x, int y, int w, int h, const Picture& out)
++{
++    use(Project);
++    glDisable(GL_BLEND);
++    bind("src", 0, from.tex);
++    glUniform2f(at("size"), (float)from.texW, (float)from.texH);
++    glUniform2f(at("content"), from.w, from.h);
++    glUniform2f(at("origin"), (float)x, (float)y);
++    glUniform1f(at("ss"), (float)ss);
++    float back[9], edges[3 * ooidget_ui::projection::kEdges];
++    for (size_t i = 0; i < 9; ++i) back[i] = (float)shown.inverse[i];
++    for (size_t i = 0; i < ooidget_ui::projection::kEdges; ++i)
++        for (size_t k = 0; k < 3; ++k) edges[i * 3 + k] = (float)shown.edges[i][k];
++    glUniformMatrix3fv(at("back"), 1, GL_TRUE, back);
++    glUniform3fv(at("edge"), (GLsizei)ooidget_ui::projection::kEdges, edges);
++    pass(out, 0, 0, w, h);
++    reset();
++}
+ void Effects::shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out)
+ {
+     Level face = blurred(seen.p.tex, seen, boxes);
+diff --git a/ooidget-native/compat/d2dshim_gl_effects.h b/ooidget-native/compat/d2dshim_gl_effects.h
+--- a/ooidget-native/compat/d2dshim_gl_effects.h
++++ b/ooidget-native/compat/d2dshim_gl_effects.h
+@@ -92,11 +92,13 @@
+     void frost(Box& seen, const Frost& f, const Bend& bend, const Picture& out);
+     // What the box holds, its alpha in `colour` and blurred (a shadow), or blurred as it is (colour null), into out
+     void shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out);
++    // The layer `from` (its pixels `ss` to a pixel) seen through `shown`, over the frame's pixels x, y, w x h, into out's 0, 0
++    void project(const Part& from, const ooidget_ui::projection::Projected& shown, int ss, int x, int y, int w, int h, const Picture& out);
+ 
+ private:
+     struct Level;
+     struct Kernel;
+-    enum Shader { Put, Down, Convolve, Early, GlassFace, FrostFace, Tint, Count };
++    enum Shader { Put, Down, Convolve, Early, GlassFace, FrostFace, Tint, Project, Count };
+     struct Program {
+         GLuint id = 0;
+         std::map<std::string, GLint> uniforms;
+diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFrame_test.cpp
+--- a/ooidget-native/tests/GpuFrame_test.cpp
++++ b/ooidget-native/tests/GpuFrame_test.cpp
+@@ -13,13 +13,16 @@
+ #include "../compat/d2dshim_gl_effects.h"
+ #include "../DisplayP3.h"
+ #include <algorithm>
++#include <array>
+ #include <chrono>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <fstream>
+ #include <functional>
+ #include <memory>
+ #include <string>
++#include <utility>
+ 
+ extern int d2dshim_patchMisses;   // (d2dshim's: text patches drawn anew)
+ 
+@@ -110,15 +113,21 @@
+     CHECK(k.flatOff * 1000 <= k.flat);   // (1 in 1000 at most: a flat pixel beside a shape's edge, the fringe a pixel out)
+     CHECK(k.edgeOff * 20 <= k.edge);   // (5% at most)
+ }
+-// the frame drawn by both, and compared
+-void check(const std::string& name, const std::function<void(Canvas&)>& draw)
++// the frame drawn by both: the window's canvas (on the card where there is one), then the offscreen one's (Cairo)
++std::pair<Frame, Frame> drawnByBoth(const std::function<void(Canvas&)>& draw)
+ {
+     static offscreen::OffscreenWindow window(W, H);
+     static Canvas gpu, cpu;
+     static const bool ready = gpu.initialise(&window) && cpu.initialiseOffscreen(W, H, 96);
+     REQUIRE(ready);
+-    const Frame g = drawn(gpu, [&] { draw(gpu); }), c = drawn(cpu, [&] { draw(cpu); });
++    Frame g = drawn(gpu, [&] { draw(gpu); }), c = drawn(cpu, [&] { draw(cpu); });
+     REQUIRE(g.w == W);
++    return { std::move(g), std::move(c) };
++}
++// the frame drawn by both, and compared
++void check(const std::string& name, const std::function<void(Canvas&)>& draw)
++{
++    const auto [g, c] = drawnByBoth(draw);
+     expectAlike(name, g, c);
+ }
+ // a toolbar's toggle, as the app's: a group (a bitmap target on the card) with an SVG icon in it - rasterised the first time
+@@ -666,6 +675,29 @@
+     }
+     return g;
+ }
++// the matrix a layer turned about the vertical line x = pivot by `angle` is drawn through, an eye on that line `eye` from it
++std::array<float, 9> turnedAbout(double pivot, double angle, double eye)
++{
++    const double c = std::cos(angle), s = std::sin(angle);
++    // (T(pivot) after the turn [c 0 0; 0 1 0; -s/eye 0 1], which is after T(-pivot))
++    return { (float)(c - pivot * s / eye), 0, (float)(pivot - c * pivot + pivot * pivot * s / eye), 0, 1, 0, (float)(-s / eye), 0, (float)(1 + s * pivot / eye) };
++}
++// a card (a rounded rectangle with a square on it: hard edges inside a layer) drawn through a projection
++void turnedCard(Canvas& c, Rect r, const std::array<float, 9>& through)
++{
++    REQUIRE(c.pushProjection(through, r));
++    c.fill(r, 0x2060c0, 1, 16);
++    c.fill({ std::round(r.x + r.w * .6f), std::round(r.y + r.h * .25f), 80, 100 }, 0xffd000);   // (a square one: the two rasterisers agree on it)
++    c.popGroup();
++}
++// a disc (an ellipse's curved edge, antialiased) on a layer drawn through a projection
++void turnedDisc(Canvas& c, Rect r, const std::array<float, 9>& through)
++{
++    REQUIRE(c.pushProjection(through, r));
++    c.fill(r, 0x182030);
++    c.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w * .4f, r.h * .4f, 0xffd000);
++    c.popGroup();
++}
+ const std::array<float, 20> kAsIs{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
+ void glassPane(Canvas& c, Rect r, float radius, const Canvas::Glass& g) { c.glass(rounded(r, radius), g); }
+ void blurGroup(Canvas& c, Rect reach, float sigma, const std::function<void()>& draw, const std::vector<float>& clip = {})
+@@ -755,6 +787,29 @@
+                   REQUIRE(c.blurred(L"soft" + std::to_wstring(i), { r.x, 160, 150, 90 }, sigmas[i], [&](Rect at) { c.fill(at, 0x2040e0, 1, 16); }));
+               }
+           } },
++        { "projected",
++          [](Canvas& c) {
++              c.fill({ 0, 0, (float)W, (float)H }, 0x182030);
++              turnedCard(c, { 200, 150, 300, 200 }, turnedAbout(350, .9, 500));
++              turnedCard(c, { 520, 340, 260, 160 }, turnedAbout(650, -1.2, 400));
++              c.fade({ 0, 100, 400, 300 }, .8f);
++          } },
++        { "projected-blurred",
++          [](Canvas& c) {
++              // (a card turned inside a blur inside a clip: what it shows beyond the clip is blurred into the clip's edge, as the blur's own pixels)
++              c.fill({ 0, 0, (float)W, (float)H }, 0x182030);
++              c.clip({ 260, 140, 200, 150 });
++              blurGroup(c, { 120, 100, 500, 330 }, 6, [&] { turnedCard(c, { 200, 150, 300, 200 }, turnedAbout(350, .9, 500)); });
++              c.unclip();
++          } },
++        { "projected-edge",
++          [](Canvas& c) {
++              // (hung off the left, the right and the bottom of the window, and turned so that what was off it is seen on it)
++              c.fill({ 0, 0, (float)W, (float)H }, 0x182030);
++              turnedCard(c, { -150, 100, 400, 200 }, turnedAbout(50, 1.2, 400));
++              turnedCard(c, { 820, 60, 300, 200 }, turnedAbout(970, 1.1, 500));
++              turnedCard(c, { 400, 480, 300, 300 }, turnedAbout(550, .9, 500));
++          } },
+         { "nested",
+           [](Canvas& c) {
+               REQUIRE(c.pushGroup(0, { 0, 0, (float)W, (float)H }));
+@@ -1100,3 +1155,45 @@
+     const size_t at = (size_t)230 * W + 300;
+     CHECK(channelDiff(a[at], p[at]) > 8);
+ }
++
++// A layer is kept as far as the window's edge was cut it when it lay off the window, and what was off it, turned onto it,
++// was lost. Here a card hangs 150 off the left of the window and is turned about its middle: its left part is seen on the
++// window, from x 1 to 34, on the CPU and on the card alike.
++TEST_CASE("GPU frames: a layer turned near the window's edge keeps what lay off the window", "[gpu][projection]")
++{
++    const auto [g, c] = drawnByBoth([](Canvas& canvas) {
++        canvas.fill({ 0, 0, (float)W, (float)H }, 0x182030);
++        turnedCard(canvas, { -150, 100, 400, 200 }, turnedAbout(50, 1.2, 400));
++    });
++    for (const Frame* f : { &g, &c }) {
++        const auto at = [&](unsigned x, unsigned y) { return f->px[(size_t)y * f->w + x]; };
++        // (blue, the card's own: its part that was off the window, at x 15; and none of it beyond the card's turned edge)
++        const uint32_t seen = at(15, 150), beyond = at(220, 150), above = at(15, 60);
++        INFO("the card's part from off the window: " << std::hex << seen << ", past its far edge " << beyond << ", above it " << above);
++        CHECK((seen & 255) > 150);
++        CHECK((seen & 255) > ((seen >> 16) & 255) + 60);
++        CHECK(beyond == above);
++    }
++}
++
++// The curved edge of a disc is antialiased differently by the card and by Cairo even with no projection (an ellipse's edge
++// pixels differ by up to kEllipseEdge between them), so a disc is compared with its interior as close as everywhere else
++// and its edge pixels within that bound: the card's four by four of places in an edge pixel is taken on a curved edge here.
++TEST_CASE("GPU frames: a disc turned in space matches the CPU's but for its antialiased edge", "[gpu][projection]")
++{
++    constexpr int kEllipseEdge = 43;
++    const auto [g, c] = drawnByBoth([](Canvas& canvas) {
++        canvas.fill({ 0, 0, (float)W, (float)H }, 0x101820);
++        turnedDisc(canvas, { 200, 150, 300, 200 }, turnedAbout(350, .9, 500));
++        turnedDisc(canvas, { 520, 340, 260, 260 }, turnedAbout(650, -1.2, 400));
++    });
++    keep("projected-disc.gpu", g);
++    keep("projected-disc.cpu", c);
++    const Compared k = compare(g, c);
++    int worst = 0;
++    for (size_t i = 0; i < g.px.size(); ++i) worst = std::max(worst, channelDiff(g.px[i], c.px[i]));
++    INFO(k.flatOff << " of " << k.flat << " flat pixels off by more than 2, worst of all " << worst);
++    CHECK(k.flat > 0);
++    CHECK(k.flatOff * 1000 <= k.flat);
++    CHECK(worst <= kEllipseEdge);
++}
+diff --git a/ooidget-native/tests/Projection_test.cpp b/ooidget-native/tests/Projection_test.cpp
+new file mode 100644
+--- /dev/null
++++ b/ooidget-native/tests/Projection_test.cpp
+@@ -0,0 +1,214 @@
++// Projection.h (a layer's picture seen through a projective transform, host/patches/13): where a box lands, the part of it
++// before the eye, the pixels the sampler finds, and the numbers that are not numbers.
++#include "../Projection.h"
++#include <algorithm>
++#include <catch2/catch_test_macros.hpp>
++#include <catch2/matchers/catch_matchers_floating_point.hpp>
++#include <cmath>
++#include <limits>
++#include <vector>
++
++using namespace ooidget_ui::projection;
++using Catch::Matchers::WithinAbs;
++
++namespace {
++constexpr Matrix kIdentity{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
++constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
++constexpr double kInf = std::numeric_limits<double>::infinity();
++
++// A plane turned about the vertical axis through x = cx by `angle`, an eye on that axis `eye` from the plane: the matrix a
++// view turned in space is drawn through.
++Matrix turned(double angle, double cx, double eye)
++{
++    const double c = std::cos(angle), s = std::sin(angle);
++    const Matrix turn{ c, 0, 0, 0, 1, 0, -s / eye, 0, 1 };
++    return then(then({ 1, 0, -cx, 0, 1, 0, 0, 0, 1 }, turn), { 1, 0, cx, 0, 1, 0, 0, 0, 1 });
++}
++
++uint32_t pixel(uint8_t a, uint8_t r, uint8_t g, uint8_t b) { return (uint32_t)a << 24 | (uint32_t)r << 16 | (uint32_t)g << 8 | b; }
++
++// a w x h layer of red whose alpha is 0 outside a disc (hard edges in every direction) and varies inside it along x, so that
++// the bilinear fetches have something to tell apart
++std::vector<uint32_t> disc(int w, int h)
++{
++    std::vector<uint32_t> out((size_t)w * h);
++    for (int y = 0; y < h; ++y)
++        for (int x = 0; x < w; ++x) {
++            const double dx = x + .5 - w / 2.0, dy = y + .5 - h / 2.0;
++            out[(size_t)y * w + x] = std::hypot(dx, dy) < std::min(w, h) / 2.0 - 3 ? pixel(255, (uint8_t)(x * 255 / w), (uint8_t)(y * 255 / h), 40) : 0;
++        }
++    return out;
++}
++
++// every pixel `seen` makes in the polygon's box widened by two, against what the sampler makes: how many differ
++int differing(const std::vector<uint32_t>& pixels, int w, int h, int stride, const Projected& shown)
++{
++    Sampler sampler({ pixels.data(), w, h, stride }, shown);
++    const int x0 = (int)std::floor(std::max(shown.left, -400.)) - 2, x1 = (int)std::ceil(std::min(shown.right, 600.)) + 2;
++    const int y0 = (int)std::floor(std::max(shown.top, -400.)) - 2, y1 = (int)std::ceil(std::min(shown.bottom, 600.)) + 2;
++    std::vector<uint32_t> row((size_t)(x1 - x0));
++    int count = 0;
++    for (int y = y0; y < y1; ++y) {
++        sampler.row(y, x0, x1, row.data());
++        for (int x = x0; x < x1; ++x)
++            if (row[(size_t)(x - x0)] != seen({ pixels.data(), w, h, stride }, shown, x, y)) ++count;
++    }
++    return count;
++}
++}
++
++TEST_CASE("a box turned about its middle lands where the formula puts it", "[projection]")
++{
++    const Matrix m = turned(0.5, 100, 400);
++    const auto shown = make(m, 0, 0, 200, 100);
++    REQUIRE(shown);
++    const auto left = apply(m, 0, 0), right = apply(m, 200, 0), leftDown = apply(m, 0, 100), rightDown = apply(m, 200, 100);
++    REQUIRE((left && right && leftDown && rightDown));
++    CHECK(shown->left == std::min(left->x, leftDown->x));
++    CHECK(shown->right == std::max(right->x, rightDown->x));
++    CHECK(rightDown->y - right->y != leftDown->y - left->y);   // (one side is nearer the eye, so taller)
++    const auto middle = apply(m, 100, 50);
++    REQUIRE(middle);
++    CHECK(coverage(*shown, middle->x, middle->y) == 1);
++    CHECK(coverage(*shown, left->x - 3, middle->y) == 0);
++    // (back into the layer: the middle goes to the middle, and its pixels are counted from its corner)
++    const auto home = back(shown->inverse, middle->x, middle->y);
++    REQUIRE(home);
++    CHECK_THAT(home->x, WithinAbs(100, 1e-6));
++    CHECK_THAT(home->y, WithinAbs(50, 1e-6));
++}
++
++TEST_CASE("the inverse of a matrix is its inverse, and a singular one has none", "[projection]")
++{
++    const Matrix m = turned(0.7, 30, 120);
++    const auto inv = inverse(m);
++    REQUIRE(inv);
++    const Matrix one = then(m, *inv);
++    for (size_t i = 0; i < 9; ++i) CHECK_THAT(one[i], WithinAbs(kIdentity[i], 1e-9));
++    CHECK(!inverse({ 1, 0, 0, 2, 0, 0, 0, 0, 1 }));
++}
++
++TEST_CASE("the part of a box before the eye is what is seen, and the plane is cut at the divisor kNearest", "[projection]")
++{
++    // (the plane turned far, the eye at 80: the far corners are behind it)
++    const Matrix m = turned(1.4, 0, 80);
++    CHECK(!apply(m, 160, 0));
++    CHECK(apply(m, 10, 0));
++    const Polygon part = seenPart(m, 0, 0, 160, 100);
++    REQUIRE(part.count == 4);   // (two corners stay, and two more where the plane is cut)
++    const auto shown = make(m, 0, 0, 160, 100);
++    REQUIRE(shown);
++    CHECK(shown->right > 1000);   // (the cut is where the divisor is a thousandth: far off)
++    // (the corners that were cut away are on the plane's cut: the divisor there is kNearest)
++    for (size_t i = 0; i < part.count; ++i) CHECK(std::isfinite(part.corner[i].x));
++    // (one corner behind: five corners; a box wholly before the eye: its four)
++    CHECK(seenPart(turned(0.3, 0, 80), 0, 0, 160, 100).count == 4);
++    const Matrix oneBehind{ 1, 0, 0, 0, 1, 0, -0.01, 0, 1 };   // (the divisor is 1 - x / 100: behind from x = 100)
++    CHECK(seenPart(oneBehind, 0, 0, 120, 100).count == 4);
++    const Matrix corner{ 1, 0, 0, 0, 1, 0, -0.01, -0.01, 1.5 };   // (a corner of the box only)
++    CHECK(seenPart(corner, 0, 0, 100, 100).count == 5);
++}
++
++TEST_CASE("a box wholly behind the eye, or at the horizon, shows nothing", "[projection]")
++{
++    const Matrix behind{ 1, 0, 0, 0, 1, 0, 0, 0, -1 };
++    CHECK(!make(behind, 0, 0, 10, 10));
++    CHECK(seenPart(behind, 0, 0, 10, 10).count == 0);
++    const Matrix horizon{ 1, 0, 0, 0, 1, 0, 0, 0, 0 };
++    CHECK(!make(horizon, 0, 0, 10, 10));
++    CHECK(back(kIdentity, 0, 0));
++    CHECK(!back({ 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 3, 3));   // (the divisor of a point of the destination: none)
++}
++
++TEST_CASE("numbers that are not numbers are not seen", "[projection]")
++{
++    CHECK(!make(kIdentity, kNaN, 0, 10, 10));
++    CHECK(!make(kIdentity, 0, 0, kInf, 10));
++    CHECK(!make({ 1, 0, kNaN, 0, 1, 0, 0, 0, 1 }, 0, 0, 10, 10));
++    CHECK(!make({ 1, 0, kInf, 0, 1, 0, 0, 0, 1 }, 0, 0, 10, 10));
++    CHECK(!make({ kInf, 0, 0, 0, 1, 0, 0, 0, 1 }, 0, 0, 10, 10));
++    CHECK(!apply({ 1, 0, 0, 0, 1, 0, 0, 0, kNaN }, 1, 1));
++    CHECK(!apply({ 1, 0, 0, 0, 1, 0, 0, 0, kInf }, 1, 1));
++    CHECK(!apply(kIdentity, kNaN, 1));
++    CHECK(!apply(kIdentity, 1, kInf));
++    CHECK(!inverse({ kNaN, 0, 0, 0, 1, 0, 0, 0, 1 }));
++    CHECK(!inverse({ 1, 0, 0, 0, 1, 0, 0, 0, kInf }));
++    CHECK(!back({ 1, 0, 0, 0, 1, 0, 0, 0, kNaN }, 1, 1));
++    CHECK(seenPart({ 1, 0, kNaN, 0, 1, 0, 0, 0, 1 }, 0, 0, 10, 10).count == 0);
++    CHECK(seenPart(kIdentity, 0, kNaN, 10, 10).count == 0);
++}
++
++TEST_CASE("a box seen edge-on shows nothing", "[projection]")
++{
++    CHECK(!make(turned(1.5707963267948966, 100, 400), 0, 0, 200, 100));
++    CHECK(!make({ 1, 0, 0, 0, 0, 0, 0, 0, 1 }, 0, 0, 10, 10));   // (flattened to a line)
++}
++
++TEST_CASE("the coverage of a sliver is its width, not a quarter of a pixel", "[projection]")
++{
++    // (a box seen nearly edge-on: 0.4 of a pixel wide, from x = 50.3 to 50.7)
++    const Matrix m{ 0.002, 0, 50.3, 0, 1, 0, 0, 0, 1 };
++    const auto sliver = make(m, 0, 0, 200, 40);
++    REQUIRE(sliver);
++    CHECK_THAT(coverage(*sliver, 50.5, 20), WithinAbs(0.4, 1e-9));
++    // (an edge along the pixels: the distance to it, a pixel across it ramping over one)
++    const auto square = make(kIdentity, 10, 10, 20, 20);
++    REQUIRE(square);
++    CHECK_THAT(coverage(*square, 20, 20), WithinAbs(1.0, 1e-9));
++    CHECK_THAT(coverage(*square, 20, 10.5), WithinAbs(1.0, 1e-9));
++    CHECK_THAT(coverage(*square, 20, 10), WithinAbs(0.5, 1e-9));
++    CHECK_THAT(coverage(*square, 20, 9.5), WithinAbs(0.0, 1e-9));
++    CHECK_THAT(coverage(*square, 5, 20), WithinAbs(0.0, 1e-9));
++}
++
++TEST_CASE("a layer is seen as its pixels where the matrix is the identity, and bilinear between them", "[projection]")
++{
++    const int w = 8, h = 8;
++    std::vector<uint32_t> layer((size_t)w * h, pixel(255, 40, 80, 120));
++    const auto shown = make(kIdentity, 0, 0, w, h);
++    REQUIRE(shown);
++    const Layer all{ layer.data(), w, h, w };
++    CHECK(seen(all, *shown, 3, 4) == pixel(255, 40, 80, 120));
++    CHECK(seen(all, *shown, -1, 4) == 0);
++    CHECK(seen(all, *shown, 8, 4) == 0);
++    // (half a pixel over: the mean of two neighbours)
++    layer[(size_t)4 * w + 3] = pixel(255, 100, 100, 100);
++    const auto moved = make({ 1, 0, .5, 0, 1, 0, 0, 0, 1 }, 0, 0, w, h);
++    REQUIRE(moved);
++    CHECK(((seen(all, *moved, 3, 4) >> 16) & 255) == 70);   // (halfway from 40 to 100)
++}
++
++TEST_CASE("the sampler finds the pixels `seen` does, for a layer with hard edges and a view turned any way", "[projection]")
++{
++    const int w = 120, h = 90;
++    const std::vector<uint32_t> layer = disc(w, h);
++    for (const double angle : { 0.0, 0.5, -1.1, 1.45 }) {
++        const auto shown = make(turned(angle, 60, 150), 0, 0, w, h);
++        REQUIRE(shown);
++        INFO("angle " << angle);
++        CHECK(differing(layer, w, h, w, *shown) == 0);
++    }
++    // (turned past the eye: the near plane cuts the polygon, and the layer is cut to where it is)
++    const auto door = make(turned(1.4, 0, 80), 0, 0, w, h);
++    REQUIRE(door);
++    CHECK(differing(layer, w, h, w, *door) == 0);
++    // (a layer in a wider surface: its rows are further apart than they are long, and its pixels are the same)
++    std::vector<uint32_t> wide((size_t)(w + 17) * h, 0xdeadbeef);
++    for (int y = 0; y < h; ++y) std::copy_n(layer.begin() + (size_t)y * w, w, wide.begin() + (size_t)y * (w + 17));
++    const auto turnedWide = make(turned(0.5, 60, 150), 0, 0, w, h);
++    REQUIRE(turnedWide);
++    CHECK(differing(wide, w, h, w + 17, *turnedWide) == 0);
++}
++
++TEST_CASE("a layer of one alpha is sampled without the hard-edge search, and an edge is still found", "[projection]")
++{
++    const int w = 64, h = 64;
++    std::vector<uint32_t> whole((size_t)w * h, pixel(255, 10, 20, 30));
++    const auto shown = make(turned(0.6, 32, 100), 0, 0, w, h);
++    REQUIRE(shown);
++    CHECK(differing(whole, w, h, w, *shown) == 0);
++    // (half of it transparent: the line between them is a hard edge in the picture, in the middle of the polygon)
++    for (int y = 0; y < h; ++y)
++        for (int x = w / 2; x < w; ++x) whole[(size_t)y * w + x] = 0;
++    CHECK(differing(whole, w, h, w, *shown) == 0);
++}

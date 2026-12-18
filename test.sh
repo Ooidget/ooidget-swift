@@ -46,6 +46,8 @@ fi
 # glass in a real window, on the CPU and by OpenGL ES, under a headless compositor
 if command -v cage >/dev/null; then
     with_timeout tools/gl_glass.sh
+    # views turned in space, on the CPU and on the card (a projected picture; host/patches/13)
+    with_timeout tools/gl_rotation3d.sh
 else
     echo "test.sh: glass in a window (on the graphics card's path too) is not tried: it needs cage" >&2
 fi

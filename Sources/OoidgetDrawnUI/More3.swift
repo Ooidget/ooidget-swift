@@ -49,9 +49,6 @@ extension View {
         }
     }
     public func coordinateSpace(_ name: NamedCoordinateSpace) -> some View { environment(changing: { _ in }) }
-    public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), perspective: CGFloat)
-        -> some View
-    { rotationEffect(angle) }
 
     /// `action` with what the view's size comes to, the first frame and each time it changes.
     public func onGeometryChange<T: Equatable>(

@@ -198,9 +198,8 @@ extension View {
         wrapped { node, context in
             let scale = context.mover("scale").value(Double(scale))
             return AroundNode(node) { node, rect, canvas in
-                canvas.painter.pushTransform(scale: scale, around: CGPoint(x: rect.midX, y: rect.midY))
-                node.place(rect, &canvas)
-                canvas.painter.popTransform()
+                let (x, y) = (Double(rect.midX), Double(rect.midY))
+                canvas.transformed((scale, 0, 0, scale, x * (1 - scale), y * (1 - scale))) { node.place(rect, &$0) }
             }
         }
     }
@@ -229,6 +228,11 @@ extension View {
                     // (fitted around the glass of the Welcome window: the radius is the Gaussian's standard deviation)
                     canvas.outside(outline) {
                         $0.painter.shadow(outline.path, cast, sigma: shape[0], dx: shape[1], dy: shape[2])
+                    }
+                } else if let outline = (node as? TurnedNode)?.outline(of: rect) {
+                    // (a view turned in space casts the shadow of the box where it is seen: none where none of it is)
+                    if !outline.verbs.isEmpty {
+                        canvas.painter.shadow(outline, cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
                     }
                 } else {
                     // (the shadow of the view's box, not of its outline)

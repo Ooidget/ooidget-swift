@@ -17,6 +17,9 @@ enum Drawn: Equatable, CustomStringConvertible {
     case glass(Shape, [Float])
     case pushBlur(CGRect, sigma: Float)
     case popBlur
+    /// What follows is seen through the 3 x 3 matrix, row-major; the area is all it can reach.
+    case pushProject(CGRect, matrix: [Float])
+    case popProject
 
     struct Shape: Equatable {
         var evenOdd: Bool
@@ -61,6 +64,8 @@ enum Drawn: Equatable, CustomStringConvertible {
         case .glass(let s, let numbers): "glass \(s.box) \(numbers)"
         case .pushBlur(let area, let sigma): "pushBlur \(area) \(sigma)"
         case .popBlur: "popBlur"
+        case .pushProject(let area, let matrix): "pushProject \(area) \(matrix)"
+        case .popProject: "popProject"
         }
     }
 
@@ -144,6 +149,11 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
                 found.append(.pushBlur(area, sigma: number()))
             case 15: found.append(.popBlur)
+            case 16:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                found.append(.pushProject(area, matrix: (0..<9).map { _ in number() }))
+            case 17: found.append(.popProject)
             default: fatalError("not a command")
             }
         }

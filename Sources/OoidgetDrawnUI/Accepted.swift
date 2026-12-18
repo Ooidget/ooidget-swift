@@ -105,9 +105,7 @@ extension View {
                 if radians == 0 { return node.place(rect, &canvas) }
                 let (c, s) = (cos(radians), sin(radians))
                 let (x, y) = (Double(rect.midX), Double(rect.midY))
-                canvas.painter.pushTransform((c, s, -s, c, x - c * x + s * y, y - s * x - c * y))
-                node.place(rect, &canvas)
-                canvas.painter.popTransform()
+                canvas.transformed((c, s, -s, c, x - c * x + s * y, y - s * x - c * y)) { node.place(rect, &$0) }
             }
         }
     }

@@ -14,6 +14,12 @@ import OoidgetCoreGraphics
     let interaction: Interaction
     let size: CGSize
     private var clips: [CGRect] = []
+    /// Where a point of the window is in the space being placed in: not the identity inside a view that is scaled, turned
+    /// or seen in perspective, where the parts placed take input where they are seen.
+    private var windowToLocal = Projection.identity
+    /// What the clips applied outside every scale and turn leave of the window: a part inside one takes no input beyond
+    /// it, though `clips` holds the box of it as the part's space has it, which can reach past the clip's own outline.
+    private var windowVisible: CGRect?
     var layer = 0
     /// Set while a selected row is drawn: the ink its words take.
     var emphasis: _RGBA?
@@ -100,29 +106,102 @@ import OoidgetCoreGraphics
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
 
+    /// What is drawn by `draw` is put through a transform of the plane (a scale, a turn), as are the parts it places.
+    mutating func transformed(
+        _ t: (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double), _ draw: (inout PaintCanvas) -> Void
+    ) {
+        painter.pushTransform(t)
+        following(Projection(CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty)), draw)
+        painter.popTransform()
+    }
+
+    /// What is drawn by `draw` is seen through a projection (a view turned in space, in perspective), as are the parts it
+    /// places: input reaches them where they are seen.
+    mutating func projected(_ projection: Projection, _ draw: (inout PaintCanvas) -> Void) {
+        // (no perspective in it, as when a view is only scaled by an anchor in front of it: a transform of the plane, which
+        //  the host draws directly, not as a picture seen through a matrix)
+        let m = projection.matrix
+        if m[6] == 0, m[7] == 0, m[8] > Projection.nearest {
+            return transformed((m[0] / m[8], m[3] / m[8], m[1] / m[8], m[4] / m[8], m[2] / m[8], m[5] / m[8]), draw)
+        }
+        painter.pushProjection(projection)
+        following(projection, draw)
+        painter.popProjection()
+    }
+
+    private mutating func following(_ projection: Projection, _ draw: (inout PaintCanvas) -> Void) {
+        let before = windowToLocal
+        // (a transform that does not turn back shows nothing there: no point of the window is in it)
+        let back = projection.inverted() ?? Projection([0, 0, 1e9, 0, 0, 1e9, 0, 0, 1])
+        windowToLocal = before.then(back)
+        // (what is visible is kept in the space being placed in, as the boxes cut to it are: a box of that space against
+        //  the outer one's would be cut where it is not)
+        clips.append(Self.bounds(of: visible, through: back))
+        draw(&self)
+        clips.removeLast()
+        windowToLocal = before
+    }
+
+    /// The box that holds `rect` as `projection` puts it; the whole plane when a corner of it has no place.
+    private static func bounds(of rect: CGRect, through projection: Projection) -> CGRect {
+        let corners = [
+            CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+            CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
+        ].compactMap { projection.apply($0) }
+        guard corners.count == 4, corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
+            return CGRect(x: -1e9, y: -1e9, width: 2e9, height: 2e9)
+        }
+        let xs = corners.map(\.x)
+        let ys = corners.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    /// Cuts `windowVisible` to a clip placed at `rect`, in the window's own space or one only scaled, moved or turned in
+    /// the plane from it (there the box of the clip as the window sees it: exact for a scale, wider for a turn); a clip in
+    /// a space seen in perspective leaves it as it is. Returns what it was.
+    private mutating func narrowWindowVisible(to rect: CGRect) -> CGRect? {
+        let before = windowVisible
+        let m = windowToLocal.matrix
+        if windowToLocal == .identity {
+            windowVisible = (before ?? visible).intersection(rect)
+        } else if m[6] == 0, m[7] == 0, let toWindow = windowToLocal.inverted() {
+            let seen = Self.bounds(of: rect, through: toWindow)
+            windowVisible = (before ?? Self.bounds(of: visible, through: toWindow)).intersection(seen)
+        }
+        return before
+    }
+
     mutating func clipped(
         _ rect: CGRect, radius: Double = 0, continuous: Bool = false, _ draw: (inout PaintCanvas) -> Void
     ) {
+        let outer = narrowWindowVisible(to: rect)
         clips.append(visible.intersection(rect))
         painter.clip(.rounded(rect, radius, continuous: continuous))
         draw(&self)
         painter.unclip()
         clips.removeLast()
+        windowVisible = outer
     }
 
     /// What is drawn is cut to an outline, which lies in `rect`.
     mutating func clipped(to outline: Path, in rect: CGRect, _ draw: (inout PaintCanvas) -> Void) {
+        let outer = narrowWindowVisible(to: rect)
         clips.append(visible.intersection(rect))
         painter.clip(ListPath(cgPath: outline.cgPath))
         draw(&self)
         painter.unclip()
         clips.removeLast()
+        windowVisible = outer
     }
 
     mutating func region(_ id: String, _ rect: CGRect, _ change: (inout Region) -> Void) {
         let shown = visible.intersection(rect)
         guard !shown.isNull, shown.width > 0, shown.height > 0 else { return }
         var region = Region(id: id, rect: shown, frame: rect, layer: layer)
+        if windowToLocal != .identity {
+            region.unmap = windowToLocal
+            region.windowVisible = windowVisible
+        }
         change(&region)
         regions.append(region)
     }

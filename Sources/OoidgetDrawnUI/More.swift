@@ -140,9 +140,6 @@ extension View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
     }
     public func imageScale(_ scale: ImageScale) -> some View { environment(changing: { _ in }) }
-    public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat)) -> some View {
-        rotationEffect(angle)
-    }
     public func accessibilityHidden(_ hidden: Bool) -> some View { environment(changing: { _ in }) }
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
         environment(changing: { _ in })

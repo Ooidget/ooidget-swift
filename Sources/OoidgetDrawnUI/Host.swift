@@ -44,6 +44,8 @@ public struct RenderedFrame {
     private var layers = 0
     private var escapes: [@MainActor () -> Void] = []
     private var captured: Region?
+    /// The last point in the pressed part's own space that its handlers were given, which a release behind the eye is told.
+    private var lastLocal: CGPoint?
     private var saidUnsettled = false
     private var rendering = false
     /// Whether state or an observed object changed since the last frame was begun.
@@ -432,7 +434,7 @@ public struct RenderedFrame {
     /// The regions under a point, topmost first, down to the first that blocks.
     private func under(_ point: CGPoint) -> [Region] {
         var found: [Region] = []
-        for region in regions.reversed() where region.rect.contains(point) {
+        for region in regions.reversed() where region.contains(point) {
             found.append(region)
             if region.blocks { break }
         }
@@ -443,7 +445,7 @@ public struct RenderedFrame {
         interaction.pointer = point
         let now = under(point)
         let ids = Set(now.map(\.id))
-        for region in now where region.moved != nil { region.moved?(point) }
+        for region in now { if let moved = region.moved, let at = region.local(point) { moved(at) } }
         guard ids != interaction.hovered else { return }
         let before = interaction.hovered
         interaction.hovered = ids
@@ -472,6 +474,7 @@ public struct RenderedFrame {
         interaction.tooltip = nil
         let hit = under(point).first { $0.down != nil || $0.press != nil || $0.blocks }
         captured = hit
+        lastLocal = nil
         interaction.pressed = hit?.id
         // (a click elsewhere takes the focus from a field; buttons do not take it)
         if let hit, hit.keys != nil {
@@ -480,17 +483,32 @@ public struct RenderedFrame {
             // (a press on nothing that does anything gives the keys to the focusable view around it, if there is one)
             interaction.focus = under(point).first { $0.keys != nil }?.id
         }
-        hit?.down?(point)
+        // (where the press is on the part is kept whatever it handles, for an up that ends behind the eye)
+        if let hit, let at = hit.local(point) {
+            lastLocal = at
+            hit.down?(at)
+        }
         changed?()
         return hit != nil
     }
 
+    /// The pressed part as the frame last rendered has it: a view that turns or moves during the drag is followed, not
+    /// taken as it was at the press. The press's own if the part is gone.
+    private func current(_ pressed: Region) -> Region {
+        guard let now = regions.last(where: { $0.id == pressed.id }) else { return pressed }
+        var part = pressed
+        part.unmap = now.unmap
+        part.windowVisible = now.windowVisible
+        return part
+    }
+
     private func up(_ point: CGPoint) -> Bool {
         hover(point)
-        let pressed = captured
+        let pressed = captured.map(current)
         captured = nil
         interaction.pressed = nil
-        pressed?.up?(point)
+        // (a release behind the eye still ends the press, at the last point the part was given)
+        if let pressed, let up = pressed.up { up(pressed.local(point) ?? lastLocal ?? point) }
         // (the part as the last frame has it, if it is still the one under the pointer: its action is the view's as it
         //  is now, and a part gone or covered since the press does nothing)
         if let pressed, let now = under(point).first(where: { $0.press != nil || $0.blocks }), now.id == pressed.id {
@@ -604,7 +622,14 @@ public struct RenderedFrame {
         switch event {
         case .move(let x, let y, _, _, _):
             hover(CGPoint(x: x, y: y))
-            captured?.drag?(CGPoint(x: x, y: y))
+            let point = CGPoint(x: x, y: y)
+            if let captured {
+                let part = current(captured)
+                if let at = part.local(point) {
+                    lastLocal = at
+                    part.drag?(at)
+                }
+            }
             return captured != nil
         case .down(let x, let y, _, _, _): return down(CGPoint(x: x, y: y))
         case .up(let x, let y, _, _, _): return up(CGPoint(x: x, y: y))

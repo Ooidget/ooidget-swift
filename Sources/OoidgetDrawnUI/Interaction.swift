@@ -1,5 +1,6 @@
 import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 import OoidgetUTType
 
 /// A field's editing as the person left it: the caret and where the selection began, in characters.
@@ -84,7 +85,9 @@ struct Region {
     /// The release of a press that began here, wherever the pointer is then.
     var up: (@MainActor (CGPoint) -> Void)?
     var hover: (@MainActor (Bool) -> Void)?
-    /// The pointer at each move while it is over the part, in the window's space.
+    /// The pointer at each move while it is over the part. Like `down`, `drag` and `up`, its handlers are given points
+    /// in the part's own space, which is the window's but inside a view that is scaled or turned. `context` and `scroll`
+    /// are not: `context` is given window points (a menu opens where the pointer is).
     var moved: (@MainActor (CGPoint) -> Void)?
     var context: (@MainActor (CGPoint) -> Void)?
     var scroll: (@MainActor (Double, Double) -> Bool)?
@@ -95,6 +98,25 @@ struct Region {
     var native: NSView?
     /// The presentation it is in: 0 the window itself.
     var layer = 0
+    /// Where a point of the window is in the space `rect` and `frame` are in, for a part in a view that is scaled, turned
+    /// or seen in perspective: nil for one that is not.
+    var unmap: Projection?
+    /// What the clips outside the scale or turn leave of the window, which a point must also be in; nil for none.
+    var windowVisible: CGRect?
+
+    /// Where a point of the window is on the part, in the space `rect` is in: what its handlers are given. nil: behind the
+    /// eye of a view turned in space, where no point of the part is.
+    func local(_ point: CGPoint) -> CGPoint? {
+        guard let unmap else { return point }
+        return unmap.apply(point)
+    }
+
+    /// Whether a point of the window is on the part, where it is seen.
+    func contains(_ point: CGPoint) -> Bool {
+        guard let unmap else { return rect.contains(point) }
+        if let windowVisible, !windowVisible.contains(point) { return false }
+        return unmap.apply(point).map { rect.contains($0) } ?? false
+    }
 }
 
 /// A part that can have the keyboard focus.

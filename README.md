@@ -250,7 +250,7 @@ its imports are not looked for: what it throws at its top level, and an unknown 
 
 ## Host patches
 
-Three patches to ooidget-native, for calls its host does not have yet. They apply, with no fuzz and in the order of
+Patches to ooidget-native, for calls its host does not have yet. They apply, with no fuzz and in the order of
 their names, to **ooidget-native `44a3513`** on top of **ooidget-core `b929ead`**; a later commit of either may need
 them regenerated (`host/patched.sh` stops with the patch that no longer fits). `host/patched.sh <folder>` exports the
 two checkouts' `HEAD` there and applies them, and the host is configured with
@@ -334,6 +334,35 @@ the host has it.
   there first and back after, as that patch's first version did on every canvas, on the CPU and on the card. The card's blur
   keeps the CPU's three boxes up to a standard deviation of 24 pixels (it did to 10), so a popover's blurs, which the
   half-size Gaussian missed by up to 22 of 255, match the CPU's within 1 (9 at a single pixel).
+- **`13-projective-picture`**: draw commands for a picture seen through a projective transform (`pushProject`,
+  `popProject`: what a view turned in space, `rotation3DEffect`, is drawn through). What is drawn between them is one
+  picture, kept in a layer the size of the area it reaches (the list says it, as a blurred group's), and laid over what is
+  under it through the 3 x 3 matrix, with the clips, opacity, blurs and glass round it applying to the result as to any
+  group. The layer is not cut at the window's edge: what lies off the window is drawn as far as the window can see of it
+  once it is turned (never past half a window beyond each side), so a card turned near the edge keeps its far side. A
+  destination pixel is taken back through the inverse into the layer (`ooidget-native/Projection.h`, one set of numbers for
+  both paths) and read with a bilinear fetch of the layer's pixel centres; its coverage comes from the distances to the
+  edges of the polygon the box lands on (up to five), so an edge along the pixels is antialiased exactly, a sliver thinner
+  than a pixel is as faint as it is wide, and a pixel at a corner is up to a quarter too faint. Where the layer has a hard
+  edge (its alpha leaps by more than a quarter between the pixel's middle and corners) the pixel is the mean of 4 x 4
+  places in it, as a minified or edge-on picture would otherwise be lighter or darker than its area. The CPU walks only
+  the pixels within the polygon, the window and the clips, and looks for a hard edge only where the layer's alpha, kept as
+  a range for each 4 x 4 block of it, says that one could be (the same pixels as looking everywhere: `Projection_test.cpp`
+  compares them); the card draws the polygon's box as one pass (`kProject`, the same maths per fragment: every
+  fragment's point is the exact perspective-correct one, as interpolated texture coordinates over a quad would be, with no
+  seam where two triangles meet), into a texture it lays like a blurred group's. The plane is cut where its divisor is
+  1e-3, as Core Animation cuts it at the eye, and the part before the eye is drawn (a door turned past the eye shows what
+  is in front of it, out to the window's edge); what is wholly behind the eye, or seen edge-on, or has a matrix that does not
+  turn back, shows nothing; there is no affine stand-in. A canvas that cannot make a group draws what follows as it is.
+  The card's frame is within 8 of 255 levels of the CPU's, on 99.9% of the pixels and at the worst, over turned cards
+  (some hung off the window, with a square of another colour on them: `GpuFrame_test.cpp`). What it costs: the median time to
+  draw and present a frame of Welcome while the carousel moves (`tasks/linux/glass-timing`, about 200 frames on the card
+  and 70 to 80 on the CPU a run), 58.5 ms with the patch as it was and 48.4 now on the CPU, and 2.1 ms then and
+  2.1 now on an RTX 5080 (in an earlier run of the same harness, without the patch 44.6 ms and with its first version
+  53.5). What only the card does (the `kProject` pass, the layer kept per surface, the groups it isolates) is proved by
+  `GpuFrame_test`'s `projected`, `projected-edge` and `projected-blurred` scenes and its disc case, CPU and card compared;
+  the CPU's side by `Projection_test` and by tango's oracle, which draws on the CPU only. A view turned with no
+  perspective is an affine transform and is drawn as one (`pushTransform`), not resampled.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -394,6 +423,12 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
   toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
   dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; light and dark.
+- **Turned in space:** `rotation3DEffect` about any axis, anchor and `anchorZ`, with `perspective` as SwiftUI has it
+  (measured on the Mac to a fiftieth of a point: the plane is turned about the anchor and seen by an eye on the axis
+  through it, the longer side of the view over `perspective` away; 0 is none), as a projected picture
+  ([patch 13](#host-patches)), so it blurs, fades, clips and casts a shadow like the rest. Clicks and hovers reach it where it is
+  seen, and so what is inside a `scaleEffect` or `rotationEffect`. A shadow after the turn is that of the box where it
+  is seen. A view turned past a quarter turn is seen from behind, mirrored.
 - **Animation:** `withAnimation`, `.animation(_:value:)` and `.transaction`; timing curves, springs and
   `interpolatingSpring` with `delay`, `speed` and repeats; the transitions `opacity`, `scale`, `move`, `slide`,
   `offset`, `asymmetric` and `combined`; `matchedGeometryEffect` (with `isSource`). Only what changes inside

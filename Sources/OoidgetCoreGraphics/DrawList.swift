@@ -60,8 +60,16 @@ package struct Painter {
     package private(set) var bytes: [UInt8] = []
     /// The transforms in force, each already composed with those under it.
     private var transforms: [CGAffineTransform] = []
-    /// The blurred groups open: where each says its area, its blur, and what has been drawn in it.
-    private var blurred: [(at: Int, sigma: Double, area: CGRect)] = []
+    /// The groups open that read what is drawn in them to say how far it reaches: where each says its area, its blur or
+    /// its projection, and what the groups under it reached when it was opened.
+    private var groups: [Group] = []
+    private struct Group {
+        var at: Int
+        var sigma = 0.0
+        var projection: Projection?
+        var area = CGRect.null
+        var outer: [CGRect] = []
+    }
     /// The changes of colour open, the outermost first.
     private var colourEffects: [ColourEffect] = []
 
@@ -69,9 +77,9 @@ package struct Painter {
 
     /// What a command reaches, taken into the blurred groups open.
     private mutating func reaches(_ box: @autoclosure () -> CGRect) {
-        guard !blurred.isEmpty else { return }
+        guard !groups.isEmpty else { return }
         let reached = box().applying(transforms.last ?? .identity)
-        for index in blurred.indices { blurred[index].area = blurred[index].area.union(reached) }
+        for index in groups.indices { groups[index].area = groups[index].area.union(reached) }
     }
     private static func box(_ shape: ListPath) -> CGRect {
         var box = CGRect.null
@@ -92,7 +100,7 @@ package struct Painter {
     private enum Command: UInt8 {
         case pushTransform = 1
         case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text, image
-        case backdrop, glass, pushBlur, popBlur
+        case backdrop, glass, pushBlur, popBlur, pushProject, popProject
     }
 
     private mutating func command(_ command: Command) { bytes.append(command.rawValue) }
@@ -266,27 +274,149 @@ package struct Painter {
     /// of that area.
     package mutating func pushBlur(sigma: Double) {
         command(.pushBlur)
-        blurred.append((at: bytes.count, sigma: sigma, area: .null))
+        groups.append(Group(at: bytes.count, sigma: sigma))
         for _ in 0..<4 { number(0) }
         number(sigma)
     }
     package mutating func popBlur() {
         command(.popBlur)
-        guard let group = blurred.popLast(), !group.area.isNull else { return }
+        guard let group = groups.popLast(), !group.area.isNull else { return }
         // (in the coordinates the group was opened in, as far as the blur carries)
         let outer = (transforms.last ?? .identity).inverted()
         let area = group.area.applying(outer).insetBy(dx: -3 * group.sigma, dy: -3 * group.sigma).integral
+        write(reach: area, at: group.at)
+        // (the groups round it reach as far as the blur carries too)
+        reaches(area)
+    }
+    /// What follows is drawn as one picture and seen through the projection (the transform of a view turned in space)
+    /// until `popProjection`, which writes down how far it reached: the host keeps a picture of that area.
+    package mutating func pushProjection(_ projection: Projection) {
+        command(.pushProject)
+        groups.append(Group(at: bytes.count, projection: projection, outer: groups.map(\.area)))
+        for _ in 0..<4 { number(0) }
+        for value in projection.matrix { number(value) }
+    }
+    package mutating func popProjection() {
+        command(.popProject)
+        guard let group = groups.popLast(), let projection = group.projection else { return }
+        // (the groups under it reach where the projection puts what it holds, not where it was drawn)
+        for index in groups.indices { groups[index].area = group.outer[index] }
+        guard !group.area.isNull else { return }
+        let outer = (transforms.last ?? .identity).inverted()
+        // (a pixel more all round: its edge is antialiased)
+        let area = group.area.applying(outer).insetBy(dx: -1, dy: -1).integral
+        write(reach: area, at: group.at)
+        let shown = projection.bounds(of: area) ?? area
+        let reached = shown.applying(transforms.last ?? .identity)
+        for index in groups.indices { groups[index].area = groups[index].area.union(reached) }
+    }
+    /// The four numbers of a group's reach, written where `pushBlur` and `pushProjection` left room.
+    private mutating func write(reach area: CGRect, at: Int) {
         var written: [UInt8] = []
         for value in [area.minX, area.minY, area.width, area.height] {
             withUnsafeBytes(of: Float(value).bitPattern.littleEndian) { written.append(contentsOf: $0) }
         }
-        bytes.replaceSubrange(group.at..<group.at + written.count, with: written)
+        bytes.replaceSubrange(at..<at + written.count, with: written)
     }
     /// Another list's commands, whole: its own pushes and pops are balanced. `reaching`: the box what it draws stays
     /// in, which a blurred group open here must be told (its commands are not read).
     package mutating func append(_ list: [UInt8], reaching area: CGRect? = nil) {
         if let area { reaches(area) }
         bytes.append(contentsOf: list)
+    }
+}
+
+/// A transform of the plane that keeps straight lines straight but not parallel ones: what a view turned in space and seen
+/// in perspective is drawn through. Row-major, x' = (m0 x + m1 y + m2) / w, y' = (m3 x + m4 y + m5) / w, with
+/// w = m6 x + m7 y + m8.
+package struct Projection: Equatable {
+    package var matrix: [Double]
+
+    package init(_ matrix: [Double]) {
+        precondition(matrix.count == 9)
+        self.matrix = matrix
+    }
+    package static let identity = Projection([1, 0, 0, 0, 1, 0, 0, 0, 1])
+    /// A point at or behind the eye (a divisor this small) is not seen.
+    package static let nearest = 1e-3
+
+    package init(_ t: CGAffineTransform) {
+        self.init([Double(t.a), Double(t.c), Double(t.tx), Double(t.b), Double(t.d), Double(t.ty), 0, 0, 1])
+    }
+    /// Where the point goes; nil when it is at or behind the eye.
+    package func apply(_ p: CGPoint) -> CGPoint? {
+        let m = matrix
+        let w = m[6] * Double(p.x) + m[7] * Double(p.y) + m[8]
+        guard w > Self.nearest else { return nil }
+        return CGPoint(
+            x: (m[0] * Double(p.x) + m[1] * Double(p.y) + m[2]) / w,
+            y: (m[3] * Double(p.x) + m[4] * Double(p.y) + m[5]) / w)
+    }
+    /// This, and then `next`.
+    package func then(_ next: Projection) -> Projection {
+        var out = [Double](repeating: 0, count: 9)
+        for row in 0..<3 {
+            for column in 0..<3 {
+                for k in 0..<3 { out[row * 3 + column] += next.matrix[row * 3 + k] * matrix[k * 3 + column] }
+            }
+        }
+        return Projection(out)
+    }
+    package func inverted() -> Projection? {
+        let (a, b, c, d, e, f, g, h, i) = (
+            matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5], matrix[6], matrix[7], matrix[8]
+        )
+        let (cofactorA, cofactorB, cofactorC) = (e * i - f * h, -(d * i - f * g), d * h - e * g)
+        let determinant = a * cofactorA + b * cofactorB + c * cofactorC
+        guard abs(determinant) > 1e-18 else { return nil }
+        let k = 1 / determinant
+        return Projection([
+            cofactorA * k, -(b * i - c * h) * k, (b * f - c * e) * k,
+            cofactorB * k, (a * i - c * g) * k, -(a * f - c * d) * k,
+            cofactorC * k, -(a * h - b * g) * k, (a * e - b * d) * k,
+        ])
+    }
+    /// The part of the rectangle before the eye (its corners' divisor above `nearest`), as the polygon it is seen as: up to
+    /// five corners, turned the same way as the rectangle (as the host draws it, which cuts the plane there as Core
+    /// Animation does); none when none of it is before the eye.
+    package func seenPart(of rect: CGRect) -> [CGPoint] {
+        struct Homogeneous {
+            var x, y, w: Double
+        }
+        let m = matrix
+        let corners: [Homogeneous] = [
+            (rect.minX, rect.minY), (rect.maxX, rect.minY), (rect.maxX, rect.maxY), (rect.minX, rect.maxY),
+        ].map { (px: CGFloat, py: CGFloat) -> Homogeneous in
+            let (x, y) = (Double(px), Double(py))
+            return Homogeneous(
+                x: m[0] * x + m[1] * y + m[2], y: m[3] * x + m[4] * y + m[5], w: m[6] * x + m[7] * y + m[8])
+        }
+        var kept: [Homogeneous] = []
+        for index in corners.indices {
+            let (a, b) = (corners[index], corners[(index + 1) % corners.count])
+            let (aSeen, bSeen) = (a.w > Self.nearest, b.w > Self.nearest)
+            if aSeen { kept.append(a) }
+            if aSeen != bSeen {  // (the edge crosses the plane where the divisor is `nearest`)
+                let t = (Self.nearest - a.w) / (b.w - a.w)
+                kept.append(Homogeneous(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: Self.nearest))
+            }
+        }
+        guard kept.count >= 3 else { return [] }
+        // (a number that is not one passes through the cuts above as it is)
+        guard kept.allSatisfy({ ($0.x / $0.w).isFinite && ($0.y / $0.w).isFinite }) else { return [] }
+        return kept.map { CGPoint(x: $0.x / $0.w, y: $0.y / $0.w) }
+    }
+    /// The box round where the rectangle's corners go; nil when one is at or behind the eye.
+    package func bounds(of rect: CGRect) -> CGRect? {
+        var box = CGRect.null
+        for corner in [
+            CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+            CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
+        ] {
+            guard let at = apply(corner) else { return nil }
+            box = box.union(CGRect(origin: at, size: .zero))
+        }
+        return box
     }
 }
 
