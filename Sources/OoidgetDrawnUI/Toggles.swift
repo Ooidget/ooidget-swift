@@ -1,5 +1,6 @@
 import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 extension _RGBA {
     static let white = _RGBA(1, 1, 1)
@@ -44,16 +45,13 @@ public struct Toggle<Label: View>: Primitive {
             kind = environment.place == .toolbar ? .button : environment.place == .form ? .switch : .checkbox
         }
         var content = context.child("label")
-        if kind == .button, isOn.wrappedValue {
-            // (in a toolbar the fill is the accent and the label lies on it)
-            content.environment.foreground = AnyShapeStyle(
-                environment.place == .toolbar ? Color.white : Color.accentColor)
-        }
+        // (the fill is the accent and the label lies on it)
+        if kind == .button, isOn.wrappedValue { content.environment.foreground = AnyShapeStyle(Color.white) }
         content.environment.place = .plain
         // (a switch's words are as large at every size)
-        if kind == .switch, environment.fontIsOfControlSize {
-            content.environment.font = nil
-        }
+        content.environment =
+            kind == .switch
+            ? content.environment.withoutFontOfControlSize : content.environment.withFontOfControlSize
         let toggle = ToggleNode(
             id: context.path, label: content.single(label), kind: kind, on: isOn.wrappedValue,
             environment: environment, flip: flip)
@@ -92,7 +90,7 @@ final class ToggleNode: Node {
     }
     override var children: [Node] { [label] }
 
-    private static let box = 14.0
+    private var box: Double { environment.controlSize.box }
     /// macOS 27's switch: a track, and a wide knob this far in from its edges (pictures of the Mac: tango
     /// tasks/linux/oracle, h4_toggle_switch_*; anywhere in a form, h5_form_switch_*, a regular one is the mini one).
     private var switchSize: (track: CGSize, knob: CGSize, inset: Double) {
@@ -118,9 +116,9 @@ final class ToggleNode: Node {
     /// What the control takes beside its label, along the line.
     private var extra: Double {
         switch kind {
-        case .button: 14.0
+        case .button: inToolbar ? 14 : 2 * environment.controlSize.side
         case .switch: Double(switchSize.track.width) + (shownLabel ? 8 : 0)
-        default: Self.box + 6
+        default: box + (shownLabel ? environment.controlSize.boxGap : 0)
         }
     }
 
@@ -132,14 +130,14 @@ final class ToggleNode: Node {
             let width = label.find(TextNode.self) == nil ? Self.pill.width : inner.width + 16
             return CGSize(width: width, height: Self.pill.height)
         }
-        let words = shownLabel ? Double(inner.width) : 0
+        let words = shownLabel || kind == .button ? Double(inner.width) : 0
         // (a switch in a form keeps to the trailing edge, with words of its own to lead)
         let fills = kind == .switch && environment.place == .form && shownLabel
         let width = fills ? max(words + extra, proposal.width ?? 0) : words + extra
         let height =
             kind == .switch
             ? Double(switchSize.track.height)
-            : kind == .button ? max(Double(inner.height) + 6, 19) : max(Double(inner.height), Self.box)
+            : kind == .button ? Double(inner.height) + environment.controlSize.above : max(Double(inner.height), box)
         return CGSize(width: width, height: height)
     }
 
@@ -174,6 +172,20 @@ final class ToggleNode: Node {
         canvas.box("switch", label.words, track)
     }
 
+    private func drawBox(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        canvas.painter.beginItem()
+        defer { canvas.painter.endItem() }
+        let radius = box * 0.3
+        guard on else { return canvas.fill(rect, canvas.offFill, radius: radius, continuous: true) }
+        canvas.fill(rect, canvas.rgba(.accentColor, tint: environment.tint), radius: radius, continuous: true)
+        let (x, y, unit) = (Double(rect.minX), Double(rect.minY), box / 16)
+        canvas.painter.stroke(
+            ListPath([
+                .move(x + 4.1 * unit, y + 8.6 * unit), .line(x + 6.9 * unit, y + 11.8 * unit),
+                .line(x + 11.9 * unit, y + 4.6 * unit),
+            ]), .white, width: 1.9 * unit)
+    }
+
     private func drawToolbarButton(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let hovered = canvas.interaction.hovered.contains(id)
         let pressed = canvas.interaction.pressed == id && hovered
@@ -202,11 +214,12 @@ final class ToggleNode: Node {
         case .button where inToolbar:
             drawToolbarButton(rect, &canvas)
         case .button:
-            if on {
-                canvas.fill(rect, canvas.rgba(Color.accentColor.opacity(0.18), tint: environment.tint), radius: 5)
-            } else {
-                canvas.fill(rect, canvas.pick((0x000000, 0.05), (0xffffff, 0.1)), radius: 5)
-            }
+            canvas.fill(
+                rect,
+                on
+                    ? canvas.rgba(.accentColor, tint: environment.tint)
+                    : canvas.borderedFill,
+                radius: environment.controlSize.corner(Double(rect.height)), continuous: true)
             label.placeAligned(in: rect, .center, &canvas)
         case .switch:
             if shownLabel {
@@ -214,26 +227,13 @@ final class ToggleNode: Node {
             }
             drawSwitch(rect, &canvas)
         default:
-            let top = size.height > 20 ? Double(rect.minY) + 2 : Double(rect.midY) - Self.box / 2
-            let box = CGRect(x: Double(rect.minX), y: top, width: Self.box, height: Self.box)
-            canvas.painter.beginItem()
-            if on {
-                canvas.fill(box, canvas.rgba(.accentColor, tint: environment.tint), radius: 3.5)
-                canvas.line(
-                    from: CGPoint(x: box.minX + 3.5, y: box.midY + 0.5), to: CGPoint(x: box.minX + 6, y: box.maxY - 4),
-                    .white, width: 1.6)
-                canvas.line(
-                    from: CGPoint(x: box.minX + 6, y: box.maxY - 4), to: CGPoint(x: box.maxX - 3.5, y: box.minY + 4),
-                    .white, width: 1.6)
-            } else {
-                canvas.fill(box, canvas.pick((0xffffff, 1), (0xffffff, 0.12)), radius: 3.5)
-                canvas.border(box, canvas.pick((0x000000, 0.22), (0xffffff, 0.18)), radius: 3.5, width: 0.5)
-            }
-            canvas.painter.endItem()
+            // (beside the first of several lines)
+            let top = size.height > 20 ? Double(rect.minY) : Double(rect.midY) - box / 2
+            drawBox(CGRect(x: Double(rect.minX), y: top, width: box, height: box), &canvas)
             if shownLabel {
                 label.place(
                     CGRect(
-                        x: Double(box.maxX) + 6, y: middle, width: Double(rect.width) - Self.box - 6,
+                        x: Double(rect.minX) + extra, y: middle, width: Double(rect.width) - extra,
                         height: Double(size.height)), &canvas)
             }
         }

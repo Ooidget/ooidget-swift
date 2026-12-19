@@ -67,7 +67,7 @@ public struct EnvironmentValues {
     var plainFields = false
     var iconOnlyLabels = false
     var segmentedPickers = false
-    /// A picker's options are among a menu's items, not in a submenu of it.
+    /// A picker's options are all shown: radio buttons, and in a menu items of it, not of a submenu.
     var inlinePickers = false
     var menuStyle = MenuStyleKind.automatic
     var menuIndicator = Visibility.automatic

@@ -234,7 +234,13 @@ public struct LabeledContent<Label: View, Content: View>: Primitive {
         if dimsContent { trailing.environment.foreground = AnyShapeStyle(Color.secondary) }
         trailing.environment.textAlignment = .trailing
         trailing.environment.place = .plain
-        return [LabeledNode(label: context.child("label").single(label), content: trailing.single(content))]
+        var leading = context.child("label")
+        leading.environment = leading.environment.withoutFontOfControlSize
+        let (name, value) = (leading.single(label), trailing.single(content))
+        if context.environment.inForm { return [LabeledNode(label: name, content: value, inForm: true)] }
+        // (out of a form the two are side by side)
+        let alignment = Alignment(horizontal: .center, vertical: .firstTextBaseline)
+        return [ApartNode(StackNode(axis: .horizontal, spacing: 8, alignment: alignment, children: [name, value]))]
     }
 }
 
@@ -250,21 +256,55 @@ extension LabeledContent where Label == Text {
     }
 }
 
+/// A row that keeps the standard distance from its neighbours, whatever its ends ask for.
+final class ApartNode: Wrapper {
+    override func spacing(_ edge: Edge) -> [EdgeSpacing] { [.standard] }
+}
+
 /// A label at the leading edge and its content at the trailing one; the content takes up to what the label leaves, and
 /// half the row at least when it asks for it.
 final class LabeledNode: Node {
     let label: Node
     let content: Node
     private static let gap = 12.0
-    init(label: Node, content: Node) {
+    /// A form's row holds a control that is taller than its words: what of it rises over the words' line stands out of
+    /// the row's top, and some of a pop-up alone out of its bottom (tango tasks/linux/oracle, h5_form_row_*).
+    private let standing: Node?
+    private let below: Double
+    /// What of the row a slider alone in it takes.
+    private let share: Double?
+    /// Wider than what it may take beside the label, it goes under it.
+    private let goesUnder: Bool
+
+    init(label: Node, content: Node, inForm: Bool = false) {
         self.label = label
         self.content = content
+        let alone = Self.alone(content)
+        share = inForm && alone is SliderNode ? 0.55 : nil
+        below = inForm && (alone as? PopupNode)?.bare == false ? 3 : 0
+        goesUnder = inForm && (alone is PopupNode || alone is RadioNode)
+        standing =
+            !inForm || !label.hasBaseline
+            ? nil
+            : content.find(PopupNode.self) ?? content.find(SegmentedNode.self)
+                ?? content.findAll(LineNode.self).first { $0.standsOut } ?? alone as? SliderNode
     }
     override var children: [Node] { [label, content] }
 
+    /// What is in nothing but wrappers.
+    private static func alone(_ node: Node) -> Node {
+        if node is SliderNode { return node }
+        return (node as? Wrapper).map { alone($0.content) } ?? node
+    }
+
+    /// What the content may take beside the label.
+    private func room(_ width: Double, _ measure: TextMeasuring) -> Double {
+        if let share { return share * width }
+        return max(width - Self.gap - Double(label.size(ideal, measure).width), (width - Self.gap) / 2)
+    }
+
     private func sizes(_ width: Double, _ measure: TextMeasuring) -> (label: CGSize, content: CGSize) {
-        let ideal = label.size(Proposal(width: nil, height: nil), measure)
-        let room = max(width - Self.gap - Double(ideal.width), (width - Self.gap) / 2)
+        let room = room(width, measure)
         let trailing = content.size(Proposal(width: room, height: nil), measure)
         let leading = label.size(
             Proposal(width: max(0, width - Self.gap - Double(trailing.width)), height: nil), measure)
@@ -277,15 +317,37 @@ final class LabeledNode: Node {
     ) -> (label: Double, content: Double, baseline: Double, height: Double) {
         let a = label.baseline(sizes.label, measure)
         let b = content.baseline(sizes.content, measure)
+        if let standing {
+            let size = standing.size(ideal, measure)
+            let own = standing.baseline(size, measure)
+            // (in taller content the control stands out where it is on the first line; with that line further down, the
+            // content starts at the label's top)
+            let isTaller = sizes.content.height - size.height > 0.5
+            let top = !isTaller ? a - own : b - own > 0.5 ? 0 : a - b
+            return (0, top, a, max(Double(sizes.label.height), top + Double(sizes.content.height) - below))
+        }
         let line = max(a, b)
-        let height = max(line - a + Double(sizes.label.height), line - b + Double(sizes.content.height))
+        let height = max(
+            line - a + Double(sizes.label.height), line - b + Double(sizes.content.height) - below)
         return (line - a, line - b, line, height)
     }
 
     /// The two at their ideal sizes, for a row no width is set to.
     private var ideal: Proposal { Proposal(width: nil, height: nil) }
 
+    /// The label's size and the content's under it, where the row has no room for the two side by side.
+    private func under(_ width: Double, _ measure: TextMeasuring) -> (label: CGSize, content: CGSize)? {
+        guard goesUnder, label.hasBaseline else { return nil }
+        guard Double(content.size(ideal, measure).width) > room(width, measure) + 0.01 else { return nil }
+        let offered = Proposal(width: width, height: nil)
+        return (label.size(offered, measure), content.size(offered, measure))
+    }
+    private static let lineGap = 8.0
+
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        if let width = proposal.width, let two = under(width, measure) {
+            return CGSize(width: width, height: Double(two.label.height + two.content.height) + Self.lineGap)
+        }
         guard let width = proposal.width, width.isFinite else {
             let both = (label: label.size(ideal, measure), content: content.size(ideal, measure))
             return CGSize(
@@ -296,11 +358,19 @@ final class LabeledNode: Node {
     }
 
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        if let two = under(Double(size.width), measure) { return label.baseline(two.label, measure) }
         let row = aligned(sizes(Double(size.width), measure), measure)
         return (Double(size.height) - row.height) / 2 + row.baseline
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        if let two = under(Double(rect.width), canvas.measure) {
+            label.place(CGRect(origin: rect.origin, size: two.label), &canvas)
+            // (options lead, a pop-up's indicator keeps to the end)
+            let x = content.find(RadioNode.self) == nil ? rect.maxX - two.content.width : rect.minX
+            let y = Double(rect.minY + two.label.height) + Self.lineGap
+            return content.place(CGRect(origin: CGPoint(x: Double(x), y: y), size: two.content), &canvas)
+        }
         let sizes = sizes(Double(rect.width), canvas.measure)
         // (the two share their first baseline, and are centred together)
         let row = aligned(sizes, canvas.measure)

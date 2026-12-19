@@ -185,7 +185,11 @@ final class FieldNode: Node {
 
     private var font: Font { environment.font ?? .body }
     private var inset: Double { environment.plainFields ? 0 : searches ? 26 : 7 }
-    private var height: Double { environment.plainFields ? font.line.height : searches ? 28 : 24 }
+    private var height: Double {
+        if environment.plainFields { return font.line.height }
+        if searches { return 28 }
+        return environment.controlSize == .mini ? 19 : environment.controlSize == .small ? 21 : 24
+    }
 
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         CGSize(width: proposal.width.map { $0.isFinite ? $0 : .infinity } ?? 120, height: height)

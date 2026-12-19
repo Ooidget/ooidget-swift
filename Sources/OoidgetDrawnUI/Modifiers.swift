@@ -87,9 +87,9 @@ extension View {
     public func controlSize(_ size: ControlSize) -> some View {
         environment(changing: {
             $0.controlSize = size
-            if size == .small || size == .mini, $0.font == nil {
-                $0.font = .subheadline
-                $0.fontIsOfControlSize = true
+            if $0.font == nil || $0.fontIsOfControlSize {
+                $0.font = size.font
+                $0.fontIsOfControlSize = size.font != nil
             }
         })
     }

@@ -102,12 +102,12 @@ public struct GroupBox<Label: View, Content: View>: View {
         self.content = content()
     }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            label.font(.headline)
-            content
+        VStack(alignment: .leading, spacing: 3) {
+            label.font(.subheadline).padding(.leading, 12)
+            VStack(alignment: .leading) { content }
+                .padding(5)
+                .background(Color.primary.opacity(0.036), in: .rect(cornerRadius: 12))
         }
-        .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5), in: .rect(cornerRadius: 6))
     }
 }
 

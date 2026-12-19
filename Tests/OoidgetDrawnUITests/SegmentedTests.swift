@@ -127,6 +127,10 @@ private func composited(_ list: [Drawn], _ box: CGRect, over behind: Double) -> 
     return nil
 }
 
+@MainActor private func accentRed(dark: Bool) -> Double {
+    Color.accentColor.resolve(dark ? ._dark : ._light, tint: nil).red
+}
+
 @MainActor private func selection<Root: View>(_ view: Driven<Root>) throws -> CGRect {
     try #require(view.frame.boxes.first { $0.role == "segment-selection" }).frame
 }
@@ -149,8 +153,10 @@ private func composited(_ list: [Drawn], _ box: CGRect, over behind: Double) -> 
         let list = Drawn.read(view.host.render(size: CGSize(width: 360, height: 320), isDark: dark).bytes)
         let track = try view.element("Mode", role: "segmented").frame
         let chosen = try selection(view)
-        // (tango's r10/drawing.json, "Picker segmented": the window, the track, the selected segment)
-        let (window, mac, selected): (Double, Double, Double) = dark ? (40, 56, 82) : (255, 235, 205)
+        // (tango's r10/drawing.json, "Picker segmented": the window and the track; the selected segment is the accent in
+        //  a key window, tango tasks/linux/oracle's h4_picker_segmented_*: here its red)
+        let (window, mac): (Double, Double) = dark ? (40, 56) : (255, 235)
+        let selected = (accentRed(dark: dark) * 255).rounded()
         let behind = try #require(composited(list, track, over: window))
         #expect(behind.rounded() == mac, "\(behind)")
         let front = try #require(composited(list, chosen, over: behind.rounded()))

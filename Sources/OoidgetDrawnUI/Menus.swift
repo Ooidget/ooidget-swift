@@ -37,7 +37,9 @@ public struct Menu<Label: View, Content: View>: Primitive {
             return [ItemNode(MenuItem(title: name, enabled: enabled, submenu: items))]
         }
         var inner = context.child("label")
+        inner.environment = inner.environment.withFontOfControlSize
         inner.environment.place = .plain
+        inner.environment.lineLimit = 1
         let button = PopupNode(
             id: context.path, label: inner.single(label), items: items, value: nil, environment: environment)
         // (a borderless menu, or a button menu in the plain or borderless style: the label is the whole control. The
@@ -45,9 +47,12 @@ public struct Menu<Label: View, Content: View>: Primitive {
         button.bare =
             environment.menuStyle == .borderlessButton
             || (environment.menuStyle == .button && [.plain, .borderless].contains(environment.buttonStyle._kind))
-        button.showsIndicator = environment.menuIndicator != .hidden
-        let moved = MovedNode(button, context.placing)
-        return [environment.place == .toolbar ? OwnCapsuleNode(moved) : moved]
+        // (a plain button has no room for an indicator, unless one is asked for)
+        let plain = environment.menuStyle == .button && environment.buttonStyle._kind == .plain
+        button.showsIndicator =
+            environment.menuIndicator == .visible || (environment.menuIndicator != .hidden && !plain)
+        button.mover = context.placing
+        return [environment.place == .toolbar ? OwnCapsuleNode(button) : button]
     }
 }
 extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
@@ -73,25 +78,55 @@ final class PopupNode: Node {
     /// No chrome around the label.
     var bare = false
     var showsIndicator = true
+    /// What moves it: its words are laid out for where it is going, not cut on the way.
+    var mover: Mover?
     override var children: [Node] { [label] }
     private var toolbar: Bool { environment.place == .toolbar }
 
+    /// In a form only the indicator has a fill, a round one; what the control takes is the same.
+    private var inForm: Bool { environment.inForm && !bare && !toolbar }
+
     /// The room at the label's leading side, and after it with and without the indicator.
     private var sides: (leading: Double, indicated: Double, plain: Double) {
-        if bare { return (0, 12, 0) }
-        return toolbar ? (7, 19, 7) : (10, 24, 10)
+        if bare { return (showsIndicator ? 3 : 0, indicator.room, 0) }
+        if toolbar { return (7, 19, 7) }
+        let side = environment.controlSize.side
+        return (side, indicator.room, side)
+    }
+    /// What the indicator takes after the label, how far from the end its middle is, and how large it is for a regular
+    /// control's.
+    private var indicator: (room: Double, middle: Double, scale: Double) {
+        if bare { return (16.5, 9.5, environment.controlSize == .mini ? 0.8 : 0.95) }
+        return switch environment.controlSize {
+        case .mini: (23.5, 9.5, 0.8)
+        case .small: (29.5, 11.75, 0.8)
+        case .regular: (35.5, 13.5, 1)
+        case .large: (41.5, 15.5, 1.25)
+        case .extraLarge: (51.5, 18.5, 1.25)
+        }
     }
     private var trailing: Double { showsIndicator ? sides.indicated : sides.plain }
 
+    /// The label's ideal size, or what is left of it in a control with less room than that.
+    private func labelSize(in width: Double?, _ measure: TextMeasuring) -> CGSize {
+        let ideal = label.size(Proposal(width: nil, height: nil), measure)
+        guard let width, !toolbar else { return ideal }
+        let room = max(0, width - sides.leading - trailing)
+        return room > Double(ideal.width) - 0.01 ? ideal : label.size(Proposal(width: room, height: nil), measure)
+    }
+
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        let inner = label.size(Proposal(width: nil, height: nil), measure)
-        let height = bare ? Double(inner.height) : toolbar ? 28 : 24
-        return CGSize(width: Double(inner.width) + sides.leading + trailing, height: height)
+        let inner = labelSize(in: proposal.width, measure)
+        let height = bare ? Double(inner.height) : toolbar ? 28 : environment.controlSize.height
+        // (one whose words are cut takes all it is offered)
+        let wanted = Double(label.size(Proposal(width: nil, height: nil), measure).width) + sides.leading + trailing
+        let offered = toolbar ? nil : proposal.width
+        let width = offered.map { max(min(wanted, $0), sides.leading + trailing) } ?? wanted
+        return CGSize(width: width, height: height)
     }
 
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        guard bare else { return super.baseline(size, measure) }
-        let inner = label.size(Proposal(width: nil, height: nil), measure)
+        let inner = labelSize(in: Double(size.width), measure)
         return Double(size.height - inner.height) / 2 + label.baseline(inner, measure)
     }
 
@@ -103,31 +138,44 @@ final class PopupNode: Node {
                 canvas.fill(rect, canvas.pick((0x000000, 0.06), (0xffffff, 0.08)), radius: 14)
             }
         } else {
-            canvas.shadow(rect, radius: 6, alpha: 0.16, blur: 2, y: 0.5)
-            canvas.fill(rect, canvas.pick((0xffffff, 1), (0x626262, 1)), radius: 6)
+            // (flat, as a bordered button)
+            let dot = CGSize(width: Double(rect.height) - 4, height: min(Double(rect.height), 20))
+            let (x, y) = (Double(rect.maxX) - indicator.middle, Double(rect.midY))
+            let filled =
+                inForm
+                ? CGRect(x: x - dot.width / 2, y: y - dot.height / 2, width: dot.width, height: dot.height) : rect
+            if inForm, !showsIndicator { return }
+            canvas.fill(
+                filled, canvas.borderedFill,
+                radius: inForm ? Double(dot.width) / 2 : environment.controlSize.corner(Double(rect.height)),
+                continuous: !inForm)
         }
     }
 
-    /// Down for a menu in a toolbar or with no chrome; up and down for a bordered pop-up.
+    /// Down for a menu; up and down for a pop-up with a value, but in a toolbar.
     private func drawIndicator(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         canvas.painter.beginItem()
         defer { canvas.painter.endItem() }
-        let single = bare || toolbar
-        let x = Double(rect.maxX) - (bare ? 4 : toolbar ? 12 : 14)
-        let ink = canvas.rgba(.secondary)
         let y = Double(rect.midY)
-        for direction in single ? [1.0] : [-1.0, 1.0] {
-            let base = single ? y - 1.5 : y + direction * 2
-            canvas.line(from: CGPoint(x: x - 3, y: base), to: CGPoint(x: x, y: base + direction * 3), ink, width: 1.3)
-            canvas.line(from: CGPoint(x: x, y: base + direction * 3), to: CGPoint(x: x + 3, y: base), ink, width: 1.3)
+        if toolbar {
+            let centre = CGPoint(x: Double(rect.maxX) - 12, y: y)
+            return canvas.chevron(centre, up: false, half: 3, rise: 3, canvas.rgba(.secondary), width: 1.3)
+        }
+        let (_, middle, scale) = indicator
+        let x = Double(rect.maxX) - middle
+        for (up, shift) in value == nil || bare ? [(false, 0.2)] : [(true, -2.9), (false, 3.1)] {
+            canvas.chevron(
+                CGPoint(x: x, y: y + shift * scale), up: up, half: 2.95 * scale, rise: 2.6 * scale,
+                canvas.rgba(.primary), width: 1.7 * min(scale, 1))
         }
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let dimmed = bare && !environment.isEnabled
+        let size = labelSize(in: Double(rect.width), canvas.measure)
+        let rect = mover?.frame(rect) ?? rect
+        let dimmed = !toolbar && !environment.isEnabled
         if dimmed { canvas.painter.pushOpacity(0.4) }
         if !bare { drawChrome(rect, &canvas) }
-        let size = label.size(Proposal(width: nil, height: nil), canvas.measure)
         label.place(
             CGRect(
                 x: Double(rect.minX) + sides.leading, y: Double(rect.midY - size.height / 2),
@@ -166,28 +214,50 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
     }
     func nodes(_ context: Context) -> [Node] {
         let collects = context.environment.collectsItems
-        let parts = context.child("content").with {
+        let inner = context.child("content").with {
+            $0 = $0.withFontOfControlSize
             $0.collectsItems = false
-            $0.elementsTagViews = $0.segmentedPickers || collects
+            $0.elementsTagViews = $0.segmentedPickers || $0.inlinePickers || collects
             // (macOS sets a toolbar's segment titles in the medium weight)
             if $0.segmentedPickers && $0.place == .toolbar { $0.font = $0.font ?? Font.body.weight(.medium) }
-        }.resolve(content)
+        }
+        let parts = inner.resolve(content)
         let selection = selection
-        let title = labelView.map { context.child("label").with { $0.collectsItems = false }.single($0).words } ?? title
+        let named = labelView.map { context.child("label").with { $0.collectsItems = false }.resolve($0) }
+        let title = named.map { $0.map(\.words).filter { !$0.isEmpty }.joined(separator: " ") } ?? title
+        let untitled = named?.isEmpty == true
         if collects { return menuNodes(options(parts, context.environment), title: title, context.environment) }
         if context.environment.segmentedPickers {
+            var own = context.environment
+            own.place = own.place == .toolbar ? .toolbar : .plain
+            // (the selected one's words lie on the accent)
+            let lit =
+                own.place == .toolbar
+                ? parts : inner.with { $0.foreground = AnyShapeStyle(Color.white) }.resolve(content)
+            let segments = zip(segments(parts), segments(lit)).map { $0.selected ? $1 : $0 }
+            let control = SegmentedNode(id: context.path, title: title, segments: segments, environment: own)
+            return labelled(MovedNode(control, context.placing), title: title, untitled: untitled, context.environment)
+        }
+        if context.environment.inlinePickers, context.environment.place != .toolbar {
             var inner = context.environment
-            inner.place = inner.place == .toolbar ? .toolbar : .plain
-            let control = SegmentedNode(id: context.path, title: title, segments: segments(parts), environment: inner)
-            return labelled(MovedNode(control, context.placing), title: title, context.environment)
+            inner.place = .plain
+            let control = RadioNode(
+                id: context.path, options: segments(parts), sideBySide: context.environment.inForm,
+                environment: inner)
+            control.mover = context.placing
+            return labelled(
+                control, title: title, untitled: untitled, context.environment, byFirstOption: true)
         }
         let items = options(parts, context.environment)
         let value = items.first { $0.selected }?.title ?? ""
-        let shown = TextNode(spans: [Span(text: value)], environment: context.environment)
+        var own = context.environment.withFontOfControlSize
+        own.lineLimit = 1
+        let shown = TextNode(spans: [Span(text: value)], environment: own)
         let popup = PopupNode(
             id: context.path, label: NamedNode(shown, name: value), items: items, value: value,
             environment: context.environment)
-        return labelled(MovedNode(popup, context.placing), title: title, context.environment)
+        popup.mover = context.placing
+        return labelled(popup, title: title, untitled: untitled, context.environment)
     }
 
     /// The value a part of the content stands for: a tag of its own goes before the one its `ForEach` gave.
@@ -219,11 +289,22 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
     }
 
     /// The control with its title beside it. A toolbar shows no label beside a picker, and gives it glass of its own.
-    private func labelled(_ control: Node, title: String, _ environment: EnvironmentValues) -> [Node] {
+    private func labelled(
+        _ control: Node, title: String, untitled: Bool, _ environment: EnvironmentValues, byFirstOption: Bool = false
+    ) -> [Node] {
         if environment.place == .toolbar { return [OwnCapsuleNode(control)] }
         if environment.labelsHidden { return [control] }
-        let name = TextNode(spans: [Span(text: title)], environment: environment)
-        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [name, control])]
+        // (a label of nothing is no title; an empty title is one, with its line)
+        if untitled, environment.place != .form { return [control] }
+        // (a radio group's title alone is of the control's size)
+        let name = TextNode(
+            spans: [Span(text: title)], environment: byFirstOption ? environment : environment.withoutFontOfControlSize)
+        if environment.place == .form {
+            let none = StackNode(axis: .vertical, spacing: 0, alignment: .center, children: [])
+            return [LabeledNode(label: untitled ? none : name, content: control, inForm: true)]
+        }
+        let alignment = Alignment(horizontal: .center, vertical: byFirstOption ? .firstTextBaseline : .center)
+        return [StackNode(axis: .horizontal, spacing: 8, alignment: alignment, children: [name, control])]
     }
 }
 

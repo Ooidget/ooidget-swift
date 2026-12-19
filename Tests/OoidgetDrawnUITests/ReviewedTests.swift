@@ -117,7 +117,8 @@ private struct Typewriter: TextMeasuring {
     }
 
     @Test func linesAreAsHighAsTheMacs() {
-        #expect([10, 11, 13, 15, 17].map { Font(size: $0).line.height } == [12, 13, 16, 18, 20])
+        // (11: a SwiftUI text's, tango tasks/linux/oracle's h4_words_small_*)
+        #expect([10, 11, 13, 15, 17].map { Font(size: $0).line.height } == [12, 14, 16, 18, 20])
         #expect(Font.caption.line.height == 13)
     }
 

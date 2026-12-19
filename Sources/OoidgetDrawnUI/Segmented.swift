@@ -20,7 +20,8 @@ extension PickerStyle where Self == RadioGroupPickerStyle {
 }
 
 extension View {
-    /// Segmented is drawn as segments; every other style as the pop-up a picker is by default.
+    /// Segments, or for the inline and radio group styles radio buttons; every other style is the pop-up a picker is by
+    /// default.
     public func pickerStyle<S: PickerStyle>(_ style: S) -> some View {
         environment(changing: {
             $0.segmentedPickers = style is SegmentedPickerStyle
@@ -32,8 +33,7 @@ extension View {
 /// The measures of a segmented control. In a toolbar it lies in the toolbar's glass capsule, and only the selected
 /// segment is filled, as macOS 27 draws it (tango's `tasks/mac/windows/editor.jpg`; the pickers' widths, 74 and 131:
 /// `r12/toolbar.json`); elsewhere it is AppKit's control, with a track of its own (tango's `tasks/mac/r6/controls.json`
-/// for the sizes, `r10/drawing.json`'s "Picker segmented" for the colours: track 235 and selection 205 on 255 in light,
-/// 56 and 82 on 40 in dark).
+/// for the sizes, tasks/linux/oracle's `h4_picker_segmented_*` for the colours of a key window: the selection the accent).
 private struct SegmentMetrics {
     let height: Double
     /// From the control's edges to the segments, and between two of them.
@@ -51,18 +51,11 @@ private struct SegmentMetrics {
         radius: (18, 14))
 
     static func control(_ size: ControlSize) -> SegmentMetrics {
-        let height: Double =
-            switch size {
-            case .mini: 16
-            case .small: 20
-            case .regular: 24
-            case .large: 28
-            case .extraLarge: 36
-            }
-        // (a segment of words is a point short of its height wider than them; a segment of a symbol, 26 for 16)
+        let height = size.height
+        // (a segment of words is its height wider than them; a segment of a symbol, 26 for 16)
         return SegmentMetrics(
-            height: height, inset: .zero, gap: 0, textPadding: height - 1, symbolPadding: 10, minimum: 0,
-            radius: (height / 4, height / 4))
+            height: height, inset: .zero, gap: 0, textPadding: height, symbolPadding: 10, minimum: 0,
+            radius: (size.corner(height), size.corner(height)))
     }
 }
 
@@ -153,8 +146,7 @@ final class SegmentedNode: Node {
 
     private func fills(_ canvas: PaintCanvas) -> (track: _RGBA?, selection: _RGBA) {
         if environment.place == .toolbar { return (nil, canvas.pick((0x000000, 0.083), (0xffffff, 0.1))) }
-        // (r10's colours as ink over its backgrounds; the selected segment's fill lies on the track's)
-        return (canvas.pick((0x000000, 0.078), (0xffffff, 0.074)), canvas.pick((0x000000, 0.129), (0xffffff, 0.129)))
+        return (canvas.pick((0x000000, 0.077), (0xffffff, 0.074)), canvas.rgba(.accentColor, tint: environment.tint))
     }
 
     /// AppKit's control parts two neighbours with a line while neither is selected: 14 of 24 tall, 180 on the light

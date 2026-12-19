@@ -29,21 +29,55 @@ public struct Slider<Label: View>: Primitive {
         let (value, range, step, editing) = (value, range, step, editing)
         let id = context.path
         let enabled = context.environment.isEnabled
+        let environment = context.environment
+        let size = environment.controlSize
+        let (height, thickness): (Double, Double) =
+            switch size {
+            case .mini: (12, 4)
+            case .small: (14, 4)
+            case .regular: (16, 6)
+            case .large, .extraLarge: (20, 6)
+            }
+        // (one with steps has a mark under each; the knob of a small one is then narrow and tall)
+        let marks =
+            step.flatMap { $0 > 0 ? Int(min((range.upperBound - range.lowerBound) / $0 + 1e-9, 10000)) : nil } ?? 0
+        let narrow = marks > 0 && (size == .small || size == .mini)
+        let knob = narrow ? CGSize(width: 10, height: 18) : CGSize(width: height + 4, height: height)
         let slider = DrawnNode(
-            { proposal, _ in CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 120, height: 22) },
+            { proposal, _ in
+                CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 120, height: knob.height)
+            },
             { rect, canvas in
                 let low = range.lowerBound
                 let span = max(range.upperBound - low, 1e-12)
                 let fraction = min(max((value.wrappedValue - low) / span, 0), 1)
-                let knob = 20.0
-                let track = CGRect(x: rect.minX + knob / 2, y: rect.midY - 2, width: rect.width - knob, height: 4)
-                canvas.fill(track, canvas.pick((0x000000, 0.13), (0xffffff, 0.2)), radius: 2)
-                let on = CGRect(x: track.minX, y: track.minY, width: track.width * fraction, height: 4)
-                canvas.fill(on, canvas.rgba(.accentColor), radius: 2)
-                let center = track.minX + track.width * fraction
-                let thumb = CGRect(x: center - knob / 2, y: rect.midY - knob / 2, width: knob, height: knob)
-                canvas.fill(thumb, canvas.pick((0xffffff, 1), (0xe5e5e5, 1)), radius: knob / 2)
-                canvas.border(thumb, canvas.pick((0x000000, 0.18), (0x000000, 0.4)), radius: knob / 2, width: 0.5)
+                let middle = Double(rect.midY)
+                let bar = CGRect(x: rect.minX, y: middle - thickness / 2, width: rect.width, height: thickness)
+                // Where the knob's middle goes (a control narrower than the knob leaves it nowhere to go).
+                let track = CGRect(
+                    x: Double(bar.minX) + min(knob.width, bar.width) / 2, y: bar.minY,
+                    width: max(0, bar.width - knob.width), height: bar.height)
+                let center = Double(track.minX) + Double(track.width) * fraction
+                canvas.fill(bar, canvas.offFill, radius: thickness / 2)
+                let on = CGRect(x: bar.minX, y: bar.minY, width: center - Double(bar.minX), height: thickness)
+                canvas.fill(
+                    on,
+                    enabled
+                        ? canvas.rgba(.accentColor, tint: environment.tint)
+                        : canvas.pick((0x000000, 0.05), (0xffffff, 0.05)),
+                    radius: thickness / 2)
+                if marks > 0, Double(track.width) / Double(marks) >= 3 {
+                    let ink = canvas.pick((0x000000, 0.26), (0xffffff, 0.26))
+                    for mark in 0...marks {
+                        let x = Double(track.minX) + Double(track.width) * min(Double(mark) * (step ?? 0) / span, 1)
+                        canvas.fill(CGRect(x: x - 0.5, y: middle + thickness / 2 + 3.5, width: 1, height: 1), ink)
+                    }
+                }
+                let thumb = CGRect(
+                    x: center - knob.width / 2, y: middle - knob.height / 2, width: knob.width, height: knob.height)
+                let radius = Double(min(knob.width, knob.height)) / 2
+                canvas.shadow(thumb, radius: radius, alpha: 0.105, blur: 22, y: 3)
+                canvas.fill(thumb, .white, radius: radius)
                 guard enabled else { return }
                 let set: @MainActor (CGPoint) -> Void = { point in
                     let at = min(max((Double(point.x) - Double(track.minX)) / Double(max(track.width, 1)), 0), 1)
@@ -60,10 +94,8 @@ public struct Slider<Label: View>: Primitive {
                     $0.up = { _ in editing?(false) }
                 }
             })
-        let moved = MovedNode(slider, context.placing)
-        if context.environment.labelsHidden { return [moved] }
-        let words = context.child("label").single(label)
-        return [StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [words, moved])]
+        let moved = SliderNode(MovedNode(slider, context.placing))
+        return titled(moved, label, context)
     }
 }
 extension Slider where Label == EmptyView {
@@ -75,6 +107,13 @@ extension Slider where Label == EmptyView {
     }
 }
 
+/// A slider, which a form's row gives a share of itself.
+final class SliderNode: Wrapper {
+    override var hasBaseline: Bool { true }
+    /// The words beside it are level with its middle.
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) / 2 + 6 }
+}
+
 // MARK: Stepper
 
 public struct Stepper<Label: View>: View {
@@ -82,7 +121,6 @@ public struct Stepper<Label: View>: View {
     let label: Label
     let increment: (@MainActor () -> Void)?
     let decrement: (@MainActor () -> Void)?
-    @Environment(\.labelsHiddenValue) private var labelsHidden
 
     public init(
         onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?, @ViewBuilder label: () -> Label
@@ -102,26 +140,35 @@ public struct Stepper<Label: View>: View {
 
     /// The room SwiftUI's takes on macOS 27 (tango's r6/controls.json).
     private var size: CGSize {
-        switch controlSize {
-        case .mini: CGSize(width: 13, height: 16)
-        case .small: CGSize(width: 17, height: 20)
-        case .regular: CGSize(width: 20, height: 24)
-        case .large: CGSize(width: 23, height: 28)
-        case .extraLarge: CGSize(width: 30, height: 36)
-        }
+        let width: Double =
+            switch controlSize {
+            case .mini: 13
+            case .small: 17
+            case .regular: 20
+            case .large: 23
+            case .extraLarge: 30
+            }
+        return CGSize(width: width, height: controlSize.height)
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            if !labelsHidden { label }
-            // (as a Mac's: one control, its upper half adding and its lower taking away)
-            VStack(spacing: 0) {
-                half(up: true, increment)
-                half(up: false, decrement)
-            }
-            .buttonStyle(.plain)
-            .background(Color.primary.opacity(0.077), in: RoundedRectangle(cornerRadius: 6))
-        }
+        // (as a Mac's: one control, its upper half adding and its lower taking away)
+        let line = size.height / 2 + (controlSize == .mini ? 3 : controlSize == .small ? 4 : 5)
+        TitledControl(
+            leadsInForm: 5, label: label,
+            control: OnLine(
+                line: line, standsOut: true,
+                control: VStack(spacing: 0) {
+                    half(up: true, increment)
+                    half(up: false, decrement)
+                }
+                .buttonStyle(.plain)
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: controlSize.corner(size.width)).fill(Color.primary.opacity(0.09))
+                        Rectangle().fill(Color.primary.opacity(0.15)).frame(width: size.width * 0.7, height: 1)
+                    }
+                }))
     }
 
     private func half(up: Bool, _ action: (@MainActor () -> Void)?) -> some View {
@@ -129,7 +176,9 @@ public struct Stepper<Label: View>: View {
             action?()
         } label: {
             StepperArrow(up: up)
-                .stroke(Color.primary, lineWidth: 1.2)
+                .stroke(
+                    Color.primary, style: StrokeStyle(lineWidth: size.width * 0.085, lineCap: .round, lineJoin: .round)
+                )
                 .frame(width: size.width, height: size.height / 2)
         }
         .disabled(action == nil)
@@ -141,8 +190,10 @@ private struct StepperArrow: Shape {
     let up: Bool
 
     func path(in rect: CGRect) -> Path {
-        let (half, rise) = (rect.width * 0.2, rect.height * 0.15)
-        let (tip, ends) = up ? (rect.midY - rise, rect.midY + rise) : (rect.midY + rise, rect.midY - rise)
+        // (nearer the control's edge than its middle)
+        let half = rect.width * 0.245
+        func down(_ part: Double) -> Double { Double(rect.minY) + Double(rect.height) * (up ? part : 1 - part) }
+        let (tip, ends) = (down(0.31), down(0.68))
         var path = Path()
         path.move(to: CGPoint(x: rect.midX - half, y: ends))
         path.addLine(to: CGPoint(x: rect.midX, y: tip))
@@ -161,11 +212,6 @@ extension Stepper where Label == Text {
     ) {
         self.init(value: value, in: range, step: step) { Text(title) }
     }
-}
-
-extension EnvironmentValues {
-    /// Whether controls in this leave their labels out (`labelsHidden`).
-    var labelsHiddenValue: Bool { labelsHidden }
 }
 
 // MARK: Colour picker
@@ -189,32 +235,37 @@ public struct ColorPicker<Label: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            label
-            Button {
-                open = true
-            } label: {
-                RoundedRectangle(cornerRadius: 4).fill(selection.wrappedValue)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.3), lineWidth: 0.5))
-                    .frame(width: 38, height: 18)
-            }
-            .buttonStyle(.plain)
-            .popover(isPresented: $open) {
-                VStack(spacing: 4) {
-                    HStack(spacing: 4) {
-                        ForEach([Color.black, .gray, .white], id: \.self) { color in
-                            swatch(color)
-                        }
-                    }
-                    ForEach(0..<3, id: \.self) { shade in
-                        HStack(spacing: 4) {
-                            ForEach(hues, id: \.self) { hue in swatch(choice(hue, shade)) }
-                        }
-                    }
+        TitledControl(
+            label: label,
+            control: OnLine(
+                line: 13, standsOut: false,
+                control: Button {
+                    open = true
+                } label: {
+                    Capsule().fill(selection.wrappedValue)
+                        .overlay(Capsule().strokeBorder(Color.black.opacity(0.235), lineWidth: 1))
+                        .frame(width: 42, height: 18)
+                        .padding(3)
+                        .background(Color.primary.opacity(0.115), in: Capsule())
                 }
-                .padding(10)
+                .buttonStyle(.plain)
+                .popover(isPresented: $open) { palette }))
+    }
+
+    private var palette: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach([Color.black, .gray, .white], id: \.self) { color in
+                    swatch(color)
+                }
+            }
+            ForEach(0..<3, id: \.self) { shade in
+                HStack(spacing: 4) {
+                    ForEach(hues, id: \.self) { hue in swatch(choice(hue, shade)) }
+                }
             }
         }
+        .padding(10)
     }
 
     private func swatch(_ color: Color) -> some View {

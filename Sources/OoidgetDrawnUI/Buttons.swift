@@ -132,6 +132,10 @@ public struct Button<Label: View>: Primitive {
     private func labelContext(_ context: Context, chrome: ButtonChrome) -> Context {
         let environment = context.environment
         var content = context.child("label")
+        // (in a title too, where a button with no border is as the words round it)
+        if [.bordered, .prominent].contains(chrome) {
+            content.environment = content.environment.withFontOfControlSize
+        }
         content.environment.place = .plain
         if role == .destructive, chrome != .borderless { content.environment.foreground = AnyShapeStyle(Color.red) }
         if chrome == .borderless, environment.foreground == nil {
@@ -194,29 +198,15 @@ final class ButtonNode: Node {
 
     private var bordered: Bool { chrome == .bordered || chrome == .prominent }
 
-    /// A bordered button's corner where the system chooses it.
-    private static var corner: Double { 6 }
-
     /// Round a bordered button: as wide as it is tall, unless its label is wider.
     private var round: Bool { bordered && environment.buttonBorderShape == .circle }
 
     /// The room at the label's sides and, for a bordered button, above and below it together (else the least height).
     private var padding: (x: Double, y: Double, least: Double) {
         return switch chrome {
-        case .bordered, .prominent: borderedPadding
+        case .bordered, .prominent: (environment.controlSize.side, environment.controlSize.above, 0)
         case .toolbar: (8, 0, 28)
         case .borderless, .plain, .custom: (0, 0, 0)
-        }
-    }
-
-    /// As macOS 27 sizes them (tango's r10/layout.json).
-    private var borderedPadding: (x: Double, y: Double, least: Double) {
-        switch environment.controlSize {
-        case .mini: (8, 2, 0)
-        case .small: (8, 6, 0)
-        case .regular: (12, 8, 0)
-        case .large: (14, 12, 0)
-        case .extraLarge: (18, 20, 0)
         }
     }
 
@@ -238,7 +228,7 @@ final class ButtonNode: Node {
         case .capsule: Outline(rect, radius: rect.height / 2)
         case .circle: Outline(Circle(), in: rect)
         case .roundedRectangle(let radius):
-            Outline(rect, radius: radius.map { Double($0) } ?? Self.corner, continuous: true)
+            Outline(rect, radius: radius.map { Double($0) } ?? 6, continuous: true)
         }
     }
 
@@ -259,7 +249,7 @@ final class ButtonNode: Node {
         }
         switch chrome {
         case .bordered, .prominent:
-            let outline = outline(rect, automatic: Self.corner)
+            let outline = outline(rect, automatic: environment.controlSize.corner(rect.height))
             func fill(_ color: _RGBA) {
                 canvas.fill(outline.rect, color, radius: outline.radius, continuous: outline.continuous)
             }
@@ -267,7 +257,7 @@ final class ButtonNode: Node {
                 fill(canvas.rgba(.accentColor, tint: environment.tint))
             } else {
                 // (flat, as macOS 27 draws it)
-                fill(canvas.pick((0x000000, 0.077), (0xffffff, 0.078)))
+                fill(canvas.borderedFill)
             }
             if pressed { fill(canvas.pick((0x000000, 0.1), (0xffffff, 0.12))) }
         case .toolbar:

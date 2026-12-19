@@ -173,9 +173,9 @@ private struct DeepCommands: Commands {
             for indicator in [Visibility.automatic, .visible, .hidden] {
                 let view = try Driven(Styled(look: look, indicator: indicator))
                 let size = try view.element("Label", role: "popup").frame.size
-                let shown = indicator != .hidden
-                // (12, 34 and 20 are the adapter's own estimates, `PopupNode.sides`: no Mac measure of a menu's button)
-                let added: Double = look.bare ? (shown ? 12 : 0) : (shown ? 34 : 20)
+                // (tango tasks/linux/oracle: h4_menu, _borderless, _no_indicator and _plain)
+                let shown = indicator == .visible || (indicator == .automatic && look != .plainButton)
+                let added: Double = look.bare ? (shown ? 19.5 : 0) : (shown ? 47.5 : 24)
                 #expect(abs(size.width - words.width - added) < 0.01, "\(look) \(indicator)")
                 #expect(abs(size.height - (look.bare ? words.height : 24)) < 0.01, "\(look) \(indicator)")
             }

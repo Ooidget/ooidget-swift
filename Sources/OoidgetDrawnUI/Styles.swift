@@ -299,6 +299,9 @@ public struct Font: Hashable, Sendable {
     public static let headline = Font(size: 13, weight: 700, leading: 1)
     public static let subheadline = Font(size: 11, lines: 14, leading: 1.5)
     public static let body = Font(size: 13, leading: 1)
+    /// What a mini and a small control set their words in: no text styles, so they ask no room below another text.
+    static let mini = Font(size: 9)
+    static let small = Font(size: 11, lines: 14)
     public static let callout = Font(size: 12, leading: 1)
     public static let footnote = Font(size: 10, lines: 13, leading: 1.5)
     public static let caption = Font(size: 10, lines: 13, leading: 1.5)
@@ -308,7 +311,8 @@ public struct Font: Hashable, Sendable {
     /// ascender and descender, each rounded, as macOS 27 gives them.
     var line: (height: Double, baseline: Double) {
         let ascender = (0.9668 * size).rounded()
-        let height = lines ?? ascender + (0.2109 * size).rounded()
+        // (11 is the one size whose line macOS makes taller than that: 14)
+        let height = lines ?? (size == 11 ? 14 : ascender + (0.2109 * size).rounded())
         return (height, ascender + ((height - ascender - (0.2109 * size).rounded()) / 2).rounded(.down))
     }
 }
