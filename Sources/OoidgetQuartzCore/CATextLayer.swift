@@ -1,4 +1,5 @@
 public import Foundation
+package import OoidgetCoreGraphics
 
 /// A face a text layer can be given in `font` (AppKit's `NSFont` is one): what it is drawn in, at a point size.
 public protocol _CATextFont {
@@ -8,6 +9,45 @@ public protocol _CATextFont {
     var _italic: Bool { get }
     /// The size the substitute face is drawn at for this point size.
     func _drawnSize(_ pointSize: CGFloat) -> Double
+    /// How wide a Mac sets a line at this point size, where that is known: the substitute is then fitted to it.
+    func _macWidth(_ text: String, _ pointSize: CGFloat) -> Double?
+    /// Whether its digits are of one width.
+    var _tabular: Bool { get }
+}
+
+extension _CATextFont {
+    public func _macWidth(_ text: String, _ pointSize: CGFloat) -> Double? { nil }
+    public var _tabular: Bool { false }
+
+    private func natural(_ text: String, _ pointSize: CGFloat) -> Double? {
+        _CGText.width(text, family: _family, size: _drawnSize(pointSize), weight: _weight, italic: _italic)
+    }
+
+    /// A line's width: the Mac's, or the host's in the substitute face.
+    package func _width(_ text: String, _ pointSize: CGFloat) -> Double? {
+        _macWidth(text, pointSize) ?? natural(text, pointSize)
+    }
+
+    /// Where the letter after `start` stands in a line as it is drawn.
+    package func _offset(after start: String, in line: String, _ pointSize: CGFloat) -> Double? {
+        guard let width = _width(line, pointSize) else { return nil }
+        return _SystemFace.offset(after: start, in: line, width: width, tabular: _tabular) { natural($0, pointSize) }
+            ?? _width(start, pointSize)
+    }
+}
+
+extension CGContext {
+    /// A line of text from a point on its baseline, as wide as `_width` says.
+    package func drawText(
+        _ text: String, at point: CGPoint, font: any _CATextFont, pointSize: CGFloat, _ color: _RGBA
+    ) {
+        let width = font._macWidth(text, pointSize)
+        drawText(
+            text, at: point,
+            size: font._drawnSize(pointSize),
+            weight: font._weight, family: font._family, italic: font._italic,
+            fitted: width.map { ($0, font._tabular) }, color)
+    }
 }
 
 public struct CATextLayerAlignmentMode: RawRepresentable, Hashable, Sendable {
@@ -70,6 +110,9 @@ open class CATextLayer: CALayer {
 
     private func width(_ words: String) -> Double {
         let face = face
+        if let font = font as? _CATextFont {
+            return font._width(words, fontSize) ?? Double(words.count) * face.size * 0.55
+        }
         return _CGText.width(words, family: face.family, size: face.size, weight: face.weight, italic: face.italic)
             ?? Double(words.count) * face.size * 0.55
     }
@@ -141,9 +184,14 @@ open class CATextLayer: CALayer {
             default: x = Double(bounds.minX)
             }
             let baseline = up ? top - line.baseline : top + line.baseline
-            ctx.drawText(
-                words, at: CGPoint(x: x, y: baseline), size: face.size, weight: face.weight, family: face.family,
-                italic: face.italic, color._rgba)
+            let start = CGPoint(x: x, y: baseline)
+            if let font = font as? _CATextFont {
+                ctx.drawText(words, at: start, font: font, pointSize: fontSize, color._rgba)
+            } else {
+                ctx.drawText(
+                    words, at: start, size: face.size, weight: face.weight, family: face.family, italic: face.italic,
+                    color._rgba)
+            }
             top = up ? top - line.height : top + line.height
         }
     }

@@ -1,16 +1,34 @@
 public import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 public import OoidgetKit
 
 /// Widths of single lines, as the renderer that draws them sets them.
 @MainActor protocol TextMeasuring {
     func width(_ text: String, font: Font) -> Double
+    /// How wide the substitute face itself sets the words, which are then spaced to `width`.
+    func natural(_ text: String, font: Font) -> Double
+}
+
+extension TextMeasuring {
+    func natural(_ text: String, font: Font) -> Double { width(text, font: font) }
+
+    /// Where the letter after the first `count` stands in a line as it is drawn.
+    func offset(after count: Int, in line: String, font: Font) -> Double {
+        _SystemFace.offset(
+            after: String(line.prefix(count)), in: line, width: width(line, font: font), tabular: font.tabular
+        ) {
+            natural($0, font: font)
+        } ?? 0
+    }
 }
 
 /// The substitute faces of the Mac's: Inter for its system face, JetBrains Mono for its monospaced one. Apple's may not
 /// be shipped; letter shapes and widths differ from a Mac's.
 public enum AdapterFonts {
     static let mono = "ooidget-adapter-mono"
+    /// Inter's italic, a file of its own; "" (the upright face) where it is not installed.
+    private(set) nonisolated(unsafe) static var italic = ""
     /// The application made last, which an `NSHostingView` made as on a Mac measures its text with. (The host makes
     /// an application on the main thread only.)
     private(set) nonisolated(unsafe) static weak var latest: Application?
@@ -37,6 +55,11 @@ public enum AdapterFonts {
         let application = try Application(name: name, uiFont: body)
         latest = application
         if let file = find("JetBrainsMono-Regular.ttf") { try application.addFont(file: file, family: mono) }
+        if let file = find("InterVariable-Italic.ttf") {
+            let family = "ooidget-adapter-italic"
+            try application.addFont(file: file, family: family)
+            italic = family
+        }
         if body == nil { FileHandle.standardError.write(Data("ooidget adapters: Inter is not installed\n".utf8)) }
         return application
     }
@@ -47,6 +70,7 @@ public enum AdapterFonts {
     private struct Key: Hashable {
         let text: String
         let font: Font
+        var isNatural = false
     }
     private let application: Application
     private var known: [Key: Double] = [:]
@@ -59,6 +83,14 @@ public enum AdapterFonts {
     func width(_ text: String, font: Font) -> Double {
         let key = Key(text: text, font: font)
         if let width = known[key] { return width }
+        let width = SubstituteFit.width(text, font) { natural($0, font: font) } ?? natural(text, font: font)
+        keep(width, key)
+        return width
+    }
+
+    func natural(_ text: String, font: Font) -> Double {
+        let key = Key(text: text, font: font, isNatural: true)
+        if let width = known[key] { return width }
         let measured = application.lineWidth(
             text, family: font.mono ? AdapterFonts.mono : "", size: SubstituteFit.size(font), weight: font.weight)
         if measured == nil, !saidUnmeasured {
@@ -66,30 +98,14 @@ public enum AdapterFonts {
             _Desktop._report("the host measures no text: widths are guessed")
         }
         let width = measured ?? Double(text.count) * font.size / 2
-        if known.count >= Self.kept { known = [:] }
-        known[key] = width
+        keep(width, key)
         return width
     }
-}
 
-/// Where each letter to draw starts, from the start of spaced words. A letter follows the one before by that one's
-/// advance in the pair, which keeps the face's kerning and asks only for short measures, as often the same as not;
-/// ligatures come apart. For left-to-right words only.
-@MainActor func spacedLetters(
-    _ string: String, font: Font, spacing: Double, _ measure: TextMeasuring
-) -> [(String, Double)] {
-    var letters: [(String, Double)] = []
-    var previous = ""
-    var x = 0.0
-    for character in string {
-        let letter = String(character)
-        if !previous.isEmpty {
-            x += measure.width(previous + letter, font: font) - measure.width(letter, font: font) + spacing
-        }
-        previous = letter
-        if !character.isWhitespace { letters.append((letter, x)) }
+    private func keep(_ width: Double, _ key: Key) {
+        if known.count >= Self.kept { known = [:] }
+        known[key] = width
     }
-    return letters
 }
 
 extension String {
@@ -117,14 +133,34 @@ struct Span: Equatable {
     var background: Color?
     var tracking: CGFloat?
     var kerning: CGFloat?
+    var weight: Int?
+    /// `fontWeight(nil)`: what a view round it says of weight is not for it.
+    var hasNoWeight = false
+    /// Asked for by name, where `bold` is Markdown's: a weight that is said counts over it.
+    var isBold: Bool?
+    var tabular = false
+    var underline: Text.Line?
+    var strikethrough: Text.Line?
+    var baselineOffset: CGFloat?
+    var color: Color?
 }
 
 public struct Text: Primitive {
     public enum TruncationMode: Sendable { case head, middle, tail }
 
+    public enum Case: Sendable { case uppercase, lowercase }
+    /// A line under or through words, in their colour unless it has its own; `isShown` false takes one away.
+    struct Line: Equatable {
+        var isShown = true
+        var color: Color?
+    }
+
     let spans: [Span]
+    @_disfavoredOverload
     public init<S: StringProtocol>(_ string: S) { spans = [Span(text: String(string))] }
     public init(verbatim string: String) { spans = [Span(text: string)] }
+    // (an AttributedString can be a literal too: one in quotes is a key, with its Markdown)
+    @_disfavoredOverload
     public init(_ styled: AttributedString) {
         spans = styled.runs.map { run in
             let intent = run.inlinePresentationIntent ?? []
@@ -134,17 +170,44 @@ public struct Text: Primitive {
                 code: intent.contains(.code), link: run.link,
                 background: run[AttributeScopes.SwiftUIAttributes.BackgroundKey.self],
                 tracking: run[AttributeScopes.SwiftUIAttributes.TrackingKey.self],
-                kerning: run[AttributeScopes.SwiftUIAttributes.KerningKey.self])
+                kerning: run[AttributeScopes.SwiftUIAttributes.KerningKey.self],
+                strikethrough: intent.contains(.strikethrough) ? Line() : nil)
         }
     }
 
-    private init(spans: [Span]) { self.spans = spans }
+    init(spans: [Span]) { self.spans = spans }
 
     /// Room added after every character; where both are set, tracking counts and kerning does not, as in SwiftUI.
-    public func tracking(_ tracking: CGFloat) -> Text { spaced { $0.tracking = $0.tracking ?? tracking } }
-    public func kerning(_ kerning: CGFloat) -> Text { spaced { $0.kerning = $0.kerning ?? kerning } }
+    public func tracking(_ tracking: CGFloat) -> Text { changed { $0.tracking = $0.tracking ?? tracking } }
+    public func kerning(_ kerning: CGFloat) -> Text { changed { $0.kerning = $0.kerning ?? kerning } }
 
-    private func spaced(_ change: (inout Span) -> Void) -> Text {
+    // What a text says of itself counts over what is said later, or round it.
+    public func font(_ font: Font?) -> Text { changed { $0.font = $0.font ?? font } }
+    public func fontWeight(_ weight: Font.Weight?) -> Text {
+        changed {
+            guard !$0.hasNoWeight else { return }
+            $0.weight = $0.weight ?? weight?.value
+            $0.hasNoWeight = $0.weight == nil
+        }
+    }
+    public func bold() -> Text { bold(true) }
+    public func bold(_ isActive: Bool) -> Text { changed { $0.isBold = $0.isBold ?? isActive } }
+    public func italic() -> Text { changed { $0.italic = true } }
+    public func italic(_ isActive: Bool) -> Text { isActive ? italic() : self }
+    public func monospacedDigit() -> Text { changed { $0.tabular = true } }
+    public func underline(_ isActive: Bool = true, color: Color? = nil) -> Text {
+        changed { $0.underline = $0.underline ?? Line(isShown: isActive, color: color) }
+    }
+    public func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> Text {
+        changed { $0.strikethrough = $0.strikethrough ?? Line(isShown: isActive, color: color) }
+    }
+    public func baselineOffset(_ offset: CGFloat) -> Text {
+        changed { $0.baselineOffset = $0.baselineOffset ?? offset }
+    }
+    public func foregroundColor(_ color: Color?) -> Text { changed { $0.color = $0.color ?? color } }
+    public static func + (a: Text, b: Text) -> Text { Text(spans: a.spans + b.spans) }
+
+    private func changed(_ change: (inout Span) -> Void) -> Text {
         Text(
             spans: spans.map {
                 var span = $0
@@ -177,28 +240,55 @@ final class TextNode: Node {
     private struct Broken {
         var lines: [[Piece]]
         var spaced: Set<Int>
+        /// What its faces were scaled by to fit.
+        var scale = 1.0
     }
-    private var laid: [(width: Double?, broken: Broken)] = []
+    /// A line's place in the text: its top, its height, and its baseline below its top.
+    private struct Box {
+        var top: Double
+        var height: Double
+        var baseline: Double
+    }
+    private var laid: [(width: Double?, height: Double?, broken: Broken)] = []
 
     /// What a change of its colour goes by.
     private let mover: Mover?
 
     init(spans: [Span], environment: EnvironmentValues, mover: Mover? = nil) {
-        self.spans = spans
+        self.spans =
+            environment.textCase.map { written in
+                spans.map {
+                    var span = $0
+                    span.text = written == .uppercase ? span.text.uppercased() : span.text.lowercased()
+                    return span
+                }
+            } ?? spans
         self.environment = environment
         self.mover = mover
     }
 
-    private var font: Font { environment.font ?? .standard }
+    /// What its faces are scaled by while its lines are tried (`minimumScaleFactor`).
+    private var scale = 1.0
+    /// The face of the first words, by which it stands among other views.
+    private var font: Font { spans.first?.font ?? environment.font ?? .standard }
     override var words: String { spans.map(\.text).joined() }
 
     private func face(_ span: Span) -> Font {
-        var face = span.font ?? font
+        var face = environment.said(
+            of: span.font ?? environment.font ?? .standard, weight: span.weight, hasNoWeight: span.hasNoWeight,
+            isBold: span.isBold)
         if span.bold { face.weight = max(face.weight, 700) }
         face.weight = max(face.weight, environment.leastWeight ?? 0)
         if span.code { face.mono = true }
-        return face
+        if span.tabular { face.tabular = true }
+        if span.italic { face.slanted = true }
+        return scale == 1 ? face : face.scaled(scale)
     }
+
+    /// Whether one colour can move from what it was to what it is.
+    private var isOfOneColor: Bool { spans.allSatisfy { $0.color == spans[0].color } }
+
+    private func offset(_ span: Span) -> Double { Double(span.baselineOffset ?? environment.baselineOffset) }
 
     private func width(_ pieces: [Piece], _ measure: TextMeasuring) -> Double {
         pieces.last.map { $0.x + $0.width } ?? 0
@@ -321,25 +411,65 @@ final class TextNode: Node {
 
     /// The lines at a width: broken at spaces, no more than the limit, the last one cut with an ellipsis.
     func lines(_ available: Double?, _ measure: TextMeasuring) -> [[Piece]] {
-        broken(available, measure).lines
+        broken(available, nil, measure).lines
     }
 
-    private func broken(_ available: Double?, _ measure: TextMeasuring) -> Broken {
+    private var least: Double { min(max(Double(environment.minimumScaleFactor), 0.01), 1) }
+
+    private func broken(_ available: Double?, _ height: Double?, _ measure: TextMeasuring) -> Broken {
+        // (a height matters only to words that may shrink to it)
+        let height = least < 1 ? height : nil
         // (measured and then placed at one width: broken once)
-        if let known = laid.first(where: { $0.width == available }) { return known.broken }
-        let broken = limited(available, measure)
-        laid.append((available, broken))
+        if let known = laid.first(where: { $0.width == available && $0.height == height }) { return known.broken }
+        let broken = limited(available, height, measure)
+        laid.append((available, height, broken))
         return broken
     }
 
-    private func limited(_ available: Double?, _ measure: TextMeasuring) -> Broken {
+    private func limited(_ available: Double?, _ height: Double?, _ measure: TextMeasuring) -> Broken {
         let width = available.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
-        let (whole, midWord) = wrap(width, measure)
-        let lines = whole.lines
         // (a limit under one line shows one, as SwiftUI does)
-        guard let limit = environment.lineLimit.map({ max($0, 1) }), lines.count > limit else { return whole }
+        let limit = environment.lineLimit.map { max($0, 1) } ?? .max
+        func fits(_ broken: Broken) -> Bool {
+            broken.lines.count <= limit && (height.map { Self.height(boxes(broken)) <= $0 + 0.01 } ?? true)
+        }
+        var (whole, midWord) = wrap(width, measure)
+        guard !fits(whole) else { return whole }
+        // (no size is small enough for breaks of its own)
+        let breaks = spans.reduce(1) { $0 + $1.text.count(where: \.isNewline) }
+        if least < 1, breaks <= limit {
+            // (the largest size that fits, to a hundredth; none does: cut at the least)
+            defer { scale = 1 }
+            func tried(_ hundredths: Int) -> (broken: Broken, midWord: Set<Int>) {
+                scale = min(max(Double(hundredths) / 100, least), 1)
+                var found = wrap(width, measure)
+                found.broken.scale = scale
+                return found
+            }
+            let lowest = Int((least * 100).rounded(.up))
+            let sizes = lowest..<max(100, lowest + 1)
+            // (a smaller line can be the taller, so a height is tried size by size)
+            let largest =
+                height == nil
+                ? lowest + longest(sizes.count - 1) { fits(tried(lowest + $0).broken) }
+                : sizes.last { fits(tried($0).broken) } ?? lowest
+            (whole, midWord) = tried(largest)
+            return cutToLimit(whole, midWord, limit, width, measure)
+        }
+        return cutToLimit(whole, midWord, limit, width, measure)
+    }
+
+    private static func height(_ boxes: [Box]) -> Double { boxes.last.map { $0.top + $0.height } ?? 0 }
+
+    private func cutToLimit(
+        _ whole: Broken, _ midWord: Set<Int>, _ limit: Int, _ width: Double, _ measure: TextMeasuring
+    ) -> Broken {
+        let lines = whole.lines
+        guard lines.count > limit else { return whole }
         var last = lines[limit - 1]
         for number in limit..<lines.count {
+            // (past a break of the text's own nothing is shown)
+            guard midWord.contains(number) || whole.spaced.contains(number - 1) else { break }
             for (index, piece) in lines[number].enumerated() {
                 let gap = index == 0 && !midWord.contains(number) ? " " : ""
                 append(gap + piece.text, piece.span, to: &last, measure)
@@ -347,25 +477,44 @@ final class TextNode: Node {
         }
         return Broken(
             lines: Array(lines.prefix(limit - 1)) + [cut(last, width, measure, always: true)],
-            spaced: whole.spaced.filter { $0 < limit - 1 })
+            spaced: whole.spaced.filter { $0 < limit - 1 }, scale: whole.scale)
     }
 
-    private var lineHeight: Double { font.line.height + Double(environment.lineSpacing) }
+    /// Where its lines are: each as tall as its tallest words, raised ones with the room they are raised by.
+    private func boxes(_ broken: Broken) -> [Box] {
+        let plain = broken.scale == 1 ? font : font.scaled(broken.scale)
+        var boxes: [Box] = []
+        var top = 0.0
+        for line in broken.lines {
+            var (above, below, pitch) = (0.0, 0.0, 0.0)
+            for (face, raised) in line.isEmpty ? [(plain, 0)] : line.map({ ($0.font, offset($0.span)) }) {
+                let own = face.line
+                above = max(above, own.baseline + max(raised, 0))
+                below = max(below, own.height - own.baseline - min(raised, 0))
+                pitch = max(pitch, face.pitch ?? 0)
+            }
+            boxes.append(Box(top: top, height: above + below, baseline: above))
+            top += max(above + below, pitch) + Double(environment.lineSpacing)
+        }
+        return boxes
+    }
 
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        let broken = broken(proposal.width, measure)
+        let broken = broken(proposal.width, proposal.height, measure)
         // (as a Mac measures: a line broken at a space keeps the space's width, up to what was offered)
         let offered = proposal.width ?? .infinity
         let widest = broken.lines.enumerated().reduce(0) { widest, line in
             let words = width(line.element, measure)
             guard broken.spaced.contains(line.offset) else { return max(widest, words) }
-            let space = line.element.last.map { width(" ", $0.span, font, measure) } ?? 0
+            let space = line.element.last.map { width(" ", $0.span, $0.font, measure) } ?? 0
             return max(widest, words, min(words + space, offered))
         }
         // (up to a Mac's half points; never down: a box narrower than its text by a fraction would wrap it again)
         let rounded = (widest * 2).rounded(.up) / 2
-        return CGSize(
-            width: rounded, height: lineHeight * Double(broken.lines.count) - Double(environment.lineSpacing))
+        let height = Self.height(boxes(broken))
+        // (placed in the box it asked for, it is the words that were measured)
+        if broken.scale < 1 { laid.append((rounded, height, broken)) }
+        return CGSize(width: rounded, height: height)
     }
 
     /// Whether the host draws some of it as pictures, whose colours are their own: a fade in the text's colour misses them.
@@ -375,33 +524,40 @@ final class TextNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (the lines are those of the box it is going to: a text is not wrapped anew on the way)
-        let width = Double(rect.width)
+        let (width, height) = (Double(rect.width), Double(rect.height))
         let rect = mover?.frame(rect) ?? rect
         guard !canvas.isOutOfSight(rect) else { return }
-        let lines = lines(width, canvas.measure)
+        let broken = broken(width, height, canvas.measure)
+        let lines = broken.lines
         let base = environment.foreground?._color ?? .primary
         // (one thing, however many lines and runs: none casts a shadow on another)
         canvas.painter.beginItem(
             apart: !lines.joined().contains { $0.span.background != nil || Self.hasEmoji($0.text) })
         defer { canvas.painter.endItem() }
-        for (index, line) in lines.enumerated() {
+        for (line, place) in zip(lines, boxes(broken)) {
             let free = width - self.width(line, canvas.measure)
             let shift =
                 environment.textAlignment == .center ? free / 2 : environment.textAlignment == .trailing ? free : 0
-            let top = Double(rect.minY) + lineHeight * Double(index)
+            let baseline = Double(rect.minY) + place.top + place.baseline
             for piece in line {
                 let x = Double(rect.minX) + max(shift, 0) + piece.x
                 // (runs in another face or size stand on the line's baseline)
-                let raised = top + font.line.baseline - piece.font.line.baseline
+                let raised = baseline - offset(piece.span) - piece.font.line.baseline
                 let box = CGRect(x: x, y: raised, width: piece.width, height: piece.font.line.height)
                 if let background = piece.span.background {
                     canvas.fill(box.insetBy(dx: -2, dy: 0), canvas.rgba(background, tint: environment.tint), radius: 4)
                 }
-                var color = canvas.ink(piece.span.link == nil ? base : .accentColor, tint: environment.tint)
-                if piece.span.link == nil, let mover { color = mover.color(color) }
+                var color =
+                    piece.span.link == nil
+                    ? canvas.ink(piece.span.color ?? base, tint: environment.tint)
+                    : environment.tint.map { canvas.rgba($0) } ?? canvas.linkInk
+                if piece.span.link == nil, piece.span.color == nil || isOfOneColor, let mover {
+                    color = mover.color(color)
+                }
                 canvas.text(
-                    piece.text, x: x, top: raised, font: piece.font, italic: piece.span.italic,
+                    piece.text, x: x, top: raised, font: piece.font, italic: piece.font.slanted, width: piece.width,
                     spacing: spacing(piece.span), color)
+                drawRules(piece, x: x, baseline: raised + piece.font.line.baseline, color, &canvas)
                 if let url = piece.span.link {
                     let open = environment.openURL
                     canvas.region("link \(url.absoluteString) \(Int(x)) \(Int(raised))", box) {
@@ -415,7 +571,26 @@ final class TextNode: Node {
         canvas.box("text", words, rect)
     }
 
-    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { font.line.baseline }
+    /// The lines under and through words.
+    private func drawRules(_ piece: Piece, x: Double, baseline: Double, _ color: _RGBA, _ canvas: inout PaintCanvas) {
+        let size = piece.font.size
+        // (on the half points a Mac's screen has; not broken round a letter that reaches into it, as on a Mac)
+        func halves(_ v: Double) -> Double { (v * 2).rounded() / 2 }
+        let rules = [
+            (piece.span.underline ?? environment.underline, 0.115),
+            (piece.span.strikethrough ?? environment.strikethrough, -0.293),
+        ]
+        for (rule, place) in rules {
+            guard let rule, rule.isShown else { continue }
+            let box = CGRect(
+                x: x, y: halves(baseline + place * size), width: piece.width, height: max(halves(size / 13), 0.5))
+            canvas.fill(box, rule.color.map { canvas.rgba($0, tint: environment.tint) } ?? color)
+        }
+    }
+
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        boxes(broken(Double(size.width), Double(size.height), measure)).first?.baseline ?? font.line.baseline
+    }
     override var hasBaseline: Bool { true }
     override func spacing(_ edge: Edge) -> [EdgeSpacing] {
         guard edge == .top || edge == .bottom else { return [.standard] }

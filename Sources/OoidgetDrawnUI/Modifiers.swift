@@ -79,8 +79,10 @@ extension View {
     public func multilineTextAlignment(_ alignment: TextAlignment) -> some View {
         environment(changing: { $0.textAlignment = alignment })
     }
-    /// Digits are not set to one width: the substitute face's own are used.
-    public func monospacedDigit() -> some View { environment(changing: { _ in }) }
+    /// Digits of one width.
+    public func monospacedDigit() -> some View {
+        environment(changing: { $0.tabular = true })
+    }
     public func monospaced() -> some View { environment(changing: { $0.font = ($0.font ?? .standard).monospaced() }) }
     /// Accepted; text cannot be selected yet.
     public func textSelection(_ selectability: TextSelectability) -> some View { environment(changing: { _ in }) }

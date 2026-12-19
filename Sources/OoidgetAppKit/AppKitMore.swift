@@ -107,8 +107,7 @@ extension NSAttributedString {
             // (a baseline: the line's top plus its ascent where y goes down, its bottom plus its descent where it goes up)
             let baseline = flipped ? y + font.ascender : y - font.descender
             context.drawText(
-                line, at: CGPoint(x: point.x, y: baseline), size: font._drawnSize(font.pointSize), weight: font._weight,
-                family: font._family, italic: false, color)
+                line, at: CGPoint(x: point.x, y: baseline), font: font, pointSize: font.pointSize, color)
             y += flipped ? font.defaultLineHeight : font.defaultLineHeight
         }
     }

@@ -48,6 +48,8 @@ if command -v cage >/dev/null; then
     with_timeout tools/gl_glass.sh
     # views turned in space, on the CPU and on the card (a projected picture; host/patches/13)
     with_timeout tools/gl_rotation3d.sh
+    # text set to the Mac's widths, on the CPU and on the card (host/patches/20)
+    with_timeout tools/gl_text.sh
 else
     echo "test.sh: glass in a window (on the graphics card's path too) is not tried: it needs cage" >&2
 fi

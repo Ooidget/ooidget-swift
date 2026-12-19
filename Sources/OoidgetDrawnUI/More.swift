@@ -48,15 +48,6 @@ extension View {
     public func navigationSubtitle(_ subtitle: String) -> some View { environment(changing: { _ in }) }
 }
 
-public struct LocalizedStringKey: ExpressibleByStringLiteral, Sendable {
-    let key: String
-    public init(_ key: String) { self.key = key }
-    public init(stringLiteral value: String) { key = value }
-}
-extension Text {
-    public init(_ key: LocalizedStringKey) { self.init(verbatim: key.key) }
-}
-
 // MARK: Materials and styles
 
 extension ShapeStyle where Self == Material {
@@ -121,6 +112,13 @@ public struct TitleAndIconLabelStyle: LabelStyle {
         }
     }
 }
+public struct TitleOnlyLabelStyle: LabelStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { configuration.title }
+}
+extension LabelStyle where Self == TitleOnlyLabelStyle {
+    public static var titleOnly: TitleOnlyLabelStyle { .init() }
+}
 
 // MARK: Letter spacing
 
@@ -134,7 +132,7 @@ extension View {
 
 extension View {
     public func fontWeight(_ weight: Font.Weight?) -> some View {
-        environment(changing: { if let weight { $0.font = ($0.font ?? .standard).weight(weight) } })
+        environment(changing: { $0.weight = weight?.value })
     }
     public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }

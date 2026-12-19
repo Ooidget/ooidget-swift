@@ -75,7 +75,24 @@ enum Drawn: Equatable, CustomStringConvertible {
         }
     }
 
+    /// What a text set to a width was drawn with.
+    struct Fit: Equatable {
+        var words: String
+        var width: Float
+        var tracking: Float
+        var isTabular: Bool
+    }
+
+    static func fits(_ bytes: [UInt8]) -> [Fit] {
+        var fits: [Fit] = []
+        _ = read(bytes, &fits)
+        return fits
+    }
     static func read(_ bytes: [UInt8]) -> [Drawn] {
+        var fits: [Fit] = []
+        return read(bytes, &fits)
+    }
+    private static func read(_ bytes: [UInt8], _ fits: inout [Fit]) -> [Drawn] {
         var at = 0
         func byte() -> UInt8 {
             defer { at += 1 }
@@ -165,6 +182,17 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
                 found.append(.pushShadow(area, sigma: number(), dx: number(), dy: number(), colour: u32()))
             case 19: found.append(.popShadow)
+            case 20:
+                let (x, baseline, size) = (number(), number(), number())
+                _ = u16()
+                let style = byte()
+                let colour = u32()
+                let (width, tracking) = (number(), number())
+                let family = string()
+                let words = string()
+                found.append(
+                    .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: words))
+                fits.append(Fit(words: words, width: width, tracking: tracking, isTabular: style & 2 != 0))
             default: fatalError("not a command")
             }
         }

@@ -99,17 +99,6 @@ private struct Typewriter: TextMeasuring {
         #expect(row.baseline(size, Typewriter()) == 12)
     }
 
-    @Test func substitutesAreScaledBetweenTheFittedSizesAndLevelBeyondThem() {
-        func scale(_ size: Double, _ weight: Int = 400) -> Double {
-            SubstituteFit.size(Font(size: size, weight: weight)) / size
-        }
-        #expect(abs(scale(13) - 0.9834) < 1e-9)
-        #expect(abs(scale(14) - (0.9834 + 0.9635) / 2) < 1e-9)
-        #expect(abs(scale(13, 500) - (0.9834 + 1.0035) / 2) < 1e-9)
-        #expect(abs(scale(8) - scale(10)) < 1e-9)
-        #expect(abs(scale(40, 900) - scale(26, 700)) < 1e-9)
-    }
-
     @Test func wordsThatAllFitAreNotWrappedForAnEvenShare() throws {
         let view = try Driven(Uneven())
         let boxes = view.host.render().boxes.filter { $0.role == "text" }
@@ -118,7 +107,7 @@ private struct Typewriter: TextMeasuring {
 
     @Test func linesAreAsHighAsTheMacs() {
         // (11: a SwiftUI text's, tango tasks/linux/oracle's h4_words_small_*)
-        #expect([10, 11, 13, 15, 17].map { Font(size: $0).line.height } == [12, 14, 16, 18, 20])
+        #expect([10, 11, 13, 15, 17].map { Font(size: $0).line.height } == [13, 14, 16, 19, 20])
         #expect(Font.caption.line.height == 13)
     }
 

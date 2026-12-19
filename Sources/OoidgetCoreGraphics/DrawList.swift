@@ -185,6 +185,7 @@ package struct Painter {
         case pushTransform = 1
         case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text, image
         case backdrop, glass, pushBlur, popBlur, pushProject, popProject, pushShadow, popShadow
+        case fittedText
     }
 
     private mutating func command(_ command: Command) { bytes.append(command.rawValue) }
@@ -319,6 +320,30 @@ package struct Painter {
         integer(UInt16(weight))
         integer(UInt8(italic ? 1 : 0))
         colour(c)
+        string(family)
+        string(text)
+    }
+    /// Words on a line `width` wide, set in a face whose own line would differ: `tracking` after every character is in the
+    /// width, and what is left is shared by the gaps. `tabular`: digits of one width.
+    package mutating func text(
+        _ text: String, x: Double, baseline: Double, size: Double, weight: Int, family: String, italic: Bool,
+        width: Double, tracking: Double, tabular: Bool, _ c: _RGBA
+    ) {
+        beginColours()
+        defer { endItem() }
+        // (no letter reaches further out of its line than its size)
+        // (but letters pulled back over one another reach past it)
+        let wide = max(width, tracking < 0 ? size * Double(text.count) : 0)
+        reaches(CGRect(x: x - size, y: baseline - size * 1.2, width: wide + size * 2, height: size * 1.6))
+        command(.fittedText)
+        number(x)
+        number(baseline)
+        number(size)
+        integer(UInt16(weight))
+        integer(UInt8((italic ? 1 : 0) | (tabular ? 2 : 0)))
+        colour(c)
+        number(width)
+        number(tracking)
         string(family)
         string(text)
     }

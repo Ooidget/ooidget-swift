@@ -67,6 +67,9 @@ import OoidgetCoreGraphics
         appearance._isDark ? _RGBA(hex: dark.0, alpha: dark.1) : _RGBA(hex: light.0, alpha: light.1)
     }
 
+    /// A link's words, where no tint is set.
+    var linkInk: _RGBA { pick((0x0068da, 1), (0x419cff, 1)) }
+
     mutating func fill(_ rect: CGRect, _ color: _RGBA, radius: Double = 0, continuous: Bool = false) {
         guard color.alpha > 0, rect.width > 0, rect.height > 0 else { return }
         painter.fill(.rounded(rect, radius, continuous: continuous), color)
@@ -86,25 +89,19 @@ import OoidgetCoreGraphics
     mutating func shadow(_ rect: CGRect, radius: Double, alpha: Double, blur: Double, y: Double) {
         painter.shadow(.rounded(rect, radius), _RGBA(0, 0, 0, alpha), sigma: blur / 2, dx: 0, dy: y)
     }
-    /// A line of text whose box has this top.
+    /// A line of text whose box has this top, as wide as `width` (its spacing in it) or as it is measured.
     mutating func text(
-        _ string: String, x: Double, top: Double, font: Font, italic: Bool = false, spacing: Double = 0, _ color: _RGBA
+        _ string: String, x: Double, top: Double, font: Font, italic: Bool = false, width: Double? = nil,
+        spacing: Double = 0, _ color: _RGBA
     ) {
         guard !string.isEmpty else { return }
         // (nothing is written for lines scrolled out of sight)
         let reach = painter.castReach
         guard top < Double(visible.maxY) + reach, top + font.line.height > Double(visible.minY) - reach else { return }
         let baseline = top + font.line.baseline
-        var wide = width(string, font)
-        if spacing == 0 {
-            painter.text(string, x: x, baseline: baseline, font: font, italic: italic, color)
-        } else {
-            // (the host spaces no letters: each is set alone)
-            for (letter, offset) in spacedLetters(string, font: font, spacing: spacing, measure) {
-                painter.text(letter, x: x + offset, baseline: baseline, font: font, italic: italic, color)
-            }
-            wide = max(0, wide + spacing * Double(string.count))
-        }
+        let wide = max(0, width ?? self.width(string, font) + spacing * Double(string.count))
+        painter.text(
+            string, x: x, baseline: baseline, font: font, italic: italic, width: wide, spacing: spacing, color)
         let box = CGRect(x: x, y: top, width: wide, height: font.line.height)
         lines.append(TextLine(words: string, size: font.size, weight: font.weight, monospaced: font.mono, frame: box))
     }

@@ -60,6 +60,42 @@ import Testing
         #expect(view.string.contains("\t"))
     }
 
+    @Test func aPositionInALineStandsWhereItsRunIsDrawn() {
+        // (the host's letters are 7 wide, and a one 3)
+        _CGText.install(
+            width: { text, _, _, _, _ in text.reduce(0) { $0 + ($1 == "1" ? 3 : 7) } }, line: { _, _, _, _ in nil })
+        defer { _CGText.install(width: nil, line: nil) }
+        let view = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        view.string = "1100xxxx"
+        let font = NSFont.systemFont(ofSize: 13)
+        view.font = font
+        view.textStorage?.addAttribute(
+            .foregroundColor, value: NSColor.systemRed, range: NSRange(location: 0, length: 4))
+        let line = NSRange(location: 0, length: 8)
+        let first = "1100".size(withAttributes: [.font: font]).width
+        #expect(view.offset(of: 4, in: line) == first)
+        #expect(view.offset(of: 8, in: line) == first + "xxxx".size(withAttributes: [.font: font]).width)
+        // (two ones are 6 of the host's 20, and two of the three gaps are before the zero)
+        #expect(abs(view.offset(of: 2, in: line) - (6 + (first - 20) / 3 * 2)) < 0.001)
+    }
+
+    @Test func aClickGoesToTheNearestLetter() throws {
+        _CGText.install(width: { text, _, _, _, _ in Double(text.count) * 7 }, line: { _, _, _, _ in nil })
+        defer { _CGText.install(width: nil, line: nil) }
+        let view = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        view.string = "a👍🏽bc"
+        let line = NSRange(location: 0, length: (view.string as NSString).length)
+        let inset = view.textContainerInset
+        // (the thumb and its colour are four units and one letter)
+        for place in [0, 1, 5, 6, 7] {
+            for slip in [-1.0, 1] {
+                let x = inset.width + view.offset(of: place, in: line) + slip
+                #expect(view.position(at: CGPoint(x: x, y: inset.height + 2)) == place)
+            }
+        }
+        #expect(view.position(at: CGPoint(x: 290, y: inset.height + 2)) == 7)
+    }
+
     @Test func insertTextReplacesTheGivenRangeAndSelectionsAreClamped() {
         let view = NSTextView(frame: .zero)
         view.string = "hello"

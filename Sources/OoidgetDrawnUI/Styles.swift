@@ -260,14 +260,20 @@ public struct Font: Hashable, Sendable {
         public static let semibold = Weight(value: 600)
         public static let bold = Weight(value: 700)
         public static let heavy = Weight(value: 800)
+        public static let black = Weight(value: 900)
     }
     public enum Design: Sendable { case `default`, monospaced, rounded, serif }
 
     var size: Double
     var weight = 400
     var mono = false
+    /// Digits of one width.
+    var tabular = false
+    var slanted = false
     /// The line of a text style, which macOS leads more than its size alone asks.
     var lines: Double?
+    /// How far a text style's next line is below one, where that is more than the line's own height.
+    var pitch: Double?
     /// What a text in a text style asks to be set below another text; a text in no style asks none.
     var leading = 0.0
 
@@ -285,17 +291,35 @@ public struct Font: Hashable, Sendable {
         copy.mono = true
         return copy
     }
-    public func monospacedDigit() -> Font { self }
+    public func italic() -> Font {
+        var copy = self
+        copy.slanted = true
+        return copy
+    }
+    public func monospacedDigit() -> Font {
+        var copy = self
+        copy.tabular = true
+        return copy
+    }
+
+    /// The face at another size, its lines in proportion.
+    func scaled(_ scale: Double) -> Font {
+        var copy = self
+        copy.size *= scale
+        copy.lines = lines.map { $0 * scale }
+        copy.pitch = pitch.map { $0 * scale }
+        return copy
+    }
 
     /// A text with no font said is in this one: the body's, which asks no room below another text.
     static let standard = Font(size: 13)
 
     // (the sizes and lines macOS 27 gives its text styles; title2's is the height of a SwiftUI text in it, where
     // AppKit's style says 22)
-    public static let largeTitle = Font(size: 26, lines: 31, leading: 1.5)
+    public static let largeTitle = Font(size: 26, lines: 31, pitch: 32, leading: 1.5)
     public static let title = Font(size: 22, lines: 26, leading: 0.5)
-    public static let title2 = Font(size: 17, lines: 20.5, leading: 2)
-    public static let title3 = Font(size: 15, lines: 19, leading: 2.5)
+    public static let title2 = Font(size: 17, lines: 20.5, pitch: 22, leading: 2)
+    public static let title3 = Font(size: 15, lines: 19, pitch: 20, leading: 2.5)
     public static let headline = Font(size: 13, weight: 700, leading: 1)
     public static let subheadline = Font(size: 11, lines: 14, leading: 1.5)
     public static let body = Font(size: 13, leading: 1)
@@ -311,8 +335,11 @@ public struct Font: Hashable, Sendable {
     /// ascender and descender, each rounded, as macOS 27 gives them.
     var line: (height: Double, baseline: Double) {
         let ascender = (0.9668 * size).rounded()
-        // (11 is the one size whose line macOS makes taller than that: 14)
-        let height = lines ?? (size == 11 ? 14 : ascender + (0.2109 * size).rounded())
+        // (at some sizes macOS gives a line a point more: measured at every half point to 40, tango's tasks/mac/text-widths)
+        let isTaller =
+            (7..<7.5).contains(size) || (9.5..<12).contains(size) || (14.5..<17).contains(size)
+            || (19..<21.5).contains(size) || size == 64
+        let height = lines ?? ascender + (0.2109 * size).rounded() + (isTaller ? 1 : 0)
         return (height, ascender + ((height - ascender - (0.2109 * size).rounded()) / 2).rounded(.down))
     }
 }

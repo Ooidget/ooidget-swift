@@ -237,36 +237,51 @@ extension NSTextViewDelegate {
     /// The height the text takes: what a scroll view sizes its document to.
     package var _contentHeight: CGFloat { CGFloat(lines.count) * lineHeight + 2 * textContainerInset.height }
 
-    private func width(of range: NSRange) -> CGFloat {
-        guard range.length > 0 else { return 0 }
-        return nsString.substring(with: range).size(withAttributes: [.font: baseFont]).width
+    /// Where a position in a line stands, from the line's start: every run of attributes is set by itself.
+    func offset(of position: Int, in line: NSRange) -> CGFloat {
+        guard position > line.location, let storage = textStorage else { return 0 }
+        let plain = baseFont
+        let words = storage.attributedSubstring(from: line)
+        let (text, end) = (words.string as NSString, position - line.location)
+        var offset: CGFloat = 0
+        words.enumerateAttributes(in: NSRange(location: 0, length: line.length), options: []) { attributes, range, _ in
+            guard range.location < end else { return }
+            let face = (attributes[.font] as? NSFont) ?? plain
+            let run = text.substring(with: range)
+            let start = NSRange(location: range.location, length: min(end, NSMaxRange(range)) - range.location)
+            let within =
+                start.length < range.length
+                ? face._offset(after: text.substring(with: start), in: run, face.pointSize).map { CGFloat($0) } : nil
+            offset += within ?? text.substring(with: start).size(withAttributes: [.font: face]).width
+        }
+        return offset
     }
     private func point(of position: Int) -> CGPoint {
         let all = lines
         let row = lineIndex(of: position, in: all)
         let line = all[row]
-        let into = NSRange(location: line.location, length: min(position, NSMaxRange(line)) - line.location)
         return CGPoint(
-            x: textContainerInset.width + width(of: into),
+            x: textContainerInset.width + offset(of: min(position, NSMaxRange(line)), in: line),
             y: textContainerInset.height + CGFloat(row) * lineHeight)
     }
-    private func position(at point: CGPoint) -> Int {
+    func position(at point: CGPoint) -> Int {
         let all = lines
         let row = min(max(Int((point.y - textContainerInset.height) / lineHeight), 0), all.count - 1)
         let line = all[row]
         let target = point.x - textContainerInset.width
-        var best = line.location
-        var bestGap = abs(target)
-        var index = line.location
-        while index < NSMaxRange(line) {
-            index = NSMaxRange(nsString.rangeOfComposedCharacterSequence(at: index))
-            let gap = abs(width(of: NSRange(location: line.location, length: index - line.location)) - target)
-            if gap < bestGap {
-                best = index
-                bestGap = gap
-            }
+        var ends = [line.location]
+        while let last = ends.last, last < NSMaxRange(line) {
+            ends.append(NSMaxRange(nsString.rangeOfComposedCharacterSequence(at: last)))
         }
-        return best
+        // (the first place at or past the point, or the one before it where that is as near)
+        var (low, high) = (0, ends.count - 1)
+        while low < high {
+            let middle = (low + high) / 2
+            if offset(of: ends[middle], in: line) < target { low = middle + 1 } else { high = middle }
+        }
+        guard low > 0 else { return ends[0] }
+        let (before, after) = (offset(of: ends[low - 1], in: line), offset(of: ends[low], in: line))
+        return abs(before - target) <= abs(after - target) ? ends[low - 1] : ends[low]
     }
 
     // MARK: Drawing
@@ -287,9 +302,9 @@ extension NSTextViewDelegate {
             // (a selection's part of this line, drawn before its words)
             let shown = NSIntersectionRange(selection, NSRange(location: line.location, length: line.length + 1))
             if shown.length > 0, focused {
-                let before = width(of: NSRange(location: line.location, length: max(0, shown.location - line.location)))
-                let inside =
-                    width(of: NSIntersectionRange(shown, line)) + (NSMaxRange(shown) > NSMaxRange(line) ? 4 : 0)
+                let before = offset(of: max(line.location, shown.location), in: line)
+                let after = offset(of: min(NSMaxRange(shown), NSMaxRange(line)), in: line)
+                let inside = after - before + (NSMaxRange(shown) > NSMaxRange(line) ? 4 : 0)
                 context.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor)
                 context.fill(CGRect(x: textContainerInset.width + before, y: top, width: inside, height: lineHeight))
             }
@@ -305,8 +320,8 @@ extension NSTextViewDelegate {
                         context.fill(CGRect(x: x, y: top, width: advance, height: lineHeight))
                     }
                     context.drawText(
-                        run, at: CGPoint(x: x, y: top + face.ascender), size: face._drawnSize(face.pointSize),
-                        weight: face._weight, family: face._family, italic: false, color._resolve(.currentDrawing))
+                        run, at: CGPoint(x: x, y: top + face.ascender), font: face, pointSize: face.pointSize,
+                        color._resolve(.currentDrawing))
                     x += advance
                 }
             }
@@ -674,7 +689,7 @@ extension NSTextFieldDelegate {
             let face = font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
             context.drawText(
                 placeholderString, at: CGPoint(x: editor.textContainerInset.width, y: 1 + face.ascender),
-                size: face._drawnSize(face.pointSize), weight: face._weight, family: face._family, italic: false,
+                font: face, pointSize: face.pointSize,
                 NSColor.tertiaryLabelColor._resolve(.currentDrawing))
         }
         // (the editor is not a subview: it draws here, and is focused as this is)

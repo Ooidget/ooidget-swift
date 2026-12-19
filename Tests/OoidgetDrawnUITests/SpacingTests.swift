@@ -105,24 +105,16 @@ private struct Inherited: View {
         #expect(try Driven(Text("abcd").tracking(-20)).frame.lines[0].frame.width == 0)
     }
 
-    @Test func lettersFollowEachOtherByTheirPairs() {
-        let letters = spacedLetters("ab c", font: .body, spacing: 2, Typewriter())
-        #expect(letters.map(\.0) == ["a", "b", "c"])
-        #expect(letters.map(\.1) == [0, 12, 36])
-    }
-
     @Test func aLongSpacedParagraphIsMeasuredInProportionToItsLength() {
         func asked(_ words: Int) -> (calls: Int, longest: Int) {
             let measure = Counting()
             let paragraph = Text(Array(repeating: "word", count: words).joined(separator: " ")).tracking(1)
-            for line in node(paragraph).lines(400, measure) {
-                for piece in line { _ = spacedLetters(piece.text, font: piece.font, spacing: 1, measure) }
-            }
+            _ = node(paragraph).lines(400, measure)
             return (measure.calls, measure.longest)
         }
         let (short, long) = (asked(100), asked(1000))
         #expect(long.calls <= short.calls * 11)
-        // (a word with its space, or a pair of letters: nothing that grows with the line)
+        // (a word with its space: nothing that grows with the line)
         #expect(long.longest == 5)
     }
 
@@ -155,14 +147,10 @@ private struct Inherited: View {
     }
 
     /// The Mac draws the eyebrow 66.0 points wide (tango's tasks/linux/f3-f4-plan.md, T2): seven of the eight trackings
-    /// lie between the letters, so SF's letters are 58.3. Inter at its fitted size draws them 60.
+    /// lie between the letters.
     @Test func theEyebrowGrowsByTheSpacingBetweenItsLetters() throws {
         let spaced = try ink(Eyebrow())
         #expect(abs(spaced - (try ink(Eyebrow(tracking: 0))) - 7.7) <= 0.5)
-        withKnownIssue(
-            "Inter 600 inks SHOWCASE 58.0 wide at 10 pt, 60.25 at the 10.386 SubstituteFit gives (x1.0386); SF's: 58.3"
-        ) {
-            #expect(abs(spaced - 66) <= 0.5, "\(spaced)")
-        }
+        #expect(abs(spaced - 66) <= 0.5, "\(spaced)")
     }
 }

@@ -183,7 +183,7 @@ final class FieldNode: Node {
         editor = LineEditor(id: context.path, text: text, secure: secure, submit: nil, interaction: context.interaction)
     }
 
-    private var font: Font { environment.font ?? .body }
+    private var font: Font { environment.said(of: environment.font ?? .body) }
     private var inset: Double { environment.plainFields ? 0 : searches ? 26 : 7 }
     private var height: Double {
         if environment.plainFields { return font.line.height }
@@ -209,7 +209,7 @@ final class FieldNode: Node {
         let room = Double(rect.width) - inset - (environment.plainFields ? 0 : 7)
         let measure = canvas.measure
         let face = font
-        let offset: @MainActor (Int) -> Double = { measure.width(String(value.prefix($0)), font: face) }
+        let offset: @MainActor (Int) -> Double = { measure.offset(after: $0, in: value, font: face) }
         let edit = editor.edit
         // (the line scrolls so that the caret stays in sight)
         let scroll = focused ? max(0, offset(edit.caret) - room) : 0
@@ -266,10 +266,10 @@ final class FieldNode: Node {
                 canvas.rgba(Color.accentColor.opacity(0.3)))
         }
         if value.isEmpty {
-            canvas.text(prompt, x: x, top: top, font: font, canvas.rgba(.tertiary))
+            canvas.text(prompt, x: x, top: top, font: font, italic: font.slanted, canvas.rgba(.tertiary))
         } else {
             canvas.text(
-                value, x: x, top: top, font: font,
+                value, x: x, top: top, font: font, italic: font.slanted,
                 canvas.ink(environment.foreground?._color ?? .primary, tint: environment.tint))
         }
         if focused, edit.range.isEmpty {

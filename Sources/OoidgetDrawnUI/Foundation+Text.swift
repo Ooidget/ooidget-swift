@@ -10,6 +10,7 @@ public struct InlinePresentationIntent: OptionSet, Hashable, Sendable {
     public static let emphasized = InlinePresentationIntent(rawValue: 1)
     public static let stronglyEmphasized = InlinePresentationIntent(rawValue: 2)
     public static let code = InlinePresentationIntent(rawValue: 4)
+    public static let strikethrough = InlinePresentationIntent(rawValue: 32)
 }
 
 extension AttributeScopes {
@@ -92,7 +93,8 @@ private enum InlineMarkdown {
             if text[at] == "\\", at + 1 < text.endIndex, text[at + 1].isPunctuation {
                 plain.append(text[at + 1])
                 at += 2
-            } else if let (piece, next) = code(text, at, intent) ?? link(text, at, intent) ?? emphasis(text, at, intent)
+            } else if let (piece, next) = code(text, at, intent) ?? link(text, at, intent)
+                ?? address(text, at, intent) ?? emphasis(text, at, intent)
             {
                 flush()
                 result += piece
@@ -135,22 +137,62 @@ private enum InlineMarkdown {
             let end = find([")"], in: text, from: middle + 2)
         else { return nil }
         var words = parse(text[(at + 1)..<middle], intent: intent)
-        words.link = URL(string: String(text[(middle + 2)..<end]))
+        words.link = url(String(text[(middle + 2)..<end]))
         return (words, end + 1)
     }
+
+    /// An address written as it is, up to a space and without the punctuation after it.
+    private static func address(
+        _ text: ArraySlice<Character>, _ at: Int, _ intent: InlinePresentationIntent
+    ) -> (AttributedString, Int)? {
+        guard text[at] == "h" || text[at] == "w",
+            at == text.startIndex || text[at - 1].isWhitespace || "*_~(".contains(text[at - 1]),
+            let scheme = ["http://", "https://", "www."].first(where: { text[at...].starts(with: $0) })
+        else { return nil }
+        var end = text[at...].firstIndex { $0.isWhitespace || $0 == "<" } ?? text.endIndex
+        while end > at {
+            let last = text[end - 1]
+            let closes = last == ")" && text[at..<end].count { $0 == ")" } > text[at..<end].count { $0 == "(" }
+            guard closes || "?!.,:*_~'\"".contains(last) else { break }
+            end -= 1
+        }
+        guard end - at > scheme.count else { return nil }
+        let written = String(text[at..<end])
+        var words = run(written, intent)
+        words.link = url(scheme == "www." ? "http://" + written : written)
+        return (words, end)
+    }
+
+    /// An address, in whose server a value's mark cannot stand: it is named there (`LocalizedStringKey.name`).
+    private static func url(_ address: String) -> URL? {
+        URL(string: address)
+            ?? URL(
+                string: address.unicodeScalars.map { LocalizedStringKey.name(ofMark: $0) ?? String($0) }.joined())
+    }
+
+    private static func isOfWord(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" }
 
     private static func emphasis(
         _ text: ArraySlice<Character>, _ at: Int, _ intent: InlinePresentationIntent
     ) -> (AttributedString, Int)? {
-        for marker in ["**", "__", "*", "_"] {
+        for marker in ["**", "__", "~~", "*", "_"] {
             let mark = Array(marker)
+            let isUnderscore = mark[0] == "_"
             guard at + mark.count < text.endIndex, text[at..<at + mark.count].elementsEqual(mark),
                 !text[at + mark.count].isWhitespace,
                 // (an underscore inside a word is part of it)
-                mark[0] != "_" || at == text.startIndex || !text[at - 1].isLetter,
-                let end = find(mark, in: text, from: at + mark.count + 1), !text[end - 1].isWhitespace
+                !isUnderscore || at == text.startIndex || !isOfWord(text[at - 1])
             else { continue }
-            let added: InlinePresentationIntent = mark.count == 2 ? .stronglyEmphasized : .emphasized
+            var close = find(mark, in: text, from: at + mark.count + 1)
+            while let end = close {
+                let after = end + mark.count
+                let isInWord = isUnderscore && after < text.endIndex && isOfWord(text[after])
+                if !text[end - 1].isWhitespace, !isInWord { break }
+                close = find(mark, in: text, from: end + 1)
+            }
+            guard let end = close else { continue }
+            let added: InlinePresentationIntent =
+                mark[0] == "~" ? .strikethrough : mark.count == 2 ? .stronglyEmphasized : .emphasized
             return (parse(text[(at + mark.count)..<end], intent: intent.union(added)), end + mark.count)
         }
         return nil

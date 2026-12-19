@@ -93,6 +93,5 @@ public func CTLineCreateWithAttributedString(_ text: NSAttributedString) -> CTLi
         color = context._fillColor
     }
     context.drawText(
-        line.text.string, at: context.textPosition, size: font._drawnSize(font.pointSize), weight: font._weight,
-        family: font._family, italic: false, color)
+        line.text.string, at: context.textPosition, font: font, pointSize: font.pointSize, color)
 }

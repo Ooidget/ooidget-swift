@@ -37,13 +37,17 @@ private final class Target: NSObject, SelectorDispatching, NSMenuItemValidation 
         #expect(NSFont.systemFontSize(for: .small) == 11)
     }
 
-    @Test func aStringIsMeasuredInItsFontAsTheHostSetsText() {
+    @Test func aStringIsMeasuredAsTheMacSetsItElseAsTheHostDoes() {
         _CGText.install(width: { text, _, _, _, _ in Double(text.count) * 7 }, line: { _, _, _, _ in nil })
         defer { _CGText.install(width: nil, line: nil) }
         let font = NSFont.systemFont(ofSize: 13)
         let size = ("Hello" as NSString).size(withAttributes: [.font: font])
-        #expect(size.width == 35 && size.height == 16)
-        #expect(("a\nbcd" as NSString).size(withAttributes: [.font: font]) == CGSize(width: 21, height: 32))
+        #expect(abs(size.width - 30.951) < 0.01 && size.height == 16)
+        #expect(("a\nHello" as NSString).size(withAttributes: [.font: font]) == CGSize(width: size.width, height: 32))
+        // (characters whose widths are not known, and the monospaced face, are the host's to measure)
+        #expect(("日本" as NSString).size(withAttributes: [.font: font]).width == 14)
+        let mono = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        #expect(("Hello" as NSString).size(withAttributes: [.font: mono]).width == 35)
         // (without the host: a guess, not a trap)
         _CGText.install(width: nil, line: nil)
         #expect(("Hello" as NSString).size(withAttributes: nil).width > 0)

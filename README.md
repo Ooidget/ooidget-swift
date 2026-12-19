@@ -371,6 +371,10 @@ the host has it.
 - **`19-spare-framebuffers`**: on the card 128 of the layers' framebuffers are kept for the next frame instead of 32,
   in the same 256 MB. Views faded one by one make many small layers of many sizes, and more than 32 were in use: the
   carousel of tango's Welcome made ten anew each frame, over a millisecond of it on an RTX 5080, and now makes none.
+- **`20-fitted-text`**: a draw command for text on a line of a given width (`fittedText`): room after every character
+  (tracking), digits of one width when asked, and what is then left of the width shared by the gaps. The shaping step does
+  it, which the CPU and the card share, so a line is one command however it is spaced. Linux's layouts only: elsewhere the
+  words are drawn as the face sets them (`tools/gl_text.sh` compares the CPU's frame with the card's).
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -577,7 +581,8 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   the call waits for it. `SecItemUpdate` changes the value, label, accessibility and synchronising attributes, keeps
   the label when none is given, and refuses (`errSecParam`) any other attribute rather than ignore it.
 - **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
-  heights, the widths of the substitute faces, text frames (half points, a wrapped line's trailing space), and the
+  heights, the width of every line of the system face (from what a Mac gives for each character and pair, `SystemWidths`;
+  the rounded and serif designs are set as the plain one, and letters' shapes are Inter's), text frames (half points, a wrapped line's trailing space), and the
   measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
   bordered buttons, switches (at each control size, the mini one in a form), segmented controls (within a point; a
   `.mini` one is 6 points wider, as its words are set in the small 11 pt face where the Mac's are 9 pt) and empty views.

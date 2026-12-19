@@ -1,37 +1,8 @@
 public import Foundation
 
-/// How much larger or smaller the substitute faces are set, so that lines come out as wide as in the Mac's: fitted to the
-/// advances macOS 27 gives some hundreds of an app's labels, SF Pro against Inter and SF Mono against JetBrains Mono (a
-/// line is then half a point off at the median; shapes still differ). Applied also where a substitute is not installed and
-/// the host's own face stands in, which it was not fitted to.
-package enum _SubstituteFit {
-    private static let sizes: [Double] = [10, 11, 12, 13, 15, 17, 22, 26]
-    private static let proportional: [(weight: Double, scales: [Double])] = [
-        (400, [1.0191, 1.0072, 0.9953, 0.9834, 0.9635, 0.9436, 0.9065, 0.9002]),
-        (600, [1.0386, 1.0269, 1.0152, 1.0035, 0.9841, 0.9646, 0.9324, 0.9293]),
-        (700, [1.0512, 1.0397, 1.0281, 1.0165, 0.9973, 0.978, 0.9485, 0.9471]),
-    ]
-    private static let monospaced = 1.0303
-
-    /// The size a substitute is set at to stand for the Mac's face at `size` and `weight` (CSS: 100 to 900).
-    package static func size(_ size: Double, weight: Double, mono: Bool) -> Double {
-        guard !mono else { return size * monospaced }
-        let byWeight = proportional.map { ($0.weight, between(size, Array(zip(sizes, $0.scales)))) }
-        return size * between(weight, byWeight)
-    }
-
-    /// The value at `x` on the lines through `points` (in order of their x), level beyond the ends.
-    private static func between(_ x: Double, _ points: [(Double, Double)]) -> Double {
-        guard let after = points.firstIndex(where: { $0.0 >= x }) else { return points[points.count - 1].1 }
-        guard after > 0 else { return points[0].1 }
-        let (low, high) = (points[after - 1], points[after])
-        return low.1 + (high.1 - low.1) * (x - low.0) / (high.0 - low.0)
-    }
-}
-
 /// A typeface at a size: the Mac's system faces, whose metrics are the Mac's (SF Pro's, measured: tasks/mac/r6/fonts.json,
 /// where they are linear in the size: ascender 0.9668, descender 0.2109, cap height 0.7046, x height 0.5264, and a line
-/// is their sum rounded up to a whole point). What is drawn is a substitute, set at a fitted size (`_SubstituteFit`).
+/// is their sum rounded up to a whole point). What is drawn is a substitute, set to the width a Mac gives the line (`_SystemFace`).
 public final class NSFont: NSObject, _CATextFont, @unchecked Sendable {
     /// How heavy a face is: AppKit's scale from -1 to 1.
     public struct Weight: RawRepresentable, Hashable, Sendable {
@@ -128,7 +99,16 @@ public final class NSFont: NSObject, _CATextFont, @unchecked Sendable {
     public var _weight: Int { weight.css }
     public var _italic: Bool { false }
     public func _drawnSize(_ size: CGFloat) -> Double {
-        _SubstituteFit.size(Double(size), weight: Double(weight.css), mono: isMonospaced)
+        _SystemFace.drawnSize(Double(size), mono: isMonospaced)
+    }
+
+    public var _tabular: Bool { isMonospacedDigits }
+    public func _macWidth(_ text: String, _ size: CGFloat) -> Double? {
+        isMonospaced
+            ? nil
+            : _SystemFace.width(text, size: Double(size), weight: Double(weight.css), tabular: isMonospacedDigits) {
+                _CGText.width($0, family: _family, size: _drawnSize(size), weight: _weight, italic: _italic)
+            }
     }
 
     public static func == (a: NSFont, b: NSFont) -> Bool {
@@ -212,10 +192,7 @@ extension String {
         var widest: CGFloat = 0
         for line in components(separatedBy: "\n") {
             let width =
-                _CGText.width(
-                    line, family: font._family, size: font._drawnSize(font.pointSize), weight: font._weight,
-                    italic: false)
-                ?? Double(line.count) * Double(font.pointSize) * 0.55
+                font._width(line, font.pointSize) ?? Double(line.count) * Double(font.pointSize) * 0.55
             widest = max(widest, CGFloat(width))
         }
         let lines = components(separatedBy: "\n").count

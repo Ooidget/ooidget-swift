@@ -145,9 +145,11 @@ extension CGContext {
         drawn()
     }
 
-    /// A line of text from a point on its baseline, in this context's space, set upright whichever way y goes.
+    /// A line of text from a point on its baseline, in this context's space, set upright whichever way y goes: `fitted` to a
+    /// width, or as wide as the face makes it.
     package func drawText(
-        _ text: String, at point: CGPoint, size: Double, weight: Int, family: String, italic: Bool, _ color: _RGBA
+        _ text: String, at point: CGPoint, size: Double, weight: Int, family: String, italic: Bool,
+        fitted: (width: Double, tabular: Bool)? = nil, _ color: _RGBA
     ) {
         guard !text.isEmpty, color.alpha * state.alpha > 0 else { return }
         var m = device
@@ -156,12 +158,19 @@ extension CGContext {
             m = (m.a, m.b, -m.c, -m.d, m.c * 2 * Double(point.y) + m.tx, m.d * 2 * Double(point.y) + m.ty)
         }
         painter.pushTransform(m)
-        painter.text(
-            text, x: Double(point.x), baseline: Double(point.y), size: size, weight: weight, family: family,
-            italic: italic, color.times(state.alpha))
+        if let fitted {
+            painter.text(
+                text, x: Double(point.x), baseline: Double(point.y), size: size, weight: weight, family: family,
+                italic: italic, width: fitted.width, tracking: 0, tabular: fitted.tabular, color.times(state.alpha))
+        } else {
+            painter.text(
+                text, x: Double(point.x), baseline: Double(point.y), size: size, weight: weight, family: family,
+                italic: italic, color.times(state.alpha))
+        }
         painter.popTransform()
         let width =
-            _CGText.width(text, family: family, size: size, weight: weight, italic: italic) ?? size * 0.6
+            fitted?.width ?? _CGText.width(text, family: family, size: size, weight: weight, italic: italic) ?? size
+            * 0.6
             * Double(text.count)
         let box = ListPath.rounded(
             CGRect(

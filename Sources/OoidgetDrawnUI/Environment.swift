@@ -51,6 +51,16 @@ public struct EnvironmentValues {
     public var lineSpacing: CGFloat = 0
     var tracking: CGFloat?
     var kerning: CGFloat?
+    var slanted = false
+    /// What a view says of every font under it.
+    var weight: Int?
+    var isBold = false
+    var tabular = false
+    var underline: Text.Line?
+    var strikethrough: Text.Line?
+    var baselineOffset: CGFloat = 0
+    public internal(set) var textCase: Text.Case?
+    public var minimumScaleFactor: CGFloat = 1
     public var truncationMode = Text.TruncationMode.tail
     public var controlSize = ControlSize.regular
     var textAlignment = TextAlignment.leading

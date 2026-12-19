@@ -1,0 +1,240 @@
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -2196,12 +2196,20 @@ void Canvas::text(Rect r, std::wstring_view s, float size, uint32_t c, bool bold
+     IDWriteTextFormat* format = this->format(size, bold, centred);
+     if (!format) return;
+     // Fits: laid out at its own width (+1) and placed (centred by hand); doesn't: at the box's width in 2 px steps, trimmed.
+-    const float natural = naturalWidth(format, s);
++#if defined(__linux__)
++    const float natural = lineFit ? lineFit->width : naturalWidth(format, s);
++#else
++    const float natural = naturalWidth(format, s);   // (its layouts take no fit: the face's own line)
++#endif
+     const bool fits = natural <= r.w - .5f;
+     const float lw = fits ? std::ceil(natural) + 1 : std::max(2.f, std::floor(r.w / 2) * 2);
+     wchar_t head[64];
+     swprintf_s(head, L"%p|%u|%.1f|%.1f|%d|", (void*)format, fontGen, lw, r.h, fits ? 1 : 0);
+     std::wstring key = head;
++    if (lineFit) {
++        swprintf_s(head, L"fit %.3f|%.3f|%d|", lineFit->width, lineFit->tracking, lineFit->tabular ? 1 : 0);
++        key += head;
++    }
+     key.append(s);
+     const auto it = lineLayout(std::move(key), s, format, lw, r.h);
+     if (it == layouts.end()) return;
+@@ -2225,6 +2233,9 @@ Canvas::Layouts::iterator Canvas::lineLayout(std::wstring key, std::wstring_view
+     OOIDGET_UI_TRACE("canvas.layout");
+     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+     if (FAILED(fonts->CreateTextLayout(s.data(), (UINT32)s.size(), format, lw, h, layout.GetAddressOf()))) return layouts.end();
++#if defined(__linux__)
++    if (lineFit) layout->fitWidth = lineFit->width, layout->tracking = lineFit->tracking, layout->tabular = lineFit->tabular;
++#endif
+     TextStyle* style = nullptr;
+     for (auto& st : styles)
+         if (st.format.Get() == format) style = &st;
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -165,6 +165,13 @@ public:
+     // text drawn live in ClearType, onto what is under it, while set (and not grey): a component's text, as Chrome draws it;
+     // unset, text is a kept grey picture each (the immediate-mode chrome's)
+     bool clearType = false;
++    // While set, text() draws a line `width` wide instead of the face's own: room after every character, the rest shared by the
++    // gaps (Linux's layouts; others draw it as it is). tabular: digits of one width.
++    struct LineFit {
++        float width = 0, tracking = 0;
++        bool tabular = false;
++    };
++    const LineFit* lineFit = nullptr;
+     float textAlpha = 1;   // (text's own alpha - a fill-opacity: in its colour, not a layer, which would take its ClearType)
+     bool textGray(bool on);   // (grey text for a while - the previous setting back from it)   // text antialiased in grey, not ClearType (the same pixels on any display)
+     bool grayText = false, grayAlways = false;   // (grayAlways: grayscaleText() - no text in ClearType, whatever textGray asks)
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -255,7 +255,8 @@ public:
+         }
+         case Command::stroke: return stroke(in);
+         case Command::shadow: return shadow(in);
+-        case Command::text: return text(in);
++        case Command::text: return text(in, false);
++        case Command::fittedText: return text(in, true);
+         case Command::image: return image(in);
+         case Command::backdrop: return backdrop(in);
+         case Command::glass: return glass(in);
+@@ -337,12 +338,15 @@ private:
+         }
+         return L"list|" + std::to_wstring(hash);
+     }
+-    void text(Reader& in)
++    void text(Reader& in, bool fitted)
+     {
+         const float x = in.number(), baseline = in.number(), size = in.number();
+         const auto weight = in.take<uint16_t>();
+-        const bool italic = in.take<uint8_t>() != 0;
++        const auto style = in.take<uint8_t>();
++        const bool italic = fitted ? (style & 1) != 0 : style != 0;
+         const auto colour = in.take<uint32_t>();
++        Canvas::LineFit fit;
++        if (fitted) fit.width = std::max(in.number(), 0.f), fit.tracking = in.number(), fit.tabular = (style & 2) != 0;
+         const std::string family = in.string();
+         const std::wstring s = ooidget::render::wide(in.string());
+         const FaceScope face(c, family.c_str());
+@@ -350,7 +354,14 @@ private:
+         c.italic(italic);
+         const Canvas::LineMetrics line = c.lineMetrics(size);
+         const float alpha = std::exchange(c.textAlpha, (colour & 255) / 255.f);
+-        c.text({ x, baseline - line.baseline, c.textWidth(s, size) + 2, line.height }, s, size, colour >> 8);
++#if defined(__linux__)
++        constexpr bool onLinux = true;
++#else
++        constexpr bool onLinux = false;   // (the fit is not followed: the words take their own width)
++#endif
++        const auto before = std::exchange(c.lineFit, fitted ? &fit : nullptr);
++        c.text({ x, baseline - line.baseline, std::max(fitted ? fit.width : 0.f, fitted && onLinux ? 0.f : c.textWidth(s, size)) + 2, line.height }, s, size, colour >> 8);
++        c.lineFit = before;
+         c.textAlpha = alpha;
+         c.italic(false);
+         c.weight(0);
+@@ -457,6 +468,9 @@ void skipPayload(Reader& in, Command command)
+     case Command::stroke: in.path(), in.number(), in.take<uint8_t>(), in.take<uint8_t>(), in.paint(); return;
+     case Command::shadow: in.path(), in.sigma(), numbers(2), in.take<uint32_t>(); return;
+     case Command::text: numbers(3), in.take<uint16_t>(), in.take<uint8_t>(), in.take<uint32_t>(), in.string(), in.string(); return;
++    case Command::fittedText:
++        numbers(3), in.take<uint16_t>(), in.take<uint8_t>(), in.take<uint32_t>(), numbers(2), in.string(), in.string();
++        return;
+     case Command::image: numbers(4), in.take<uint8_t>(), in.number(), in.string(); return;
+     case Command::backdrop: in.path(), in.sigma(); return;
+     case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
+@@ -624,6 +638,20 @@ private:
+             const float width = (float)in_.string().size() * size * 1.2f;
+             return spanOf(m, { x, baseline - 1.5f * size, width, 2.2f * size }, size / 2 + kEdge);
+         }
++        case Command::fittedText: {
++            const float x = in_.number(), baseline = in_.number(), size = in_.number();
++            in_.take<uint16_t>(), in_.take<uint8_t>(), in_.take<uint32_t>();
++            float width = std::max(in_.number(), 0.f);
++            [[maybe_unused]] const float tracking = in_.number();
++            in_.string();
++            const float letters = (float)in_.string().size() * size * 1.2f;
++#if defined(__linux__)
++            if (tracking < 0) width = std::max(width, letters);   // (letters pulled back over one another reach past their line)
++#else
++            width = std::max(width, letters);   // (the fit is not followed: the words take their own width)
++#endif
++            return spanOf(m, { x, baseline - 1.5f * size, width, 2.2f * size }, size + kEdge);
++        }
+         case Command::image: {
+             Rect r;
+             r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
+diff --git a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -39,6 +39,8 @@ enum class Command : uint8_t {
+     popProject,
+     pushShadow,   // x y w h (all it and its shadow can reach), sigma, dx, dy, colour: what follows, over the shadow its shape casts
+     popShadow,
++    fittedText,   // x, baseline, size, u16 weight, u8 (1 italic, 2 digits of one width), colour, width, tracking, string family,
++    // string text: text whose line is `width` wide, all its characters with `tracking` after them in it
+ };
+ 
+ // The encoded pictures (PNG, JPEG) the lists name.
+diff --git a/ooidget-native/compat/d2dshim_cairo.cpp b/ooidget-native/compat/d2dshim_cairo.cpp
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -1857,19 +1857,19 @@ static void decodeText(Para& P)
+         P.codes.push_back(c);
+     }
+ }
+-static void shapeRun(Para& P, Font* f, size_t start, size_t length)   // (code points start.. of P.codes; clusters made P.text's)
++static void shapeRun(Para& P, Font* f, size_t start, size_t length, const std::vector<hb_feature_t>& features)   // (code points start.. of P.codes; clusters made P.text's)
+ {
+     hb_buffer_t* buf = hb_buffer_create();
+     hb_buffer_add_utf32(buf, P.codes.data(), (int)P.codes.size(), (unsigned)start, (int)length);
+     hb_buffer_guess_segment_properties(buf);
+-    hb_shape(f->hb, buf, nullptr, 0);
++    hb_shape(f->hb, buf, features.data(), (unsigned)features.size());
+     unsigned n = 0;
+     const hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buf, &n);
+     const hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buf, nullptr);
+     for (unsigned i = 0; i < n; ++i) P.glyphs.push_back({ f, info[i].codepoint, (uint32_t)P.at[info[i].cluster], pos[i].x_advance * f->scale, pos[i].x_offset * f->scale, pos[i].y_offset * f->scale });
+     hb_buffer_destroy(buf);
+ }
+-static Para shape(Font* base, std::wstring_view text)   // (in runs of one font each: the base's, or a character's fallback)
++static Para shape(Font* base, std::wstring_view text, const std::vector<hb_feature_t>& features = {})   // (in runs of one font each: the base's, or a character's fallback)
+ {
+     Para P;
+     P.text = text;
+@@ -1880,12 +1880,12 @@ static Para shape(Font* base, std::wstring_view text)   // (in runs of one font
+     for (size_t i = 0; i < n; ++i) {
+         Font* f = fontForChar(base, run, P.codes[i], i + 1 < n ? P.codes[i + 1] : 0);
+         if (f != run && run) {
+-            shapeRun(P, run, from, i - from);
++            shapeRun(P, run, from, i - from, features);
+             from = i;
+         }
+         run = f;
+     }
+-    if (run) shapeRun(P, run, from, n - from);
++    if (run) shapeRun(P, run, from, n - from, features);
+     P.advance.assign(text.size(), 0);
+     P.clusterStart.assign(text.size(), false);
+     for (auto& g : P.glyphs)
+@@ -1895,6 +1895,27 @@ static Para shape(Font* base, std::wstring_view text)   // (in runs of one font
+         }
+     return P;
+ }
++// a paragraph's clusters moved apart (or together): `tracking` after each, then what is left of `width`, shared by the gaps
++static void fitPara(Para& P, float width, float tracking)
++{
++    const size_t clusters = (size_t)std::count(P.clusterStart.begin(), P.clusterStart.end(), true);
++    if (!clusters) return;
++    float gap = 0;
++    if (width >= 0 && clusters > 1) {
++        float natural = 0;
++        for (float a : P.advance) natural += a;
++        gap = (width - natural - tracking * (float)clusters) / (float)(clusters - 1);
++    }
++    size_t last = P.text.size();
++    while (last && !P.clusterStart[last - 1]) --last;
++    for (size_t i = 0; i < P.glyphs.size(); ++i) {
++        const uint32_t cluster = P.glyphs[i].cluster;
++        if (cluster >= P.text.size() || (i + 1 < P.glyphs.size() && P.glyphs[i + 1].cluster == cluster)) continue;   // (its last glyph's)
++        const float more = tracking + ((size_t)cluster + 1 == last ? 0 : gap);
++        P.glyphs[i].advance += more;
++        P.advance[cluster] += more;
++    }
++}
+ static Line lineOf(const Para& P, size_t a, size_t b)   // (characters a to b, as a line: its glyphs placed, its widths)
+ {
+     Line ln;
+@@ -2379,7 +2400,13 @@ static std::vector<std::wstring_view> paragraphsOf(const std::wstring& text)   /
+ // a paragraph shaped and its lines added: broken to the layout's width when it wraps, else one (trimmed when it trims)
+ static void layParagraph(Lines& L, const IDWriteTextLayout& t, Font* font, std::wstring_view para)
+ {
+-    const Para P = shape(font, para);
++    std::vector<hb_feature_t> features;
++    if (t.tabular) features.push_back({ HB_TAG('t', 'n', 'u', 'm'), 1, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END });
++    if (t.tracking != 0)   // (letters set apart are not joined)
++        for (const hb_tag_t joined : { HB_TAG('l', 'i', 'g', 'a'), HB_TAG('c', 'l', 'i', 'g'), HB_TAG('c', 'a', 'l', 't') })
++            features.push_back({ joined, 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END });
++    Para P = shape(font, para, features);
++    if (t.fitWidth >= 0 || t.tracking != 0) fitPara(P, t.fitWidth, t.tracking);
+     const size_t n = para.size();
+     if (t.wrapping == DWRITE_WORD_WRAPPING_WRAP && t.maxW > 0) {
+         if (!n) L.lines.push_back(lineOf(P, 0, 0));
+diff --git a/ooidget-native/compat/win32/d2dshim.h b/ooidget-native/compat/win32/d2dshim.h
+--- a/ooidget-native/compat/win32/d2dshim.h
++++ b/ooidget-native/compat/win32/d2dshim.h
+@@ -772,6 +772,10 @@ struct IDWriteTextLayout : IDWriteTextFormat {
+     ~IDWriteTextLayout() override;
+     std::wstring text;
+     float maxW = 0, maxH = 0;
++    // (Linux's; set before anything is asked of it) A line set as wide as another face's: `tracking` after every cluster,
++    // and what is then left of `fitWidth`, when it is not negative, between them. tabular: the face's digits of one width
++    float fitWidth = -1, tracking = 0;
++    bool tabular = false;
+     void* lines = nullptr;   // its laid-out lines (made on first use, after the settings)
+     bool laidOut = false;
+     DWRITE_TEXT_METRICS metrics;
