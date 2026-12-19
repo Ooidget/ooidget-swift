@@ -138,6 +138,8 @@ final class ToggleNode: Node {
     }
 
     private func drawSwitch(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        canvas.painter.beginItem()
+        defer { canvas.painter.endItem() }
         let box = CGRect(
             x: rect.maxX - Self.switchBox.width, y: rect.midY - Self.switchBox.height / 2, width: Self.switchBox.width,
             height: Self.switchBox.height)
@@ -159,6 +161,7 @@ final class ToggleNode: Node {
         let hovered = canvas.interaction.hovered.contains(id)
         let pressed = canvas.interaction.pressed == id && hovered
         let radius = Double(rect.height) / 2
+        canvas.painter.beginItem()
         if on {
             canvas.fill(rect, canvas.rgba(Color(.tint), tint: environment.tint), radius: radius)
             canvas.box("toggle-on", label.words, rect)
@@ -168,6 +171,7 @@ final class ToggleNode: Node {
             canvas.fill(
                 rect, canvas.pick((0x000000, pressed ? 0.12 : 0.06), (0xffffff, pressed ? 0.16 : 0.08)), radius: radius)
         }
+        canvas.painter.endItem()
         label.placeAligned(in: rect, .center, &canvas)
     }
 
@@ -195,6 +199,7 @@ final class ToggleNode: Node {
         default:
             let top = size.height > 20 ? Double(rect.minY) + 2 : Double(rect.midY) - Self.box / 2
             let box = CGRect(x: Double(rect.minX), y: top, width: Self.box, height: Self.box)
+            canvas.painter.beginItem()
             if on {
                 canvas.fill(box, canvas.rgba(.accentColor, tint: environment.tint), radius: 3.5)
                 canvas.line(
@@ -207,6 +212,7 @@ final class ToggleNode: Node {
                 canvas.fill(box, canvas.pick((0xffffff, 1), (0xffffff, 0.12)), radius: 3.5)
                 canvas.border(box, canvas.pick((0x000000, 0.22), (0xffffff, 0.18)), radius: 3.5, width: 0.5)
             }
+            canvas.painter.endItem()
             if shownLabel {
                 label.place(
                     CGRect(

@@ -1,0 +1,829 @@
+diff --git a/ooidget-core/BackdropFilter.h b/ooidget-core/BackdropFilter.h
+index f50cd1c..3ff4876 100644
+--- a/ooidget-core/BackdropFilter.h
++++ b/ooidget-core/BackdropFilter.h
+@@ -85,19 +85,19 @@ inline void displace(std::vector<uint32_t>& px, int w, int h, const std::vector<
+     });
+ }
+ 
+-// apply's blur: moving boxes over the float RGBA pixels f (w x h), along rows (across) or columns. A band of lines (kRows
++// apply's blur: moving boxes over the float pixels f (w x h, Channels numbers each: RGBA, or a shape alone), along rows (across) or columns. A band of lines (kRows
+ // rows or kLanes columns side by side: one line's sums each wait for the last, several lines' are added at once) is copied
+ // out of f, put through the three boxes and copied back; the bands are independent, so they go to the pool, and every
+ // line's sums are added in the order one line alone would add them.
+-struct BoxBlur {
+-    static constexpr int kLanes = 16, kRows = 8;
++template <int Channels> struct BoxBlurOf {
++    static constexpr int kLanes = 64 / Channels, kRows = 32 / Channels;
+     std::vector<float>& f;
+     const int w, h;
+ 
+     // slide for a number of lanes known here, and the line in three parts: what enters the box and what leaves it, or only one
+     template <int Lanes> static void slideOf(const float* in, float* out, int n, int left, int right)
+     {
+-        constexpr int kStride = Lanes * 4;
++        constexpr int kStride = Lanes * Channels;
+         float sum[kStride] = {};
+         const float span = (float)(left + right + 1);
+         for (int i = 0; i <= right && i < n; ++i)
+@@ -125,8 +125,8 @@ struct BoxBlur {
+     {
+         if (lanes == kLanes) return slideOf<kLanes>(in, out, n, left, right);
+         if (lanes == kRows) return slideOf<kRows>(in, out, n, left, right);
+-        const int stride = lanes * 4;
+-        float sum[kLanes * 4] = {};
++        const int stride = lanes * Channels;
++        float sum[kLanes * Channels] = {};
+         const float span = (float)(left + right + 1);
+         for (int i = -left; i <= right; ++i)
+             if (i >= 0 && i < n)
+@@ -144,22 +144,22 @@ struct BoxBlur {
+     void band(bool across, int first, int lanes, int d) const
+     {
+         const int n = across ? w : h;
+-        const size_t stride = (size_t)lanes * 4;
++        const size_t stride = (size_t)lanes * Channels;
+         std::vector<float> a(n * stride), b(n * stride);
+         // (columns lie side by side already; of rows, pixel i of each is put beside the others')
+         const auto copy = [&](float* lines, bool in) {
+             if (!across) {
+                 for (int i = 0; i < n; ++i) {
+-                    float *line = lines + i * stride, *own = &f[((size_t)i * w + first) * 4];
++                    float *line = lines + i * stride, *own = &f[((size_t)i * w + first) * Channels];
+                     std::memcpy(in ? line : own, in ? own : line, stride * sizeof(float));
+                 }
+                 return;
+             }
+             for (int l = 0; l < lanes; ++l) {
+-                float* row = &f[(size_t)(first + l) * w * 4];
++                float* row = &f[(size_t)(first + l) * w * Channels];
+                 for (int i = 0; i < n; ++i) {
+-                    float *line = lines + i * stride + (size_t)l * 4, *own = row + (size_t)i * 4;
+-                    std::memcpy(in ? line : own, in ? own : line, 4 * sizeof(float));
++                    float *line = lines + i * stride + (size_t)l * Channels, *own = row + (size_t)i * Channels;
++                    std::memcpy(in ? line : own, in ? own : line, Channels * sizeof(float));
+                 }
+             }
+         };
+@@ -188,6 +188,9 @@ struct BoxBlur {
+         });
+     }
+ };
++using BoxBlur = BoxBlurOf<4>;
++// the size of the three boxes that blur by sigma pixels
++inline int boxOf(float sigma) { return std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f)); }
+ 
+ // the window's own: premultiplied BGRA pixels (w x h) blurred by sigma device pixels (three box blurs per axis, the sizes
+ // Filter Effects 1 gives, as the page's engine blurs; transparent past the edges) and put through the matrix
+@@ -201,8 +204,7 @@ inline void apply(std::vector<uint32_t>& px, int w, int h, float sigma, const st
+             for (int k = 0; k < 4; ++k) f[i * 4 + k] = (float)((px[i] >> (8 * k)) & 255);
+     });
+     if (sigma >= .25f) {
+-        const int d = std::max(1, (int)std::floor(sigma * 3 * std::sqrt(2 * std::numbers::pi_v<float>) / 4 + .5f));
+-        BoxBlur{ f, w, h }.blur(d);
++        BoxBlur{ f, w, h }.blur(boxOf(sigma));
+     }
+     bands::forEach(h, grain, [&](int rowBegin, int rowEnd) {
+         for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
+@@ -217,4 +219,23 @@ inline void apply(std::vector<uint32_t>& px, int w, int h, float sigma, const st
+     });
+ }
+ 
++// the shadow of a shape (w x h, a pixel's alpha each) in a colour (0xRRGGBB) at `alpha`: premultiplied BGRA pixels, those
++// apply makes of the shape with a matrix that says the colour - blurred as one number a pixel, not four
++inline std::vector<uint32_t> shadow(const std::vector<uint8_t>& shape, int w, int h, float sigma, uint32_t colour, float alpha)
++{
++    if (w <= 0 || h <= 0) return {};
++    std::vector<float> f(shape.begin(), shape.end());
++    if (sigma >= .25f) BoxBlurOf<1>{ f, w, h }.blur(boxOf(sigma));
++    std::vector<uint32_t> px(f.size());
++    const float red = (float)((colour >> 16) & 255) / 255, green = (float)((colour >> 8) & 255) / 255, blue = (float)(colour & 255) / 255;
++    bands::forEach(h, rowsPerBand(w), [&](int rowBegin, int rowEnd) {
++        for (size_t i = (size_t)rowBegin * w; i < (size_t)rowEnd * w; ++i) {
++            const float a = std::clamp(alpha * (f[i] / 255), 0.f, 1.f);
++            const auto q = [](float v) { return roundToUint(v * 255); };
++            px[i] = q(a) << 24 | q(red * a) << 16 | q(green * a) << 8 | q(blue * a);
++        }
++    });
++    return px;
++}
++
+ }
+diff --git a/ooidget-native/Canvas.cpp b/ooidget-native/Canvas.cpp
+index cc7b187..895347b 100644
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -510,6 +510,7 @@ bool Canvas::createTarget()
+     glowCache = SoftGlow{};
+     gradients.clear();
+     sprites.clear();
++    keptCasts.clear();
+     blurScratch.Reset();
+     blurScratchW = blurScratchH = 0;
+     blurFx.Reset();
+@@ -760,6 +761,7 @@ bool Canvas::end()
+     if (SUCCEEDED(result)) dump.write();
+     if (FAILED(result)) {
+         sprites.clear();
++        keptCasts.clear();
+         spriteLatest.clear();
+         rasterLatest.clear();
+         rasterShownSeq.clear();
+@@ -806,6 +808,7 @@ void Canvas::trimStale()
+     for (auto it = skPixels.begin(); it != skPixels.end();) it = frameNo - it->second.frame > 600 ? skPixels.erase(it) : std::next(it);
+     for (auto it = keptGroups.begin(); it != keptGroups.end();) it = frameNo - it->second.frame > 600 ? keptGroups.erase(it) : std::next(it);
+     for (auto it = layouts.begin(); it != layouts.end();) it = frameNo - it->second.frame > 600 ? layouts.erase(it) : std::next(it);
++    std::erase_if(keptCasts, [this](const KeptCast& k) { return k.frame + 1 < frameNo; });   // (as castShadow, where no shadow is made anew)
+     if (gradients.size() > 2048) gradients.clear();
+ }
+ // A window's Skia frame: its pixels uploaded and drawn over the whole target, unscaled.
+@@ -2812,6 +2815,15 @@ void Canvas::popOpacity()
+     }
+     target->PopLayer();
+ }
++D2D1_SIZE_U Canvas::windowSize() const
++{
++    Microsoft::WRL::ComPtr<ID2D1Image> img;
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> lowest;
++    for (size_t i = 0; i < groupDepth && !img; ++i)   // (the first group with a surface holds the context under it)
++        if (!groups[i].skia && !groups[i].onCard && groups[i].context) groups[i].context->GetTarget(img.GetAddressOf());
++    if (!img && target) target->GetTarget(img.GetAddressOf());
++    return img && SUCCEEDED(img.As(&lowest)) ? lowest->GetPixelSize() : D2D1::SizeU(0, 0);
++}
+ bool Canvas::targetBitmap(Microsoft::WRL::ComPtr<ID2D1Bitmap1>& out) const
+ {
+     if (!target) return false;
+@@ -2840,10 +2852,11 @@ bool Canvas::readBack(ID2D1Bitmap1* from, int x0, int y0, UINT W, UINT H, std::v
+ namespace {
+ // (a device rectangle's whole pixels within a surface of that size: x0..x1 across, y0..y1 down - none when x1 <= x0 or y1 <= y0)
+ struct DeviceSpan { int x0, y0, x1, y1; };
+-DeviceSpan deviceSpan(Rect dev, D2D1_SIZE_U size)
++// (margin: and so many pixels beyond each side of it)
++DeviceSpan deviceSpan(Rect dev, D2D1_SIZE_U size, int margin = 0)
+ {
+-    return { std::max(0, (int)std::floor(dev.x)), std::max(0, (int)std::floor(dev.y)), std::min((int)size.width, (int)std::ceil(dev.x + dev.w)),
+-             std::min((int)size.height, (int)std::ceil(dev.y + dev.h)) };
++    return { std::max(-margin, (int)std::floor(dev.x)), std::max(-margin, (int)std::floor(dev.y)), std::min((int)size.width + margin, (int)std::ceil(dev.x + dev.w)),
++             std::min((int)size.height + margin, (int)std::ceil(dev.y + dev.h)) };
+ }
+ // (n premultiplied BGRA pixels of a group, src, blended onto the backdrop's, back, by the mode's formula - BGRA in and
+ // out, the formulas' RGBA)
+@@ -3091,8 +3104,17 @@ bool Canvas::seen(int x0, int y0, UINT W, UINT H, std::vector<uint32_t>& px)
+ {
+     px.assign((size_t)W * H, 0);
+ #ifdef __linux__
+-    for (size_t i = 0; i < groupDepth; ++i)
+-        if (!groups[i].skia && groups[i].context) groups[i].context->CopySeen(x0, y0, W, H, px.data());
++    // (a group that casts a shadow has a surface of its own box: its corner, from each of those under it)
++    const auto cornerOf = [this](size_t from) {
++        std::pair<int, int> at{ 0, 0 };
++        for (size_t i = from; i < groupDepth; ++i)
++            if (groups[i].cast && !groups[i].onCard) at.first += groups[i].cast->x, at.second += groups[i].cast->y;
++        return at;
++    };
++    for (size_t i = 0; i < groupDepth; ++i) {
++        const auto [ox, oy] = cornerOf(i);
++        if (!groups[i].skia && groups[i].context) groups[i].context->CopySeen(x0 + ox, y0 + oy, W, H, px.data());
++    }
+     target->CopySeen(x0, y0, W, H, px.data());
+ #else
+     Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
+@@ -3114,7 +3136,7 @@ bool Canvas::glassOnCard(const std::vector<float>& P, const Glass& g)
+     Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
+     if (!(x1f > x0f) || !deviceRect({ x0f, y0f, x1f - x0f, y1f - y0f }, dev) || !targetBitmap(under)) return true;
+     const float k = dev.w / (x1f - x0f);
+-    const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize());
++    const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize(), beyondWindow());
+     if (x1 <= x0 || y1 <= y0) return true;
+     // (under a group: what is in the targets it will be laid onto - a `.blur`'s group is a layer of this one)
+     std::vector<d2dshim::gpu::Target*> below;
+@@ -3221,6 +3243,8 @@ Canvas::Group& Canvas::groupAt(uint8_t mode, Rect r, bool skia, bool filter)
+     g.filter = filter;
+     g.onCard = false;
+     g.projection.reset();
++    g.cast.reset();
++    g.margin = 0;
+     return g;
+ }
+ // A group's context, and its surface at the size (and DPI) of the one drawn on; false: either not made.
+@@ -3250,13 +3274,16 @@ bool Canvas::pushFilter(float sigma, const std::array<float, 20>& matrix, const
+         Rect dev;
+         Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
+         if (!deviceRect(r, dev) || !targetBitmap(under)) return false;
+-        const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize());
++        const int margin = beyondWindow();
++        const auto [x0, y0, x1, y1] = deviceSpan(dev, under->GetPixelSize(), margin);
+         if (x1 <= x0 || y1 <= y0) return false;
+         const float k = r.w > 0 ? dev.w / r.w : 1;
+         const DeviceOutline outline(clip.size() >= 6 ? clip : std::vector<float>(), r.x, r.y, k, dev.x, dev.y, x0, y0);
+         const d2dshim::gpu::Path mask = outline.path();
+         card->pushFiltered({ x0, y0, x1 - x0, y1 - y0 }, { sigma * k, matrix }, &mask);
+-        groupAt(0, r, false, true).onCard = true;
++        Group& layer = groupAt(0, r, false, true);
++        layer.onCard = true;
++        layer.margin = margin;
+         ++groupDepth;
+         return true;
+     }
+@@ -3272,13 +3299,14 @@ bool Canvas::pushFilter(float sigma, const std::array<float, 20>& matrix, const
+ namespace {
+ // The device pixels a projected layer is drawn in: of everything the rectangle r reaches, what lands on the window when
+ // seen through `device` (what is off the window may be seen turned back onto it, so the window does not cut it as it lies),
+-// and no further than half a window beyond each side, that a layer is not a surface of any size at all. None: nothing of
++// and no further than `beyond` (half a window) past each side, that a layer is not a surface of any size at all. `margin`:
++// what lands that far off the window counts too, as it casts onto it. None: nothing of
+ // it lands on the window, or it is not in device pixels.
+-std::optional<DeviceSpan> projectionReach(const projection::Matrix& toDevice, const projection::Matrix& device, Rect r, D2D1_SIZE_U window)
++std::optional<DeviceSpan> projectionReach(const projection::Matrix& toDevice, const projection::Matrix& device, Rect r, D2D1_SIZE_U window, double beyond, double margin)
+ {
+     constexpr double kMargin = 2;   // (pixels more all round: a bilinear read, and the edge's antialiasing)
+     const double wide = window.width, high = window.height;
+-    double x0 = -0.5 * wide, y0 = -0.5 * high, x1 = 1.5 * wide, y1 = 1.5 * high;
++    double x0 = -beyond, y0 = -beyond, x1 = wide + beyond, y1 = high + beyond;
+     double ax0 = 1e30, ay0 = 1e30, ax1 = -1e30, ay1 = -1e30;
+     for (const float cx : { r.x, r.x + r.w })
+         for (const float cy : { r.y, r.y + r.h }) {
+@@ -3288,7 +3316,7 @@ std::optional<DeviceSpan> projectionReach(const projection::Matrix& toDevice, co
+         }
+     x0 = std::max(x0, ax0), y0 = std::max(y0, ay0), x1 = std::min(x1, ax1), y1 = std::min(y1, ay1);
+     if (const auto back = projection::inverse(device)) {   // (the window taken back into the layer: all the layer that can be seen)
+-        const projection::Polygon landed = projection::seenPart(*back, 0, 0, wide, high);
++        const projection::Polygon landed = projection::seenPart(*back, -margin, -margin, wide + 2 * margin, high + 2 * margin);
+         if (!landed.count) return std::nullopt;
+         double bx0 = 1e30, by0 = 1e30, bx1 = -1e30, by1 = -1e30;
+         for (size_t i = 0; i < landed.count; ++i)
+@@ -3317,11 +3345,15 @@ bool Canvas::pushProjection(const std::array<float, 9>& matrix, Rect r)
+     std::copy(matrix.begin(), matrix.end(), local.begin());
+     const projection::Matrix device = projection::then(projection::then(*fromDevice, local), toDevice);
+     // (none of it on the window: a pixel of it, which no pixel of the window shows)
+-    const auto [x0, y0, x1, y1] = projectionReach(toDevice, device, r, under->GetPixelSize()).value_or(DeviceSpan{ 0, 0, 1, 1 });
++    const D2D1_SIZE_U window = windowSize();
++    const int beyond = (int)std::max(window.width, window.height) / 2;
++    const auto [x0, y0, x1, y1] = projectionReach(toDevice, device, r, under->GetPixelSize(), beyond, beyondWindow()).value_or(DeviceSpan{ 0, 0, 1, 1 });
+ #if OOIDGET_UI_GL
+     if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
+         card->pushProjected({ x0, y0, x1 - x0, y1 - y0 }, device);
+-        groupAt(0, r, false, true).onCard = true;
++        Group& layer = groupAt(0, r, false, true);
++        layer.onCard = true;
++        layer.margin = beyond;
+         ++groupDepth;
+         return true;
+     }
+@@ -3337,6 +3369,109 @@ bool Canvas::pushProjection(const std::array<float, 9>& matrix, Rect r)
+     g.projection = Group::Projected{ device, view, x0, y0, x1 - x0, y1 - y0 };
+     return true;
+ }
++namespace {
++// The device pixels r reaches through `view` (and `scale`), within the window and `margin` beyond each side; none: off it
++std::optional<DeviceSpan> castReach(const D2D1_MATRIX_3X2_F& view, float scale, Rect r, D2D1_SIZE_U window, float margin)
++{
++    float ax0 = 1e30f, ay0 = 1e30f, ax1 = -1e30f, ay1 = -1e30f;
++    for (const float cx : { r.x, r.x + r.w })
++        for (const float cy : { r.y, r.y + r.h }) {
++            const float x = (cx * view._11 + cy * view._21 + view._31) * scale, y = (cx * view._12 + cy * view._22 + view._32) * scale;
++            ax0 = std::min(ax0, x), ax1 = std::max(ax1, x), ay0 = std::min(ay0, y), ay1 = std::max(ay1, y);
++        }
++    ax0 = std::max(ax0, -margin), ay0 = std::max(ay0, -margin);
++    ax1 = std::min(ax1, (float)window.width + margin), ay1 = std::min(ay1, (float)window.height + margin);
++    if (!(ax1 > ax0 && ay1 > ay0)) return std::nullopt;
++    return DeviceSpan{ (int)std::floor(ax0), (int)std::floor(ay0), (int)std::ceil(ax1), (int)std::ceil(ay1) };
++}
++}
++bool Canvas::pushShadow(float sigma, float dx, float dy, uint32_t colour, float alpha, Rect r)
++{
++    if (sk() || !target || !d2dDevice || !(r.w > 0 && r.h > 0)) return false;
++    D2D1_MATRIX_3X2_F view;
++    target->GetTransform(&view);
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!targetBitmap(under)) return false;
++    const D2D1_SIZE_U surface = under->GetPixelSize(), window = windowSize();
++    const float s = scale, grown = s * std::sqrt(std::abs(view._11 * view._22 - view._12 * view._21));
++    uint32_t held = 0xff000000u | (colour & 0xffffffu);
++    heldPixels(*this, &held, 1);
++    Group::Cast cast{ view, 0, 0, 0, 0, sigma * grown, (dx * view._11 + dy * view._21) * s, (dx * view._12 + dy * view._22) * s, held, std::clamp(alpha, 0.f, 1.f) };
++    // (what is off the window casts onto it, as far as the shadow reaches, and as far beyond that as a layer it is in is kept)
++    const float half = .5f * (float)std::max(window.width, window.height);
++    const float margin = std::min(half, (float)beyondWindow() + 3 * cast.sigma + std::max(std::abs(cast.dx), std::abs(cast.dy)) + 2);
++    const auto reach = castReach(view, s, r, surface, margin);
++    if (!reach) return false;
++    cast.x = reach->x0, cast.y = reach->y0, cast.w = reach->x1 - reach->x0, cast.h = reach->y1 - reach->y0;
++#if OOIDGET_UI_GL
++    if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
++        const auto part = [held](int shift) { return (float)((held >> shift) & 255) / 255; };
++        card->pushCast({ cast.x, cast.y, cast.w, cast.h }, { cast.sigma, cast.dx, cast.dy, { part(16), part(8), part(0), cast.alpha } });
++        Group& layer = groupAt(0, r, false, true);
++        layer.onCard = true;
++        layer.margin = (int)std::ceil(margin);
++        ++groupDepth;
++        return true;
++    }
++#endif
++    float dpiX = 96, dpiY = 96;
++    target->GetDpi(&dpiX, &dpiY);
++    Group& g = groupAt(0, r, false, false);
++    // (in steps of 64 pixels, as a projected layer's)
++    if (!groupSurface(g, D2D1::SizeU((UINT)(cast.w + 63) / 64 * 64, (UINT)(cast.h + 63) / 64 * 64), dpiX, dpiY)) return false;
++    D2D1_MATRIX_3X2_F shifted = view;
++    shifted._31 -= (float)cast.x / s, shifted._32 -= (float)cast.y / s;
++    openGroup(g, shifted, dpiX, dpiY);
++    g.cast = cast;
++    return true;
++}
++// The shadow of a group's pixels (premultiplied BGRA), the group's size: last frame's when its shape is the same.
++ID2D1Bitmap1* Canvas::castShadow(const Group::Cast& cast, const std::vector<uint8_t>& bytes)
++{
++    const size_t n = (size_t)cast.w * (size_t)cast.h;
++    std::vector<uint8_t> shape(n);
++    for (size_t i = 0; i < n; ++i) shape[i] = bytes[i * 4 + 3];
++    if (std::all_of(shape.begin(), shape.end(), [](uint8_t a) { return a == 0; })) return nullptr;
++    for (KeptCast& k : keptCasts)
++        if (k.w == cast.w && k.h == cast.h && k.sigma == cast.sigma && k.alpha == cast.alpha && k.colour == cast.colour && k.shape == shape) {
++            k.frame = frameNo;
++            return k.shadow.Get();
++        }
++    std::erase_if(keptCasts, [this](const KeptCast& k) { return k.frame + 1 < frameNo; });
++    const std::vector<uint32_t> px = ooidget_ui::backdrop::shadow(shape, cast.w, cast.h, cast.sigma, cast.colour, cast.alpha);
++    filteredPixels += (uint64_t)n;
++    float dx = 96, dy = 96;
++    target->GetDpi(&dx, &dy);
++    KeptCast made{ cast.w, cast.h, cast.sigma, cast.alpha, cast.colour, std::move(shape), {}, frameNo };
++    if (FAILED(target->CreateBitmap(D2D1::SizeU((UINT)cast.w, (UINT)cast.h), px.data(), (UINT)cast.w * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, dx, dy), made.shadow.GetAddressOf()))) return nullptr;
++    keptCasts.push_back(std::move(made));
++    return keptCasts.back().shadow.Get();
++}
++// popGroup's group that casts a shadow: the shadow laid over what is under it, then the group's own pixels.
++void Canvas::popCast(const Group& g, const D2D1_MATRIX_3X2_F& view)
++{
++    const Group::Cast& cast = *g.cast;
++    // (none of it shows through the clips)
++    const Rect left = clipBoxes.empty() ? Rect{ -1e30f, -1e30f, 2e30f, 2e30f } : clipBoxes.back();
++    if (left.x >= (float)(cast.x + cast.w) || left.y >= (float)(cast.y + cast.h) || left.x + left.w <= (float)cast.x || left.y + left.h <= (float)cast.y) return;
++    std::vector<uint8_t> bytes;
++    if (!readBack(g.bitmap.Get(), 0, 0, (UINT)cast.w, (UINT)cast.h, bytes)) return;
++    float dx = 96, dy = 96;
++    target->GetDpi(&dx, &dy);
++    const float k = dx / 96;
++    const auto at = [&](float x, float y) { return D2D1::RectF(x / k, y / k, (x + (float)cast.w) / k, (y + (float)cast.h) / k); };
++    ID2D1Bitmap1* shadow = castShadow(cast, bytes);
++    target->SetTransform(D2D1::Matrix3x2F::Identity());
++    if (shadow) {
++        const float x = std::round(cast.dx), y = std::round(cast.dy);
++        const bool whole = std::abs(cast.dx - x) < 1 / 64.f && std::abs(cast.dy - y) < 1 / 64.f;
++        const D2D1_RECT_F to = whole ? at((float)cast.x + x, (float)cast.y + y) : at((float)cast.x + cast.dx, (float)cast.y + cast.dy);
++        target->DrawBitmap(shadow, to, 1, whole ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_LINEAR);
++    }
++    const D2D1_RECT_F from = D2D1::RectF(0, 0, (float)cast.w / k, (float)cast.h / k);
++    target->DrawBitmap(g.bitmap.Get(), at((float)cast.x, (float)cast.y), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &from);
++    target->SetTransform(view);
++}
+ void Canvas::popGroup()
+ {
+     if (!groupDepth) return;
+@@ -3358,6 +3493,7 @@ void Canvas::popGroup()
+     std::swap(target, g.context);
+     clipBoxes.pop_back();
+     if (g.projection) view = g.projection->view;   // (its surface's own was shifted to its corner)
++    if (g.cast) view = g.cast->view;
+     target->SetTransform(view);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+@@ -3369,6 +3505,7 @@ void Canvas::popGroup()
+         popProjected(g, view, dx, dy);
+         return;
+     }
++    if (g.cast) return popCast(g, view);
+     if (g.filter) {   // (filtered: its pixels over the area it reaches, blurred and put through the matrix, laid over what is under it)
+         target->SetTransform(view);
+         popFiltered(g, view, dx, dy);
+diff --git a/ooidget-native/Canvas.h b/ooidget-native/Canvas.h
+index a140627..6b1e075 100644
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -256,6 +256,10 @@ public:
+     // row-major, from the layout units under the transform now in force to the same ones), over area r (all it can reach).
+     // false: no group here - drawn straight; popGroup is then not called.
+     bool pushProjection(const std::array<float, 9>& matrix, Rect r);
++    // A group that casts a shadow: what is drawn until popGroup, over the shape of it all (its alpha) in colour (0xRRGGBB)
++    // at `alpha`, blurred by sigma and moved by dx, dy (layout units), over area r (all the two can reach). Under a view
++    // turned in the plane too. false: no group here - drawn straight, with no shadow; popGroup is then not called.
++    bool pushShadow(float sigma, float dx, float dy, uint32_t colour, float alpha, Rect r);
+     // A backdrop (effects.md, Backdrop and glass): what is drawn so far under the outline (points, layout units) - and as far
+     // round it as the blur reaches - blurred by sigma (layout units), put through the colour matrix (4 x 5, straight sRGB
+     // RGBA, Backdrop.h) and laid back inside the outline. The Skia frame blurs with Skia's own blur, as Chrome does.
+@@ -714,8 +718,32 @@ protected:
+             int x, y, w, h;
+         };
+         std::optional<Projected> projection;
++        // (a group that casts a shadow: its surface's box, and the shadow in device pixels)
++        struct Cast {
++            D2D1_MATRIX_3X2_F view;   // (as Projected's)
++            int x, y, w, h;
++            float sigma, dx, dy;
++            uint32_t colour;   // (opaque, as the canvas holds it)
++            float alpha;
++        };
++        std::optional<Cast> cast;
++        int margin = 0;   // (on the card, whose groups are all in the window's pixels: how far beyond the window it is kept)
++    };
++    // The shadows the last frame cast, on the CPU: each blurred again only when the shape it is of changed
++    struct KeptCast {
++        int w, h;
++        float sigma, alpha;
++        uint32_t colour;
++        std::vector<uint8_t> shape;   // (the alpha of each pixel of the group)
++        Microsoft::WRL::ComPtr<ID2D1Bitmap1> shadow;
++        uint64_t frame;
+     };
++    std::vector<KeptCast> keptCasts;
++    int beyondWindow() const { return groupDepth ? groups[groupDepth - 1].margin : 0; }   // (how far off the window what is drawn now still counts)
++    ID2D1Bitmap1* castShadow(const Group::Cast& cast, const std::vector<uint8_t>& bytes);   // (null: nothing to cast, or not made)
++    void popCast(const Group& g, const D2D1_MATRIX_3X2_F& view);
+     struct FrameDump;
++    D2D1_SIZE_U windowSize() const;   // (the window's, whatever groups are open: one's surface on the CPU may be as small as what it holds)
+     bool targetBitmap(Microsoft::WRL::ComPtr<ID2D1Bitmap1>& out) const;   // (what the target draws into, as a bitmap)
+     bool readBack(ID2D1Bitmap1* from, int x0, int y0, UINT w, UINT h, std::vector<uint8_t>& out);
+     std::vector<Group> groups;
+diff --git a/ooidget-native/app/src/DrawList.cpp b/ooidget-native/app/src/DrawList.cpp
+index d0831cb..c4bfb3c 100644
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -263,6 +263,8 @@ public:
+         case Command::popBlur: return pop(Command::pushBlur);
+         case Command::pushProject: return pushProject(in);
+         case Command::popProject: return pop(Command::pushProject);
++        case Command::pushShadow: return pushShadow(in);
++        case Command::popShadow: return pop(Command::pushShadow);
+         }
+         throw std::invalid_argument("a draw list has an unknown command");
+     }
+@@ -272,7 +274,7 @@ private:
+     {
+         if (pushed == Command::pushTransform) c.popTransform();
+         else if (pushed == Command::pushOpacity) c.popOpacity();
+-        else if (pushed == Command::pushBlur || pushed == Command::pushProject) {
++        else if (pushed == Command::pushBlur || pushed == Command::pushProject || pushed == Command::pushShadow) {
+             if (grouped_.back()) c.popGroup();
+             grouped_.pop_back();
+         } else c.unclip();
+@@ -420,6 +422,16 @@ private:
+         open_.push_back(Command::pushProject);
+     }
+ 
++    // (a canvas that has no groups draws what follows with no shadow)
++    void pushShadow(Reader& in)
++    {
++        const float x = in.number(), y = in.number(), w = in.number(), h = in.number();
++        const float sigma = in.sigma(), dx = in.number(), dy = in.number();
++        const auto colour = in.take<uint32_t>();
++        grouped_.push_back(c.pushShadow(sigma, dx, dy, colour >> 8, (float)(colour & 255) / 255, { x, y, w, h }));
++        open_.push_back(Command::pushShadow);
++    }
++
+     std::vector<bool> grouped_;
+ 
+     Canvas& c;
+@@ -450,6 +462,8 @@ void skipPayload(Reader& in, Command command)
+     case Command::glass: in.path(), in.sigma(), in.sigma(), numbers(11); return;
+     case Command::pushBlur: numbers(4), in.sigma(); return;
+     case Command::pushProject: numbers(13); return;
++    case Command::pushShadow: numbers(4), in.sigma(), numbers(2), in.take<uint32_t>(); return;
++    case Command::popShadow:
+     case Command::popProject:
+     case Command::popBlur:
+     case Command::popTransform:
+@@ -468,11 +482,12 @@ std::optional<Command> pushOf(Command pop)
+     case Command::unclip: return Command::clip;
+     case Command::popBlur: return Command::pushBlur;
+     case Command::popProject: return Command::pushProject;
++    case Command::popShadow: return Command::pushShadow;
+     default: return std::nullopt;
+     }
+ }
+ bool isPush(Command command)
+-{ return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur || command == Command::pushProject; }
++{ return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur || command == Command::pushProject || command == Command::pushShadow; }
+ }
+ 
+ void validateList(const uint8_t* bytes, size_t length)
+@@ -561,7 +576,7 @@ public:
+                 n.end = popped_;
+                 Span held;
+                 for (const Node& h : n.held) held.add(h.box);
+-                if (n.command == Command::pushBlur || n.command == Command::pushProject) effects.push_back(n.box);
++                if (n.command == Command::pushBlur || n.command == Command::pushProject || n.command == Command::pushShadow) effects.push_back(n.box);
+                 else if (n.command == Command::clip) n.box = { std::max(held.x0, reach.x0), std::max(held.y0, reach.y0), std::min(held.x1, reach.x1), std::min(held.y1, reach.y1) };
+                 else n.box = held;
+             } else if (n.command == Command::glass || n.command == Command::backdrop) effects.push_back(n.box);
+@@ -630,6 +645,12 @@ private:
+             in_.sigma();
+             return spanOf(m, r, kEdge);
+         }
++        case Command::pushShadow: {
++            Rect r;
++            r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
++            in_.sigma(), in_.number(), in_.number(), in_.take<uint32_t>();
++            return spanOf(m, r, kEdge);
++        }
+         case Command::pushOpacity: in_.number(); return {};
+         case Command::pushProject: return projected(m, kEdge);
+         default: throw std::invalid_argument("a draw list has an unknown command");
+@@ -677,7 +698,7 @@ void changed(const std::vector<Node>& a, const std::vector<Node>& b, Span& damag
+     for (size_t i = head; i < head + na; ++i) {
+         const Node &was = a[i], &is = b[i];
+         if (was.same(is)) continue;
+-        if (was.samePush(is) && is.command != Command::pushBlur && is.command != Command::pushProject) changed(was.held, is.held, damage);
++        if (was.samePush(is) && is.command != Command::pushBlur && is.command != Command::pushProject && is.command != Command::pushShadow) changed(was.held, is.held, damage);
+         else damage.add(was.box), damage.add(is.box);
+     }
+ }
+diff --git a/ooidget-native/app/src/DrawList.h b/ooidget-native/app/src/DrawList.h
+index 6c4973f..a9c6223 100644
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -37,6 +37,8 @@ enum class Command : uint8_t {
+     pushProject,   // x y w h (all it can reach), then 9 numbers, row-major: what follows, drawn as one picture and seen through
+     // x' = (m0 x + m1 y + m2) / w, y' = (m3 x + m4 y + m5) / w, w = m6 x + m7 y + m8 (a view turned in space)
+     popProject,
++    pushShadow,   // x y w h (all it and its shadow can reach), sigma, dx, dy, colour: what follows, over the shadow its shape casts
++    popShadow,
+ };
+ 
+ // The encoded pictures (PNG, JPEG) the lists name.
+diff --git a/ooidget-native/app/tests/ListDamageTest.cpp b/ooidget-native/app/tests/ListDamageTest.cpp
+index 35d566a..688f325 100644
+--- a/ooidget-native/app/tests/ListDamageTest.cpp
++++ b/ooidget-native/app/tests/ListDamageTest.cpp
+@@ -101,6 +101,16 @@ static void comparisons()
+     };
+     check(around(listDamage(blurred(1), blurred(2)), { 80, 80, 80, 80 }), "in a blurred group: its reach");
+ 
++    // so does a group that casts a shadow
++    const auto casting = [&](uint32_t colour) {
++        List l;
++        l.command(Command::pushShadow).numbers({ 80, 80, 90, 90, 4, 5, 5 });
++        for (int i = 0; i < 4; ++i) l.bytes.push_back(0xff);
++        l.fill(small, colour).command(Command::popShadow);
++        return l.bytes;
++    };
++    check(around(listDamage(casting(1), casting(2)), { 80, 80, 90, 90 }), "in a group that casts a shadow: its reach");
++
+     // nested past what is looked into: all over
+     const auto deep = [&](uint32_t colour) {
+         List l;
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+index 37a346d..89cec31 100644
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -418,6 +418,8 @@ struct Layer {
+     std::unique_ptr<Frost> filter;
+     // (a projected one: laid over the one below through this, its pixels to the frame's - the clips put aside likewise)
+     std::unique_ptr<ooidget_ui::projection::Matrix> project;
++    // (one that casts a shadow: laid under it as it is popped - the clips put aside likewise)
++    std::unique_ptr<Shade> shade;
+     std::vector<Clip> outer;
+ };   // (x, y, w, h: the part of the frame it covers - its texture as big)
+ auto& gTargets = *new std::set<GlTarget*>;   // (the window targets - never destroyed: a static canvas's bitmaps go at exit, after it would be)
+@@ -596,6 +598,7 @@ public:
+     void frost(PixelBox box, const Path& mask, bool opaque, const Frost& f, const Bend& bend) override;
+     void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) override;
+     void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) override;
++    void pushCast(PixelBox reach, const Shade& s) override;
+     bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) override;
+     Rect clipBounds() const override;
+     void bitmapGone(ID2D1Bitmap1* b);
+@@ -625,6 +628,7 @@ private:
+     void nearest(const Fb& f, bool on) const;
+     void popFiltered(Layer l);
+     void popProjected(Layer l);
++    void popCast(Layer l);
+     void readPixels(const Fb& f, int w, int h, std::vector<uint8_t>& into);
+     void readFloats(const Fb& f, int w, int h, std::vector<float>& into);
+     void cutCorners(float radius);
+@@ -765,9 +769,10 @@ void GlTarget::segment()   // drawing into the current framebuffer from here (a
+ Rect GlTarget::clipBounds() const
+ {
+     Rect r{ 0, 0, (float)w, (float)h };
+-    // (in a projected layer, all of that, which may reach beyond the window: what is seen turned back onto it)
++    // (in a projected layer, or one that casts a shadow, all of that, which may reach beyond the window: what is seen
++    // turned back onto it, or casts onto it)
+     for (auto it = layers.rbegin(); it != layers.rend(); ++it)
+-        if (it->project) {
++        if (it->project || it->shade) {
+             r = { (float)it->x, (float)it->y, (float)it->w, (float)it->h };
+             break;
+         }
+@@ -1409,6 +1414,7 @@ void GlTarget::popLayer()
+     layers.pop_back();
+     if (l.filter) return popFiltered(std::move(l));
+     if (l.project) return popProjected(std::move(l));
++    if (l.shade) return popCast(std::move(l));
+     segment();
+     composite(l);
+     flush();   // (its framebuffer back to the pool once this is drawn: flushed now)
+@@ -1584,6 +1590,49 @@ void GlTarget::popProjected(Layer l)
+     unspare(made);
+     unspare(l.fb);
+ }
++void GlTarget::pushCast(PixelBox reach, const Shade& s)
++{
++    if (!inFrame) return;
++    flush();
++    Layer l;
++    l.x = reach.x;
++    l.y = reach.y;
++    l.w = std::max(1, reach.w);
++    l.h = std::max(1, reach.h);
++    l.shade = std::make_unique<Shade>(s);
++    l.outer = std::exchange(clips, {});
++    l.fb = spare(l.w * ss, l.h * ss);
++    layers.push_back(std::move(l));
++    segment();
++    glClearColor(0, 0, 0, 0);
++    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++}
++// the layer's shape blurred in the shadow's colour where the shadow falls, then the layer itself
++void GlTarget::popCast(Layer l)
++{
++    clips = std::move(l.outer);
++    const Shade& s = *l.shade;
++    // (the whole pixels it is moved by, and the part of one left over: the layer is put that far aside in what is blurred)
++    const auto whole = [](float v) { return (int)std::floor(v + 1 / 64.f); };
++    const int ix = whole(s.dx), iy = whole(s.dy);
++    const float fx = std::max(0.f, s.dx - (float)ix), fy = std::max(0.f, s.dy - (float)iy);
++    const PixelBox box{ l.x + ix, l.y + iy, l.w + (fx > 0 ? 1 : 0), l.h + (fy > 0 ? 1 : 0) };
++    const Fb made = l.fb && !outsideClip(box) ? spare(box.w, box.h) : Fb();
++    const Boxes boxes = filterBoxes(s.sigma);
++    if (const auto seen = made ? dev.effects.box(box.w, box.h, boxes) : nullptr) {
++        const Part drawn{ textureOf(vg, l.fb), l.fb.w, l.fb.h, 0, 0, (float)(l.w * ss), (float)(l.h * ss) };
++        dev.effects.put(*seen, drawn, fx, fy, (float)l.w, (float)l.h, false);
++        dev.effects.shadow(*seen, boxes, &s.colour, pictureOf(made));
++        lay(made, box, {});
++    } else segment();
++    if (l.fb) {
++        composite(l);
++        flush();
++        segment();
++    }
++    unspare(made);
++    unspare(l.fb);
++}
+ bool GlTarget::effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf)
+ {
+     auto* source = bitmap ? static_cast<GlTarget*>((Target*)bitmap->gpu) : nullptr;
+diff --git a/ooidget-native/compat/d2dshim_gl.h b/ooidget-native/compat/d2dshim_gl.h
+index feac5ce..ebb5283 100644
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -96,6 +96,10 @@ struct Frost {   // (a blur, then a colour matrix of straight RGBA: a backdrop's
+     float sigma;
+     std::array<float, 20> matrix;
+ };
++struct Shade {   // (a layer's shadow, in pixels: its shape in a colour, blurred and moved)
++    float sigma, dx, dy;
++    D2D1_COLOR_F colour;
++};
+ struct Bend {   // (refraction towards the inside, within width of the outline - x, y from the box's corner; amount 0: none)
+     float amount = 0, width = 0;
+     std::vector<float> outline;
+@@ -149,6 +153,8 @@ public:
+     virtual void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) = 0;
+     // A layer the size of `reach`; popLayer lays it, within the clips, through `device` (its pixels to the frame's: Projection.h)
+     virtual void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) = 0;
++    // A layer the size of `reach`; popLayer lays its shadow within the clips, then the layer over it
++    virtual void pushCast(PixelBox reach, const Shade& s) = 0;
+     // A card bitmap's pixels `from`, blurred by the boxes (a colour: their alpha in it - a shadow), drawn at xf, a
+     // pixel a pixel. false: the bitmap is not on the card
+     virtual bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) = 0;
+diff --git a/ooidget-native/tests/Bands_test.cpp b/ooidget-native/tests/Bands_test.cpp
+index 3b49409..1911248 100644
+--- a/ooidget-native/tests/Bands_test.cpp
++++ b/ooidget-native/tests/Bands_test.cpp
+@@ -116,6 +116,12 @@ TEST_CASE("bands: blur, matrix, refraction and colour conversion are those of on
+             reference::ooidget_ui::backdrop::apply(expected, w, h, sigma, m);
+             backdrop::apply(got, w, h, sigma, m);
+             REQUIRE(got == expected);
++            // (a shadow: one number a pixel blurred, and the picture that apply makes of the shape)
++            std::vector<uint8_t> shape(px.size());
++            for (size_t i = 0; i < px.size(); ++i) shape[i] = (uint8_t)(px[i] >> 24), expected[i] = px[i] & 0xff000000u;
++            const std::array<float, 20> tint{ 0, 0, 0, 0, 32 / 255.f, 0, 0, 0, 0, 64 / 255.f, 0, 0, 0, 0, 224 / 255.f, 0, 0, 0, .7f, 0 };
++            reference::ooidget_ui::backdrop::apply(expected, w, h, sigma, tint);
++            REQUIRE(backdrop::shadow(shape, w, h, sigma, 0x2040e0, .7f) == expected);
+         }
+     // (every box size on its own, odd and even, against lines shorter and longer than it)
+     for (int d = 1; d <= 40; ++d)
+@@ -359,3 +365,39 @@ TEST_CASE("bands: glass bends by its own outline, kept from a frame before or no
+         }
+     for (size_t i = 1; i < panes.size(); ++i) CHECK(anew[i] != anew[0]);
+ }
++
++TEST_CASE("a group's shadow is that of what is drawn now, kept from a frame before or not", "[bands][cast]")
++{
++    // (each way a shadow can differ from the last: its shape, size, blur, place, colour and how dark it is)
++    struct Cast { Rect r; float radius, sigma, dx; uint32_t colour; float alpha; };
++    const std::vector<Cast> casts{ { { 80, 80, 200, 120 }, 20, 8, 3, 0x000000, 1 },   { { 80, 80, 200, 120 }, 40, 8, 3, 0x000000, 1 },  { { 80, 80, 180, 120 }, 20, 8, 3, 0x000000, 1 },
++                                   { { 80, 80, 200, 120 }, 20, 12, 3, 0x000000, 1 },  { { 80, 80, 200, 120 }, 20, 8, 30, 0x000000, 1 }, { { 80, 80, 200, 120 }, 20, 8, 3, 0x2040e0, 1 },
++                                   { { 80, 80, 200, 120 }, 20, 8, 3, 0x000000, .5f } };
++    const auto drawn = [](Canvas& c, const Cast& cast, uint32_t fill) {
++        c.captureNext = true;
++        REQUIRE(c.begin());
++        busy(c);
++        REQUIRE(c.pushShadow(cast.sigma, cast.dx, 4, cast.colour, cast.alpha, { 30, 30, 340, 240 }));
++        c.fill(cast.r, fill, 1, cast.radius);
++        c.popGroup();
++        REQUIRE(c.end());
++        return c.captured;
++    };
++    const auto anew = [&](const Cast& cast, uint32_t fill) {
++        Canvas fresh;
++        REQUIRE(fresh.initialiseOffscreen(W, H, 96));
++        return drawn(fresh, cast, fill);
++    };
++    Canvas c;
++    REQUIRE(c.initialiseOffscreen(W, H, 96));
++    for (int round = 0; round < 2; ++round)
++        for (size_t i = 0; i < casts.size(); ++i) {
++            INFO("cast " << i << ", round " << round);
++            CHECK(drawn(c, casts[i], 0xffd000) == anew(casts[i], 0xffd000));
++            // (the same shape in another colour: the kept shadow under it, and nothing blurred)
++            const auto expected = anew(casts[i], 0x20c060);
++            CHECK(drawn(c, casts[i], 0x20c060) == expected);
++            CHECK(c.filteredPixels == 0);
++        }
++    for (size_t i = 1; i < casts.size(); ++i) CHECK(anew(casts[i], 0xffd000) != anew(casts[0], 0xffd000));
++}
+diff --git a/ooidget-native/tests/GpuFrame_test.cpp b/ooidget-native/tests/GpuFrame_test.cpp
+index be7bcaa..9e81dea 100644
+--- a/ooidget-native/tests/GpuFrame_test.cpp
++++ b/ooidget-native/tests/GpuFrame_test.cpp
+@@ -706,6 +706,12 @@ void blurGroup(Canvas& c, Rect reach, float sigma, const std::function<void()>&
+     draw();
+     c.popGroup();
+ }
++void castGroup(Canvas& c, Rect reach, float sigma, float dx, float dy, uint32_t colour, float alpha, const std::function<void()>& draw)
++{
++    REQUIRE(c.pushShadow(sigma, dx, dy, colour, alpha, reach));
++    draw();
++    c.popGroup();
++}
+ void card(Canvas& c, float x, float y)
+ {
+     c.fill({ x, y, 90, 60 }, 0x2060c0, 1, 10);
+@@ -787,6 +793,57 @@ const std::vector<Scene>& scenes()
+                   REQUIRE(c.blurred(L"soft" + std::to_wstring(i), { r.x, 160, 150, 90 }, sigmas[i], [&](Rect at) { c.fill(at, 0x2040e0, 1, 16); }));
+               }
+           } },
++        { "cast",
++          [](Canvas& c) {
++              c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++              castGroup(c, { 10, 10, 160, 150 }, 8, 3, 4, 0x000000, 1, [&] { card(c, 40, 40); });
++              castGroup(c, { 190, 10, 170, 150 }, 8, 2.5f, 3.25f, 0x2040e0, .6f, [&] { card(c, 230, 40); });   // (moved by parts of a pixel)
++              castGroup(c, { 380, 10, 200, 150 }, 0, 12, 9, 0x000000, .5f, [&] { c.fill({ 400, 40, 90, 60 }, 0xffd000); });   // (not blurred)
++              castGroup(c, { 590, 10, 220, 160 }, 8, 3, 4, 0x000000, 1, [&] { c.fill({ 640, 50, 90, 60 }, 0xff0000, .5f); });   // (seen through)
++              // (one in another, under a layer half seen, in a clip, and off the window's edge)
++              castGroup(c, { 10, 190, 260, 200 }, 5, 20, 15, 0x2040e0, 1, [&] { castGroup(c, { 20, 200, 180, 150 }, 8, 3, 4, 0x000000, 1, [&] { card(c, 60, 240); }); });
++              c.fade({ 280, 180, 220, 200 }, .5f);
++              castGroup(c, { 290, 190, 200, 180 }, 10, 0, 6, 0x000000, .8f, [&] { card(c, 340, 230); });
++              c.unclip();
++              c.clip({ 560, 250, 60, 60 });
++              castGroup(c, { 520, 200, 200, 160 }, 8, 3, 4, 0x000000, 1, [&] { card(c, 560, 240); });
++              c.unclip();
++              castGroup(c, { -60, 500, 200, 160 }, 8, 10, 4, 0x000000, 1, [&] { card(c, -60, 530); });
++              // (a material in one: it sees what is under the group)
++              c.fill({ 700, 400, 100, 60 }, 0x2060c0);
++              castGroup(c, { 620, 350, 320, 200 }, 12, 0, 6, 0x000000, .5f, [&] { glassPane(c, { 660, 390, 220, 100 }, 12, material(30, false)); });
++          } },
++        { "cast-off-window",
++          [](Canvas& c) {
++              c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++              // (all that casts is off the window: a shadow of a shadow, and of a blurred card)
++              castGroup(c, { -240, 20, 420, 260 }, 10, 110, 0, 0x2040e0, 1, [&] { castGroup(c, { -150, 60, 190, 160 }, 4, 0, 0, 0x000000, 1, [&] { card(c, -110, 100); }); });
++              castGroup(c, { -240, 300, 420, 260 }, 10, 110, 0, 0x000000, 1, [&] { blurGroup(c, { -150, 340, 190, 160 }, 5, [&] { card(c, -110, 380); }); });
++              // (the outer one's own picture is a narrow strip, what casts the inner one further off than that is wide)
++              castGroup(c, { -200, 560, 210, 70 }, 1, 2, 0, 0x2040e0, 1, [&] { castGroup(c, { -200, 560, 206, 70 }, 2, 120, 0, 0x000000, 1, [&] { c.fill({ -190, 570, 76, 50 }, 0xffd000); }); });
++          } },
++        { "projected-cast",
++          [](Canvas& c) {
++              c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++              REQUIRE(c.pushProjection(turnedAbout(350, .6, 600), { 100, 60, 500, 420 }));
++              castGroup(c, { 120, 80, 460, 380 }, 20, 0, 11, 0x000000, .4f, [&] { c.fill({ 200, 150, 300, 200 }, 0xffffff, 1, 22); });
++              c.popGroup();
++              castGroup(c, { 500, 180, 440, 420 }, 12, 4, 6, 0x000000, .6f, [&] { turnedCard(c, { 620, 320, 240, 160 }, turnedAbout(740, -1, 400)); });
++          } },
++        { "projected-cast-steep",
++          [](Canvas& c) {
++              // (a wide card seen nearly edge-on: its shadow's picture is a narrow one, the card far wider than that)
++              c.fill({ 0, 0, (float)W, (float)H }, 0xf0f0f0);
++              const auto strip = [&c](float x, float y, double angle) {
++                  REQUIRE(c.pushProjection(turnedAbout(x + 150, angle, 4000), { x, y, 300, 40 }));
++                  c.fill({ x, y, 300, 40 }, 0x2060c0);
++                  c.fill({ x, y, 60, 40 }, 0xffd000);   // (its far ends, which go first)
++                  c.fill({ x + 240, y, 60, 40 }, 0xff0000);
++                  c.popGroup();
++              };
++              castGroup(c, { 360, 136, 80, 62 }, 4, 0, 2, 0x000000, .6f, [&] { strip(250, 146, 1.4835); });
++              castGroup(c, { 644, 136, 112, 62 }, 4, 0, 2, 0x000000, .6f, [&] { strip(550, 146, 1.309); });
++          } },
+         { "projected",
+           [](Canvas& c) {
+               c.fill({ 0, 0, (float)W, (float)H }, 0x182030);

@@ -96,6 +96,8 @@ final class PopupNode: Node {
     }
 
     private func drawChrome(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        canvas.painter.beginItem()
+        defer { canvas.painter.endItem() }
         if toolbar {
             if canvas.interaction.hovered.contains(id) {
                 canvas.fill(rect, canvas.pick((0x000000, 0.06), (0xffffff, 0.08)), radius: 14)
@@ -108,6 +110,8 @@ final class PopupNode: Node {
 
     /// Down for a menu in a toolbar or with no chrome; up and down for a bordered pop-up.
     private func drawIndicator(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        canvas.painter.beginItem()
+        defer { canvas.painter.endItem() }
         let single = bare || toolbar
         let x = Double(rect.maxX) - (bare ? 4 : toolbar ? 12 : 14)
         let ink = canvas.rgba(.secondary)

@@ -173,6 +173,7 @@ final class SegmentedNode: Node {
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let enabled = environment.isEnabled
         if !enabled { canvas.painter.pushOpacity(0.4) }
+        canvas.painter.beginItem()
         let fill = fills(canvas)
         if let track = fill.track { canvas.fill(rect, track, radius: metrics.radius.track) }
         if canvas.interaction.focus == id {
@@ -204,6 +205,7 @@ final class SegmentedNode: Node {
             canvas.element("segment", segment.label.words, frame, enabled: usable, selected: segment.selected)
         }
         canvas.element("segmented", title, rect, enabled: enabled)
+        canvas.painter.endItem()
         if !enabled { canvas.painter.popOpacity() }
     }
 }

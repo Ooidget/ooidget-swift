@@ -322,7 +322,7 @@ public struct GeometryReader<Content: View>: Primitive {
                 height: proposal.height.map { min($0, 100_000) } ?? 10)
         }
         return [
-            DrawnNode(size) { rect, canvas in
+            DrawnNode(isOne: false, size) { rect, canvas in
                 context.child("geometry").single(content(GeometryProxy(size: rect.size)))
                     .placeAligned(in: rect, .topLeading, &canvas)
             }

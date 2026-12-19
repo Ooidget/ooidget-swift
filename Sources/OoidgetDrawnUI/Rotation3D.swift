@@ -51,18 +51,6 @@ final class TurnedNode: Wrapper {
         guard let projection = turn(rect) else { return content.place(rect, &canvas) }
         canvas.projected(projection) { content.place(rect, &$0) }
     }
-    /// The outline of the box `rect` where it is seen: the part of it before the eye, none at all (an empty path) when
-    /// none is; nil when the view is not turned.
-    func outline(of rect: CGRect) -> ListPath? {
-        guard let projection = turn(rect) else { return nil }
-        let seen = projection.seenPart(of: rect)
-        guard let first = seen.first else { return ListPath() }
-        // (a corner where the plane meets the eye's is far off; the host's draw lists take no number beyond 1e7)
-        guard seen.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return ListPath() }
-        let held = { (v: CGFloat) in Double(min(max(v, -5e6), 5e6)) }
-        return ListPath(
-            [.move(held(first.x), held(first.y))] + seen.dropFirst().map { .line(held($0.x), held($0.y)) } + [.close])
-    }
 }
 
 extension View {

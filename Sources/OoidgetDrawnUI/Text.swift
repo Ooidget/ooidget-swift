@@ -375,6 +375,9 @@ final class TextNode: Node {
         guard !canvas.isOutOfSight(rect) else { return }
         let lines = lines(width, canvas.measure)
         let base = environment.foreground?._color ?? .primary
+        // (one thing, however many lines and runs: none casts a shadow on another)
+        canvas.painter.beginItem()
+        defer { canvas.painter.endItem() }
         for (index, line) in lines.enumerated() {
             let free = width - self.width(line, canvas.measure)
             let shift =

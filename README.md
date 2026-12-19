@@ -363,6 +363,11 @@ the host has it.
   `GpuFrame_test`'s `projected`, `projected-edge` and `projected-blurred` scenes and its disc case, CPU and card compared;
   the CPU's side by `Projection_test` and by tango's oracle, which draws on the CPU only. A view turned with no
   perspective is an affine transform and is drawn as one (`pushTransform`), not resampled.
+- **`18-shadow-groups`**: draw commands for what casts a shadow (`pushShadow`, `popShadow`). What is drawn between them is
+  one picture, and its own shape (the alpha of every pixel) in the shadow's color, blurred and moved, is laid under it;
+  a view turned in the plane casts one too. On the CPU a blurred shadow is kept for the next frame and made again only
+  when its shape, size or color changed; on the card it is a shader, and nothing is read back. The two are within the
+  limits of `09-card-effects` of each other (`tests/GpuFrame_test.cpp`).
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
@@ -427,8 +432,12 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   (measured on the Mac to a fiftieth of a point: the plane is turned about the anchor and seen by an eye on the axis
   through it, the longer side of the view over `perspective` away; 0 is none), as a projected picture
   ([patch 13](#host-patches)), so it blurs, fades, clips and casts a shadow like the rest. Clicks and hovers reach it where it is
-  seen, and so what is inside a `scaleEffect` or `rotationEffect`. A shadow after the turn is that of the box where it
-  is seen. A view turned past a quarter turn is seen from behind, mirrored.
+  seen, and so what is inside a `scaleEffect` or `rotationEffect`. A view turned past a quarter turn is seen from behind, mirrored.
+- **Shadows** are cast by what is drawn, with the radius as the blur's standard deviation, and by each view of a container
+  on those under it, as on the Mac: a text on its own background, a badge on its card. A clip, a turn and a view turned in
+  space cast as one; through a fade or a scale each view casts its own, not scaled. Two things differ from the Mac: a
+  blurred container casts one shadow here, where on the Mac each view in it casts its own, and a container is faded or
+  blurred as one picture, where the Mac fades and blurs each view in it.
 - **Animation:** `withAnimation`, `.animation(_:value:)` and `.transaction`; timing curves, springs and
   `interpolatingSpring` with `delay`, `speed` and repeats; the transitions `opacity`, `scale`, `move`, `slide`,
   `offset`, `asymmetric` and `combined`; `matchedGeometryEffect` (with `isSource`). Only what changes inside
@@ -504,8 +513,7 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   - **A blur's radius** is its Gaussian's standard deviation in macOS 27.2's own renders for `.blur(radius:)` (10 fits
     10.0 pt), a shadow (10 fits 10.0), the materials (60 fits 54 to 62 pt; ultra thick in light is too faint to fit)
     and the sharp part of `.regular` glass (5 fits 5.5 to 6). `.clear` does not follow it: SwiftUI asks 5.56 and the
-    pictures need about 10 and 20 pt, so its blurs are only fitted. Shadows of views that are not glass are still drawn
-    with half their radius, which is too tight.
+    pictures need about 10 and 20 pt, so its blurs are only fitted.
   - **Fit.** The recipe was fitted to the Mac's offscreen renders over flat, checkered, striped and edged backdrops. A
     limit of 99.5% within 8/255 was set afterwards, from those same pictures, on each surface's face only (inside the
     bent rim: a quarter of a 44 pt circle, 44% of an 80 pt capsule, 97% of a material) and without the striped

@@ -275,10 +275,11 @@ private struct Native: View {
         let moved = 30 * progress(0.1)
         #expect(abs(try #require(frame.boxes.first { $0.role == "glass" }).frame.minY - glass.minY - moved) < 0.01)
         let shadows = Drawn.read(frame.bytes).compactMap { command -> CGRect? in
-            if case .shadow(let shape, _, _, _, _) = command { return shape.box }
+            if case .pushShadow(let area, _, _, _, _) = command { return area }
             return nil
         }
-        #expect(abs(try #require(shadows.first).minY - moved) < 0.01)
+        // (the area is in whole points round the bar, 12 beyond it: three times the radius)
+        #expect(abs(try #require(shadows.first).minY - (moved - 12)) <= 1)
     }
 
     @Test func aMatchedViewInAMovingStackFollowsTheSpringOnce() throws {

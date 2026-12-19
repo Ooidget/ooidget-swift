@@ -199,6 +199,7 @@ final class FieldNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let focused = canvas.interaction.focus == id
+        canvas.painter.beginItem()
         drawBox(rect, focused: focused, &canvas)
         let value = shown(text.wrappedValue)
         let room = Double(rect.width) - inset - (environment.plainFields ? 0 : 7)
@@ -214,6 +215,7 @@ final class FieldNode: Node {
             drawLine(
                 value, at: CGPoint(x: x, y: Double(rect.midY) - face.line.height / 2), focused: focused, offset, &$0)
         }
+        canvas.painter.endItem()
         canvas.texts.append(value.isEmpty ? prompt : value)
         let characters = value.count
         takeInput(rect, &canvas) { point in

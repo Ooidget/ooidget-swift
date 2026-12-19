@@ -55,7 +55,10 @@ import OoidgetCoreGraphics
 
     /// Far enough from what is seen that not even a shadow reaches in. Only for parts that resolve nothing as they are
     /// placed: what is not resolved in a frame is forgotten.
-    func isOutOfSight(_ rect: CGRect) -> Bool { !visible.insetBy(dx: -64, dy: -64).intersects(rect) }
+    func isOutOfSight(_ rect: CGRect) -> Bool {
+        let far = -64 - painter.castReach
+        return !visible.insetBy(dx: far, dy: far).intersects(rect)
+    }
 
     func rgba(_ color: Color, tint: Color? = nil) -> _RGBA { color.resolve(appearance, tint: tint) }
 
@@ -89,7 +92,8 @@ import OoidgetCoreGraphics
     ) {
         guard !string.isEmpty else { return }
         // (nothing is written for lines scrolled out of sight)
-        guard top < Double(visible.maxY), top + font.line.height > Double(visible.minY) else { return }
+        let reach = painter.castReach
+        guard top < Double(visible.maxY) + reach, top + font.line.height > Double(visible.minY) - reach else { return }
         let baseline = top + font.line.baseline
         var wide = width(string, font)
         if spacing == 0 {
@@ -105,6 +109,14 @@ import OoidgetCoreGraphics
         lines.append(TextLine(words: string, size: font.size, weight: font.weight, monospaced: font.mono, frame: box))
     }
     func width(_ string: String, _ font: Font) -> Double { measure.width(string, font: font) }
+
+    /// What is drawn by `draw` is one thing, as a text of some lines is: a shadow is cast by the whole of it, and none by a
+    /// part on another.
+    mutating func asOne(_ draw: (inout PaintCanvas) -> Void) {
+        painter.beginItem()
+        draw(&self)
+        painter.endItem()
+    }
 
     /// What is drawn by `draw` is put through a transform of the plane (a scale, a turn), as are the parts it places.
     mutating func transformed(

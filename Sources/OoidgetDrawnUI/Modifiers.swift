@@ -222,23 +222,23 @@ extension View {
             let glass = node.find(GlassNode.self)
             return AroundNode(node) { node, rect, canvas in
                 let cast = tint.color(canvas.rgba(color))
-                let shown = box.frame(rect)
                 if let glass {
+                    let shown = box.frame(rect)
                     let outline = Outline(glass.shape, in: shown)
                     // (fitted around the glass of the Welcome window: the radius is the Gaussian's standard deviation)
                     canvas.outside(outline) {
                         $0.painter.shadow(outline.path, cast, sigma: shape[0], dx: shape[1], dy: shape[2])
                     }
-                } else if let outline = (node as? TurnedNode)?.outline(of: rect) {
-                    // (a view turned in space casts the shadow of the box where it is seen: none where none of it is)
-                    if !outline.verbs.isEmpty {
-                        canvas.painter.shadow(outline, cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
-                    }
+                    node.place(rect, &canvas)
+                } else if cast.alpha > 0 {
+                    // (cast by each thing the view draws, on those before it too; the radius is the Gaussian's standard
+                    //  deviation: as on the Mac, by its pictures in tango tasks/linux/oracle, h2_shadow_*)
+                    canvas.painter.pushCast(cast, sigma: shape[0], dx: shape[1], dy: shape[2])
+                    node.place(rect, &canvas)
+                    canvas.painter.popCast()
                 } else {
-                    // (the shadow of the view's box, not of its outline)
-                    canvas.painter.shadow(.rounded(shown, 8), cast, sigma: shape[0] / 2, dx: shape[1], dy: shape[2])
+                    node.place(rect, &canvas)
                 }
-                node.place(rect, &canvas)
             }
         }
     }

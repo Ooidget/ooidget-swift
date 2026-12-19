@@ -386,7 +386,7 @@ public final class CGContext {
     /// Closes the groups opened since `count` were open, last first, each with its own closing command.
     func closeGroups(to count: Int) {
         while openGroups.count > count, let group = openGroups.popLast() {
-            painter.append([group.closer])
+            if group.closer == Painter.unclipCommand { painter.unclip() } else { painter.append([group.closer]) }
         }
         state.groups = min(state.groups, openGroups.count)
     }

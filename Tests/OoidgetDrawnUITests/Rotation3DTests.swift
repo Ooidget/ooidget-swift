@@ -396,12 +396,14 @@ private struct PastTheEye: View {
         let view = try Driven(PastTheEye(counts: counts), size: Self.size)
         let list = Drawn.read(view.frame.bytes)
         #expect(list.contains { if case .pushProject = $0 { true } else { false } })
-        // (a shadow of the part seen: a polygon, every number within what a draw list holds)
-        let shadows = list.compactMap { drawn -> Drawn.Shape? in
-            if case .shadow(let shape, _, _, _, _) = drawn { shape } else { nil }
-        }
-        let shadow = try #require(shadows.first)
-        #expect(shadow.box.width > 0 && abs(shadow.box.minX) <= 5e6 && abs(shadow.box.maxX) <= 5e6)
+        // (the shadow is cast by the view as it is seen: opened before the turn, its reach within what a draw list holds)
+        let cast = try #require(list.firstIndex { if case .pushShadow = $0 { true } else { false } })
+        let turn = try #require(list.firstIndex { if case .pushProject = $0 { true } else { false } })
+        guard case .pushShadow(let area, _, _, _, _) = list[cast] else { return }
+        #expect(cast < turn && list.last == .popShadow)
+        // (seen from x 130 out past the window's right edge, its top and its bottom: all of that is in the host's picture)
+        #expect(area.minX <= 130 && area.maxX >= 360 && area.minY <= 0 && area.maxY >= 280, "\(area)")
+        #expect(abs(area.maxX) <= 5e6 && abs(area.minY) <= 5e6)
         func taken(_ x: Double, _ y: Double) -> Bool {
             let before = counts.taps
             view.host.click(CGPoint(x: x, y: y))
@@ -419,7 +421,9 @@ private struct PastTheEye: View {
         // (the plane 1000 behind the eye, which is 100 from where it would be)
         let view = try Driven(PastTheEye(counts: counts, anchorZ: -1000, perspective: 1), size: Self.size)
         let list = Drawn.read(view.frame.bytes)
-        #expect(!list.contains { if case .shadow = $0 { true } else { false } })
+        // (its shadow's group reaches nothing)
+        let cast = list.compactMap { if case .pushShadow(let area, _, _, _, _) = $0 { area } else { nil } }
+        #expect(cast == [.zero])
         for x in stride(from: 20.0, to: 340.0, by: 40.0) {
             view.host.click(CGPoint(x: x, y: 140))
         }

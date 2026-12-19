@@ -271,13 +271,16 @@ extension SymbolDrawing {
 
 extension PaintCanvas {
     mutating func symbol(_ name: String, _ rect: CGRect, _ color: _RGBA) {
-        guard visible.intersects(rect) else { return }
+        let reach = painter.castReach
+        guard visible.insetBy(dx: -reach, dy: -reach).intersects(rect) else { return }
         let drawing = Symbols.drawing(name) ?? SymbolDrawing(side: 16, stroked: Symbols.missing, lineWidth: 1)
         if Symbols.drawing(name) == nil { missingSymbols.append(name) }
         let placed = drawing.placement(inSquare: rect)
         let scale = placed.scale
         let origin = placed.point(0, 0, in: rect)
         func place(_ data: String) -> ListPath { SVGPath.parse(data, scale: scale, origin: origin) }
+        painter.beginItem()
+        defer { painter.endItem() }
         if !drawing.filled.isEmpty { painter.fill(place(drawing.filled), color) }
         if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), color, width: placed.line) }
     }

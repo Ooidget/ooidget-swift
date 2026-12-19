@@ -20,6 +20,9 @@ enum Drawn: Equatable, CustomStringConvertible {
     /// What follows is seen through the 3 x 3 matrix, row-major; the area is all it can reach.
     case pushProject(CGRect, matrix: [Float])
     case popProject
+    /// What follows casts the shadow of all it draws; the area is all the two can reach.
+    case pushShadow(CGRect, sigma: Float, dx: Float, dy: Float, colour: UInt32)
+    case popShadow
 
     struct Shape: Equatable {
         var evenOdd: Bool
@@ -66,6 +69,9 @@ enum Drawn: Equatable, CustomStringConvertible {
         case .popBlur: "popBlur"
         case .pushProject(let area, let matrix): "pushProject \(area) \(matrix)"
         case .popProject: "popProject"
+        case .pushShadow(let area, let sigma, let dx, let dy, let colour):
+            "pushShadow \(area) \(sigma) \(dx) \(dy) \(colour)"
+        case .popShadow: "popShadow"
         }
     }
 
@@ -154,6 +160,11 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
                 found.append(.pushProject(area, matrix: (0..<9).map { _ in number() }))
             case 17: found.append(.popProject)
+            case 18:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                found.append(.pushShadow(area, sigma: number(), dx: number(), dy: number(), colour: u32()))
+            case 19: found.append(.popShadow)
             default: fatalError("not a command")
             }
         }

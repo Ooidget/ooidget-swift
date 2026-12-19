@@ -67,13 +67,67 @@ package struct Painter {
         var at: Int
         var sigma = 0.0
         var projection: Projection?
+        var offset = CGSize.zero
         var area = CGRect.null
         var outer: [CGRect] = []
     }
     /// The changes of colour open, the outermost first.
     private var colourEffects: [ColourEffect] = []
+    /// A shadow each item drawn casts by itself.
+    private struct Cast {
+        var colour: _RGBA
+        var sigma, dx, dy: Double
+    }
+    /// The shadows the next item casts, the outermost first, and those each item open has cast.
+    private var casts: [Cast] = []
+    private var cast: [[Cast]] = []
+    /// How far the shadows of each item open reach, in the coordinates of the whole list.
+    private var itemReach: [Double] = []
+    /// For each transform open, the shadows in force round it when it only scales; nil when what it holds is one item.
+    private var scaled: [[Cast]?] = []
 
     package init() {}
+
+    /// What is drawn until `endItem` is one item: with the shadows in force (`pushCast`) it casts them as one, and what is in
+    /// it none of its own. A clip, a blur, a turn and a projection are items too. A fade and a scale are not: each thing in
+    /// them casts its own, which fades with it and is not scaled.
+    package mutating func beginItem() {
+        for c in casts { pushShadow(c.colour, sigma: c.sigma, dx: c.dx, dy: c.dy) }
+        cast.append(casts)
+        itemReach.append(casts.isEmpty ? 0 : Self.reach(casts) * stretch.most)
+        casts = []
+    }
+    package mutating func endItem() {
+        casts = cast.popLast() ?? []
+        _ = itemReach.popLast()
+        for _ in casts { popShadow() }
+    }
+    /// Each item drawn until `popCast` casts this shadow, its colour changed as those open round it say and not by those in it.
+    package mutating func pushCast(_ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
+        casts.append(Cast(colour: ColourEffect.apply(colourEffects, to: c), sigma: sigma, dx: dx, dy: dy))
+    }
+    package mutating func popCast() { _ = casts.popLast() }
+    /// How far from itself what is drawn now may still be seen, by the shadows it casts, in the coordinates in force.
+    package var castReach: Double {
+        let round = itemReach.reduce(0, +)
+        guard round > 0 else { return Self.reach(casts) }
+        // (in a view turned in space, where it is seen is not said by these coordinates: anywhere)
+        let least = stretch.least
+        guard least > 0, !groups.contains(where: { $0.projection != nil }) else { return Self.anywhere }
+        return min(Self.reach(casts) + round / least, Self.anywhere)
+    }
+    private static let anywhere = 5e6
+    private static func reach(_ casts: [Cast]) -> Double {
+        casts.reduce(0) { $0 + 3 * $1.sigma + ($1.dx * $1.dx + $1.dy * $1.dy).squareRoot() }
+    }
+    /// The most and the least the transform in force makes of a length of one.
+    private var stretch: (most: Double, least: Double) {
+        guard let t = transforms.last else { return (1, 1) }
+        let (a, b, c, d) = (Double(t.a), Double(t.b), Double(t.c), Double(t.d))
+        let turned = ((a + d) * (a + d) + (b - c) * (b - c)).squareRoot() / 2
+        let mirrored = ((a - d) * (a - d) + (b + c) * (b + c)).squareRoot() / 2
+        return (turned + mirrored, abs(turned - mirrored))
+    }
 
     /// What a command reaches, taken into the blurred groups open.
     private mutating func reaches(_ box: @autoclosure () -> CGRect) {
@@ -100,7 +154,7 @@ package struct Painter {
     private enum Command: UInt8 {
         case pushTransform = 1
         case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text, image
-        case backdrop, glass, pushBlur, popBlur, pushProject, popProject
+        case backdrop, glass, pushBlur, popBlur, pushProject, popProject, pushShadow, popShadow
     }
 
     private mutating func command(_ command: Command) { bytes.append(command.rawValue) }
@@ -114,8 +168,9 @@ package struct Painter {
         integer(UInt32(value.utf8.count))
         bytes.append(contentsOf: value.utf8)
     }
-    private mutating func colour(_ c: _RGBA) {
-        let c = ColourEffect.apply(colourEffects, to: c)
+    private mutating func colour(_ c: _RGBA) { settled(ColourEffect.apply(colourEffects, to: c)) }
+    /// A colour as it is, whatever changes of colour are open.
+    private mutating func settled(_ c: _RGBA) {
         func part(_ v: Double) -> UInt32 { v.isFinite ? UInt32((min(max(v, 0), 1) * 255).rounded()) : 0 }
         integer(part(c.red) << 24 | part(c.green) << 16 | part(c.blue) << 8 | part(c.alpha))
     }
@@ -146,6 +201,8 @@ package struct Painter {
     }
 
     package mutating func fill(_ shape: ListPath, _ c: _RGBA) {
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
         path(shape)
@@ -155,6 +212,8 @@ package struct Painter {
         // (the host takes 1 to 255 stops: a gradient of none paints nothing, and one of more is cut)
         let stops = stops.prefix(Int(UInt8.max))
         guard !stops.isEmpty else { return }
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
         path(shape)
@@ -170,6 +229,8 @@ package struct Painter {
     package mutating func fill(_ shape: ListPath, centre: CGPoint, radius: Double, stops: [(Double, _RGBA)]) {
         let stops = stops.prefix(Int(UInt8.max))
         guard !stops.isEmpty else { return }
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
         path(shape)
@@ -187,6 +248,8 @@ package struct Painter {
 
     /// A line `width` wide along the outline.
     package mutating func stroke(_ shape: ListPath, _ c: _RGBA, width: Double, cap: Cap = .round, join: Join = .round) {
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(shape).insetBy(dx: -width, dy: -width))
         command(.stroke)
         path(shape)
@@ -196,6 +259,8 @@ package struct Painter {
         solid(c)
     }
     package mutating func shadow(_ shape: ListPath, _ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(shape).offsetBy(dx: dx, dy: dy).insetBy(dx: -3 * sigma, dy: -3 * sigma))
         command(.shadow)
         path(shape)
@@ -209,6 +274,8 @@ package struct Painter {
         _ text: String, x: Double, baseline: Double, size: Double, weight: Int, family: String, italic: Bool,
         _ c: _RGBA
     ) {
+        beginItem()
+        defer { endItem() }
         // (a line's box, generously: no character is wider than its size)
         reaches(CGRect(x: x, y: baseline - size * 1.2, width: size * Double(text.count), height: size * 1.6))
         command(.text)
@@ -226,6 +293,8 @@ package struct Painter {
 
     /// A picture, by the name it was given the window with, in a box.
     package mutating func image(_ name: String, in box: CGRect, fit: Fit = .stretch, alpha: Double = 1) {
+        beginItem()
+        defer { endItem() }
         reaches(box)
         command(.image)
         for value in [box.minX, box.minY, box.width, box.height] { number(Double(value)) }
@@ -234,10 +303,14 @@ package struct Painter {
         string(name)
     }
     package mutating func clip(_ shape: ListPath) {
+        beginItem()
         command(.clip)
         path(shape)
     }
-    package mutating func unclip() { command(.unclip) }
+    package mutating func unclip() {
+        command(.unclip)
+        endItem()
+    }
     /// The byte that closes a clip.
     package static var unclipCommand: UInt8 { Command.unclip.rawValue }
     /// The byte that closes an opacity group.
@@ -254,6 +327,18 @@ package struct Painter {
     package var openColourEffects: [ColourEffect] { colourEffects }
     /// What follows is mapped by x' = a x + c y + tx, y' = b x + d y + ty, until `popTransform`.
     package mutating func pushTransform(_ t: (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double)) {
+        if t.b == 0, t.c == 0, t.a == t.d, t.a > 0.001 {
+            scaled.append(casts)
+            // (the host scales them with the rest: so much less is what they were)
+            for index in casts.indices {
+                casts[index].sigma /= t.a
+                casts[index].dx /= t.a
+                casts[index].dy /= t.a
+            }
+        } else {
+            scaled.append(nil)
+            beginItem()
+        }
         command(.pushTransform)
         for value in [t.a, t.b, t.c, t.d, t.tx, t.ty] { number(value) }
         let own = CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty)
@@ -262,9 +347,12 @@ package struct Painter {
     package mutating func popTransform() {
         command(.popTransform)
         _ = transforms.popLast()
+        if let round = scaled.popLast() ?? nil { casts = round } else { endItem() }
     }
     /// What shows under an outline of straight lines, through glass or a material (`Backdrop`).
     package mutating func glass(_ outline: ListPath, _ backdrop: Backdrop) {
+        beginItem()
+        defer { endItem() }
         reaches(Self.box(outline))
         command(.glass)
         path(outline)
@@ -273,12 +361,14 @@ package struct Painter {
     /// What follows is blurred as one until `popBlur`, which writes down how far it reached: the host keeps a picture
     /// of that area.
     package mutating func pushBlur(sigma: Double) {
+        beginItem()
         command(.pushBlur)
         groups.append(Group(at: bytes.count, sigma: sigma))
         for _ in 0..<4 { number(0) }
         number(sigma)
     }
     package mutating func popBlur() {
+        defer { endItem() }
         command(.popBlur)
         guard let group = groups.popLast(), !group.area.isNull else { return }
         // (in the coordinates the group was opened in, as far as the blur carries)
@@ -291,12 +381,14 @@ package struct Painter {
     /// What follows is drawn as one picture and seen through the projection (the transform of a view turned in space)
     /// until `popProjection`, which writes down how far it reached: the host keeps a picture of that area.
     package mutating func pushProjection(_ projection: Projection) {
+        beginItem()
         command(.pushProject)
         groups.append(Group(at: bytes.count, projection: projection, outer: groups.map(\.area)))
         for _ in 0..<4 { number(0) }
         for value in projection.matrix { number(value) }
     }
     package mutating func popProjection() {
+        defer { endItem() }
         command(.popProject)
         guard let group = groups.popLast(), let projection = group.projection else { return }
         // (the groups under it reach where the projection puts what it holds, not where it was drawn)
@@ -306,12 +398,42 @@ package struct Painter {
         // (a pixel more all round: its edge is antialiased)
         let area = group.area.applying(outer).insetBy(dx: -1, dy: -1).integral
         write(reach: area, at: group.at)
-        let shown = projection.bounds(of: area) ?? area
+        // (the part of it before the eye, which may reach to infinity: no further than a draw list's numbers go)
+        let held = { (v: CGFloat) in min(max(v, -5e6), 5e6) }
+        let seen = projection.seenPart(of: area).filter { $0.x.isFinite && $0.y.isFinite }
+        guard let left = seen.map(\.x).min(), let right = seen.map(\.x).max(), let top = seen.map(\.y).min(),
+            let bottom = seen.map(\.y).max()
+        else { return }
+        let shown = CGRect(
+            x: held(left), y: held(top), width: held(right) - held(left), height: held(bottom) - held(top))
         let reached = shown.applying(transforms.last ?? .identity)
         for index in groups.indices { groups[index].area = groups[index].area.union(reached) }
     }
-    /// The four numbers of a group's reach, written where `pushBlur` and `pushProjection` left room.
+    /// What follows casts a shadow as one until `popShadow`: its shape (the alpha of all it draws) in a colour, blurred
+    /// and moved aside, under it. `popShadow` writes down how far the two reach: the host keeps a picture of that area.
+    private mutating func pushShadow(_ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
+        // (the most the host blurs: kShadowSigmaLimit)
+        let sigma = min(max(sigma, 0), 1000)
+        command(.pushShadow)
+        groups.append(Group(at: bytes.count, sigma: sigma, offset: CGSize(width: dx, height: dy)))
+        for _ in 0..<4 { number(0) }
+        for value in [sigma, dx, dy] { number(value) }
+        settled(c)
+    }
+    private mutating func popShadow() {
+        command(.popShadow)
+        guard let group = groups.popLast(), !group.area.isNull else { return }
+        let outer = (transforms.last ?? .identity).inverted()
+        let blurred = group.area.applying(outer).insetBy(dx: -3 * group.sigma, dy: -3 * group.sigma)
+        let area = blurred.union(blurred.offsetBy(dx: group.offset.width, dy: group.offset.height)).integral
+        write(reach: area, at: group.at)
+        reaches(area)
+    }
+    /// The four numbers of a group's reach, written where what opened it left room: no further than a draw list's numbers
+    /// may go (a view turned until it meets the eye's plane reaches to infinity).
     private mutating func write(reach area: CGRect, at: Int) {
+        let area = area.intersection(CGRect(x: -5e6, y: -5e6, width: 1e7, height: 1e7))
+        guard !area.isNull else { return }
         var written: [UInt8] = []
         for value in [area.minX, area.minY, area.width, area.height] {
             withUnsafeBytes(of: Float(value).bitPattern.littleEndian) { written.append(contentsOf: $0) }
@@ -321,6 +443,8 @@ package struct Painter {
     /// Another list's commands, whole: its own pushes and pops are balanced. `reaching`: the box what it draws stays
     /// in, which a blurred group open here must be told (its commands are not read).
     package mutating func append(_ list: [UInt8], reaching area: CGRect? = nil) {
+        beginItem()
+        defer { endItem() }
         if let area { reaches(area) }
         bytes.append(contentsOf: list)
     }

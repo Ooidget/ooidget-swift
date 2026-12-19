@@ -106,15 +106,20 @@ class Wrapper: Node {
 final class DrawnNode: Node {
     let sizing: @MainActor (Proposal, TextMeasuring) -> CGSize
     let drawing: @MainActor (CGRect, inout PaintCanvas) -> Void
+    /// What it draws is one thing; false for one that places other views.
+    let isOne: Bool
     init(
-        _ sizing: @escaping @MainActor (Proposal, TextMeasuring) -> CGSize,
+        isOne: Bool = true, _ sizing: @escaping @MainActor (Proposal, TextMeasuring) -> CGSize,
         _ drawing: @escaping @MainActor (CGRect, inout PaintCanvas) -> Void
     ) {
+        self.isOne = isOne
         self.sizing = sizing
         self.drawing = drawing
     }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { sizing(proposal, measure) }
-    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { drawing(rect, &canvas) }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        if isOne { canvas.asOne { drawing(rect, &$0) } } else { drawing(rect, &canvas) }
+    }
 }
 
 /// A button's like among a menu's contents, or the line between two.
