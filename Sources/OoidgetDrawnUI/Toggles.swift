@@ -50,6 +50,10 @@ public struct Toggle<Label: View>: Primitive {
                 environment.place == .toolbar ? Color.white : Color.accentColor)
         }
         content.environment.place = .plain
+        // (a switch's words are as large at every size)
+        if kind == .switch, environment.fontIsOfControlSize {
+            content.environment.font = nil
+        }
         let toggle = ToggleNode(
             id: context.path, label: content.single(label), kind: kind, on: isOn.wrappedValue,
             environment: environment, flip: flip)
@@ -89,10 +93,18 @@ final class ToggleNode: Node {
     override var children: [Node] { [label] }
 
     private static let box = 14.0
-    // (macOS 27's switch in a form: a track with a wide knob, in a box a point larger all round)
-    private static let track = CGSize(width: 36, height: 16)
-    private static let switchBox = CGSize(width: 38, height: 18)
-    private static let knob = CGSize(width: 22, height: 12)
+    /// macOS 27's switch: a track, and a wide knob this far in from its edges (pictures of the Mac: tango
+    /// tasks/linux/oracle, h4_toggle_switch_*; anywhere in a form, h5_form_switch_*, a regular one is the mini one).
+    private var switchSize: (track: CGSize, knob: CGSize, inset: Double) {
+        switch environment.controlSize {
+        case .regular where !environment.inForm:
+            (CGSize(width: 54, height: 24), CGSize(width: 32, height: 20), 2)
+        case .mini, .regular: (CGSize(width: 36, height: 16), CGSize(width: 21, height: 13), 1.5)
+        case .small: (CGSize(width: 44, height: 20), CGSize(width: 26, height: 16), 2)
+        case .large: (CGSize(width: 64, height: 28), CGSize(width: 38, height: 24), 2)
+        case .extraLarge: (CGSize(width: 80, height: 36), CGSize(width: 47, height: 30), 3)
+        }
+    }
 
     /// A toolbar's toggle button: the pill macOS 27 draws in the capsule's 36 points, 32 by 28 with round ends,
     /// filled while on (tango's `tasks/mac/windows/r9` for the box; `editor.jpg`, a key window, for the accent with
@@ -107,7 +119,7 @@ final class ToggleNode: Node {
     private var extra: Double {
         switch kind {
         case .button: 14.0
-        case .switch: Double(Self.switchBox.width) + 8
+        case .switch: Double(switchSize.track.width) + (shownLabel ? 8 : 0)
         default: Self.box + 6
         }
     }
@@ -121,12 +133,12 @@ final class ToggleNode: Node {
             return CGSize(width: width, height: Self.pill.height)
         }
         let words = shownLabel ? Double(inner.width) : 0
-        // (a switch in a form keeps to the trailing edge)
-        let fills = kind == .switch && environment.place == .form
-        let width = fills ? max(words + extra, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 0) : words + extra
+        // (a switch in a form keeps to the trailing edge, with words of its own to lead)
+        let fills = kind == .switch && environment.place == .form && shownLabel
+        let width = fills ? max(words + extra, proposal.width ?? 0) : words + extra
         let height =
             kind == .switch
-            ? Double(Self.track.height)
+            ? Double(switchSize.track.height)
             : kind == .button ? max(Double(inner.height) + 6, 19) : max(Double(inner.height), Self.box)
         return CGSize(width: width, height: height)
     }
@@ -134,27 +146,32 @@ final class ToggleNode: Node {
     /// The label's, where `place` centres it: a hidden label still lines the control up with words beside it.
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let inner = label.size(Proposal(size), measure)
-        return Double(size.height - inner.height) / 2 + label.baseline(inner, measure)
+        return labelTop(inner, in: size) + label.baseline(inner, measure)
+    }
+    /// How far down the label is: in the middle, but at the top of a larger switch's row in a form.
+    private func labelTop(_ label: CGSize, in size: CGSize) -> Double {
+        let middle = Double(size.height - label.height) / 2
+        return kind == .switch && environment.place == .form ? min(middle, 0) : middle
     }
 
     private func drawSwitch(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         canvas.painter.beginItem()
         defer { canvas.painter.endItem() }
-        let box = CGRect(
-            x: rect.maxX - Self.switchBox.width, y: rect.midY - Self.switchBox.height / 2, width: Self.switchBox.width,
-            height: Self.switchBox.height)
-        let track = box.insetBy(dx: 1, dy: 1)
+        let (size, knobSize, inset) = switchSize
+        let track = CGRect(
+            x: rect.maxX - size.width, y: rect.midY - size.height / 2, width: size.width, height: size.height)
         canvas.fill(
             track,
-            on ? canvas.rgba(.accentColor, tint: environment.tint) : canvas.pick((0x000000, 0.13), (0xffffff, 0.17)),
-            radius: Double(Self.track.height) / 2)
+            on ? canvas.rgba(.accentColor, tint: environment.tint) : canvas.pick((0x000000, 0.1), (0xffffff, 0.17)),
+            radius: Double(size.height) / 2)
         let knob = CGRect(
-            x: on ? track.maxX - Self.knob.width - 2 : track.minX + 2, y: track.minY + 2, width: Self.knob.width,
-            height: Self.knob.height)
-        let radius = Double(Self.knob.height) / 2
-        canvas.shadow(knob, radius: radius, alpha: 0.2, blur: 2, y: 0.5)
+            x: on ? track.maxX - knobSize.width - inset : track.minX + inset, y: track.minY + inset,
+            width: knobSize.width, height: knobSize.height)
+        let radius = Double(knobSize.height) / 2
+        // (wide and faint: it darkens what is round the switch too)
+        canvas.shadow(knob, radius: radius, alpha: 0.105, blur: 22, y: 3)
         canvas.fill(knob, .white, radius: radius)
-        canvas.box("switch", label.words, box)
+        canvas.box("switch", label.words, track)
     }
 
     private func drawToolbarButton(_ rect: CGRect, _ canvas: inout PaintCanvas) {
@@ -180,7 +197,7 @@ final class ToggleNode: Node {
         // (the label has the width it was measured at: the box's, less what the control takes)
         let size = label.size(
             Proposal(width: max(0, Double(rect.width) - extra), height: Double(rect.height)), canvas.measure)
-        let middle = Double(rect.minY) + Double(rect.height - size.height) / 2
+        let middle = Double(rect.minY) + labelTop(size, in: rect.size)
         switch kind {
         case .button where inToolbar:
             drawToolbarButton(rect, &canvas)

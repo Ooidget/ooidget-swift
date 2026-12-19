@@ -279,7 +279,7 @@ extension PaintCanvas {
         let scale = placed.scale
         let origin = placed.point(0, 0, in: rect)
         func place(_ data: String) -> ListPath { SVGPath.parse(data, scale: scale, origin: origin) }
-        painter.beginItem()
+        painter.beginItem(apart: drawing.filled.isEmpty || drawing.stroked.isEmpty)
         defer { painter.endItem() }
         if !drawing.filled.isEmpty { painter.fill(place(drawing.filled), color) }
         if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), color, width: placed.line) }

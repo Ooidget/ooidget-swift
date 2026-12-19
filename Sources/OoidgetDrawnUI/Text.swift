@@ -368,6 +368,11 @@ final class TextNode: Node {
             width: rounded, height: lineHeight * Double(broken.lines.count) - Double(environment.lineSpacing))
     }
 
+    /// Whether the host draws some of it as pictures, whose colours are their own: a fade in the text's colour misses them.
+    private static func hasEmoji(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
+    }
+
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (the lines are those of the box it is going to: a text is not wrapped anew on the way)
         let width = Double(rect.width)
@@ -376,7 +381,8 @@ final class TextNode: Node {
         let lines = lines(width, canvas.measure)
         let base = environment.foreground?._color ?? .primary
         // (one thing, however many lines and runs: none casts a shadow on another)
-        canvas.painter.beginItem()
+        canvas.painter.beginItem(
+            apart: !lines.joined().contains { $0.span.background != nil || Self.hasEmoji($0.text) })
         defer { canvas.painter.endItem() }
         for (index, line) in lines.enumerated() {
             let free = width - self.width(line, canvas.measure)

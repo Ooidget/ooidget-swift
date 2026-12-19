@@ -109,10 +109,13 @@ final class NativeNode: Node {
         // (not on the way to its place, where every frame is another size: at the end of it)
         if rect == place, let own, intrinsic != own { resized() }
         canvas.clipped(rect) {
-            let start = $0.painter.bytes.count
-            $0.painter.append(drawn.bytes, reaching: rect)
-            $0.natives.append(
-                NativeSpan(bytes: start..<$0.painter.bytes.count, view: view, intrinsic: Self.intrinsic(of: view)))
+            // (the fades round it are outside its span, which is drawn anew without the rest)
+            $0.asOne {
+                let start = $0.painter.bytes.count
+                $0.painter.append(drawn.bytes, reaching: rect)
+                $0.natives.append(
+                    NativeSpan(bytes: start..<$0.painter.bytes.count, view: view, intrinsic: Self.intrinsic(of: view)))
+            }
         }
         canvas.region(id, rect) { $0.native = view }
     }

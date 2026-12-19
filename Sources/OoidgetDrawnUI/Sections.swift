@@ -113,6 +113,7 @@ public struct Form<Content: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         var inner = context.child("form")
         inner.environment.place = .form
+        inner.environment.inForm = true
         inner.environment.stackAxis = .vertical
         inner.environment.scrolling = ScrollBehavior()
         let sections = SectionNode.split(inner.resolve(content))

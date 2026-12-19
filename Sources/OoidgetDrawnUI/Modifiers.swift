@@ -64,7 +64,9 @@ extension View {
     public func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {
         environment(changing: { $0[keyPath: path] = value })
     }
-    public func font(_ font: Font?) -> some View { environment(changing: { $0.font = font }) }
+    public func font(_ font: Font?) -> some View {
+        environment(changing: { $0.font = font })
+    }
     public func foregroundStyle<S: ShapeStyle>(_ style: S) -> some View {
         environment(changing: { $0.foreground = AnyShapeStyle(style) })
     }
@@ -85,7 +87,10 @@ extension View {
     public func controlSize(_ size: ControlSize) -> some View {
         environment(changing: {
             $0.controlSize = size
-            if size == .small || size == .mini { $0.font = $0.font ?? .subheadline }
+            if size == .small || size == .mini, $0.font == nil {
+                $0.font = .subheadline
+                $0.fontIsOfControlSize = true
+            }
         })
     }
     public func disabled(_ disabled: Bool) -> some View {
@@ -188,11 +193,15 @@ extension View {
             let shown = context.mover("opacity").value(value)
             return AroundNode(node) { node, rect, canvas in
                 if value <= 0, shown <= 0 { return }
-                if shown < 1 { canvas.painter.pushOpacity(max(shown, 0)) }
+                if shown < 1 { canvas.painter.pushFade(max(shown, 0)) }
                 node.place(rect, &canvas)
-                if shown < 1 { canvas.painter.popOpacity() }
+                if shown < 1 { canvas.painter.popFade() }
             }
         }
+    }
+    /// The view is one picture to what is round it: a fade or a shadow is of it all, not of each thing in it.
+    public func compositingGroup() -> some View {
+        wrapped { node, _ in AroundNode(node) { node, rect, canvas in canvas.asOne { node.place(rect, &$0) } } }
     }
     public func scaleEffect(_ scale: CGFloat) -> some View {
         wrapped { node, context in

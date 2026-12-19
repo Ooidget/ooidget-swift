@@ -78,38 +78,68 @@ package struct Painter {
         var colour: _RGBA
         var sigma, dx, dy: Double
     }
-    /// The shadows the next item casts, the outermost first, and those each item open has cast.
+    /// The shadows the next item casts, the outermost first, and how much of it is seen.
     private var casts: [Cast] = []
-    private var cast: [[Cast]] = []
-    /// How far the shadows of each item open reach, in the coordinates of the whole list.
-    private var itemReach: [Double] = []
+    private var fade = 1.0
+    /// For each item open, what was in force round it, whether a group of the list fades it, and how far its shadows reach
+    /// in the coordinates of the whole list.
+    private var items: [(casts: [Cast], fade: Double, isFaded: Bool, reach: Double)] = []
+    /// For each fade open, how much was seen round it.
+    private var faded: [Double] = []
+    /// The fade of the command being written, when its own colours take it.
+    private var ownFade = 1.0
     /// For each transform open, the shadows in force round it when it only scales; nil when what it holds is one item.
     private var scaled: [[Cast]?] = []
 
     package init() {}
 
-    /// What is drawn until `endItem` is one item: with the shadows in force (`pushCast`) it casts them as one, and what is in
-    /// it none of its own. A clip, a blur, a turn and a projection are items too. A fade and a scale are not: each thing in
-    /// them casts its own, which fades with it and is not scaled.
-    package mutating func beginItem() {
+    /// What is drawn until `endItem` is one item: it casts the shadows in force (`pushCast`) as one, it and they are seen as
+    /// much as the fades in force say (`pushFade`), and what is in it has none of its own.
+    ///
+    /// With `apart`, nothing in it covers another thing in it: each may be faded by itself, and no group is kept for that.
+    package mutating func beginItem(apart: @autoclosure () -> Bool = false) {
+        if casts.isEmpty, fade == 1 || apart() { return open(fading: false) }
+        open(fading: fade < 1)
+        fade = 1
+    }
+    /// A command of its own colours: with no shadow they take the fade, and no group is kept for that.
+    private mutating func beginColours() {
+        guard casts.isEmpty else { return beginItem() }
+        open(fading: false)
+        ownFade = fade
+        fade = 1
+    }
+    /// A clip, a blur, a turn or a projection: it casts a shadow as one, and the fade goes on to each thing in it. (A scale
+    /// lets shadows through too, and does not scale them.)
+    private mutating func beginHolder() { open(fading: false) }
+    private mutating func open(fading: Bool) {
+        items.append((casts, fade, fading, casts.isEmpty ? 0 : Self.reach(casts) * stretch.most))
+        if fading { pushOpacity(fade) }
         for c in casts { pushShadow(c.colour, sigma: c.sigma, dx: c.dx, dy: c.dy) }
-        cast.append(casts)
-        itemReach.append(casts.isEmpty ? 0 : Self.reach(casts) * stretch.most)
         casts = []
     }
     package mutating func endItem() {
-        casts = cast.popLast() ?? []
-        _ = itemReach.popLast()
+        ownFade = 1
+        guard let item = items.popLast() else { return }
+        (casts, fade) = (item.casts, item.fade)
         for _ in casts { popShadow() }
+        if item.isFaded { popOpacity() }
     }
     /// Each item drawn until `popCast` casts this shadow, its colour changed as those open round it say and not by those in it.
     package mutating func pushCast(_ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
         casts.append(Cast(colour: ColourEffect.apply(colourEffects, to: c), sigma: sigma, dx: dx, dy: dy))
     }
     package mutating func popCast() { _ = casts.popLast() }
+    /// Each item drawn until `popFade` is seen this much, as on the Mac: what one of them covers of another shows through it.
+    /// (`pushOpacity` fades what follows as one picture.)
+    package mutating func pushFade(_ alpha: Double) {
+        faded.append(fade)
+        fade *= alpha
+    }
+    package mutating func popFade() { fade = faded.popLast() ?? 1 }
     /// How far from itself what is drawn now may still be seen, by the shadows it casts, in the coordinates in force.
     package var castReach: Double {
-        let round = itemReach.reduce(0, +)
+        let round = items.reduce(0) { $0 + $1.reach }
         guard round > 0 else { return Self.reach(casts) }
         // (in a view turned in space, where it is seen is not said by these coordinates: anywhere)
         let least = stretch.least
@@ -168,7 +198,11 @@ package struct Painter {
         integer(UInt32(value.utf8.count))
         bytes.append(contentsOf: value.utf8)
     }
-    private mutating func colour(_ c: _RGBA) { settled(ColourEffect.apply(colourEffects, to: c)) }
+    private mutating func colour(_ c: _RGBA) {
+        var c = ColourEffect.apply(colourEffects, to: c)
+        c.alpha *= ownFade
+        settled(c)
+    }
     /// A colour as it is, whatever changes of colour are open.
     private mutating func settled(_ c: _RGBA) {
         func part(_ v: Double) -> UInt32 { v.isFinite ? UInt32((min(max(v, 0), 1) * 255).rounded()) : 0 }
@@ -201,7 +235,7 @@ package struct Painter {
     }
 
     package mutating func fill(_ shape: ListPath, _ c: _RGBA) {
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
@@ -212,7 +246,7 @@ package struct Painter {
         // (the host takes 1 to 255 stops: a gradient of none paints nothing, and one of more is cut)
         let stops = stops.prefix(Int(UInt8.max))
         guard !stops.isEmpty else { return }
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
@@ -229,7 +263,7 @@ package struct Painter {
     package mutating func fill(_ shape: ListPath, centre: CGPoint, radius: Double, stops: [(Double, _RGBA)]) {
         let stops = stops.prefix(Int(UInt8.max))
         guard !stops.isEmpty else { return }
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(Self.box(shape))
         command(.fill)
@@ -248,7 +282,7 @@ package struct Painter {
 
     /// A line `width` wide along the outline.
     package mutating func stroke(_ shape: ListPath, _ c: _RGBA, width: Double, cap: Cap = .round, join: Join = .round) {
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(Self.box(shape).insetBy(dx: -width, dy: -width))
         command(.stroke)
@@ -259,7 +293,7 @@ package struct Painter {
         solid(c)
     }
     package mutating func shadow(_ shape: ListPath, _ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(Self.box(shape).offsetBy(dx: dx, dy: dy).insetBy(dx: -3 * sigma, dy: -3 * sigma))
         command(.shadow)
@@ -274,7 +308,7 @@ package struct Painter {
         _ text: String, x: Double, baseline: Double, size: Double, weight: Int, family: String, italic: Bool,
         _ c: _RGBA
     ) {
-        beginItem()
+        beginColours()
         defer { endItem() }
         // (a line's box, generously: no character is wider than its size)
         reaches(CGRect(x: x, y: baseline - size * 1.2, width: size * Double(text.count), height: size * 1.6))
@@ -293,17 +327,17 @@ package struct Painter {
 
     /// A picture, by the name it was given the window with, in a box.
     package mutating func image(_ name: String, in box: CGRect, fit: Fit = .stretch, alpha: Double = 1) {
-        beginItem()
+        beginColours()
         defer { endItem() }
         reaches(box)
         command(.image)
         for value in [box.minX, box.minY, box.width, box.height] { number(Double(value)) }
         integer(fit.rawValue)
-        number(alpha)
+        number(alpha * ownFade)
         string(name)
     }
     package mutating func clip(_ shape: ListPath) {
-        beginItem()
+        beginHolder()
         command(.clip)
         path(shape)
     }
@@ -337,7 +371,7 @@ package struct Painter {
             }
         } else {
             scaled.append(nil)
-            beginItem()
+            beginHolder()
         }
         command(.pushTransform)
         for value in [t.a, t.b, t.c, t.d, t.tx, t.ty] { number(value) }
@@ -361,7 +395,7 @@ package struct Painter {
     /// What follows is blurred as one until `popBlur`, which writes down how far it reached: the host keeps a picture
     /// of that area.
     package mutating func pushBlur(sigma: Double) {
-        beginItem()
+        beginHolder()
         command(.pushBlur)
         groups.append(Group(at: bytes.count, sigma: sigma))
         for _ in 0..<4 { number(0) }
@@ -381,7 +415,7 @@ package struct Painter {
     /// What follows is drawn as one picture and seen through the projection (the transform of a view turned in space)
     /// until `popProjection`, which writes down how far it reached: the host keeps a picture of that area.
     package mutating func pushProjection(_ projection: Projection) {
-        beginItem()
+        beginHolder()
         command(.pushProject)
         groups.append(Group(at: bytes.count, projection: projection, outer: groups.map(\.area)))
         for _ in 0..<4 { number(0) }

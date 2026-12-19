@@ -47,11 +47,13 @@ import Testing
             case .popTransform: transforms.removeLast()
             case .pushOpacity(let alpha): opacities.append((opacities.last ?? 1) * Double(alpha))
             case .popOpacity: opacities.removeLast()
-            case .fill(let shape, .solid):
+            case .fill(let shape, .solid(let colour)):
                 let box = shape.box
                 guard abs(box.width - 100) < 0.5, abs(box.height - 60) < 0.5 else { continue }
                 let seen = box.applying(transforms.last ?? .identity)
-                return (opacities.last ?? 1, CGPoint(x: seen.midX, y: seen.midY), seen.size)
+                // (a fade is in the colour of what is drawn, or of a group round it)
+                let own = Double(colour & 0xff) / 255
+                return ((opacities.last ?? 1) * own, CGPoint(x: seen.midX, y: seen.midY), seen.size)
             default: continue
             }
         }

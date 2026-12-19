@@ -149,9 +149,10 @@ struct Frame {
             #expect(zip(found, color).allSatisfy { abs($0 - $1) <= 2 }, "\(what): \(found), not \(color)")
         }
         // (glass over red, worked out in Display P3 as the Mac's screen does it: red there is 0.917, 0.200, 0.139, which
-        //  the levels give 1, 0.530, 0.473, and sRGB again 255, 127, 114. In sRGB it was 255, 105, 105. Faded to half over
-        //  the white half: 255, 191, 184)
-        expect(-50, 0, [255, 191, 184], "in a faded group")
+        //  the levels give 1, 0.530, 0.473, and sRGB again 255, 127, 114. In sRGB it was 255, 105, 105.)
+        // (in a faded group the red is faded by itself, so the glass is over a paler one and is itself faded over that, as
+        //  on the Mac: tango tasks/linux/oracle, h2_fade_glass. The same sum gives 255, 166, 160)
+        expect(-50, 0, [255, 166, 160], "in a faded group")
         expect(50, 0, [255, 127, 114], "in a blurred group")
         expect(-50, 45, [123, 123, 255], "over what was drawn just before", in: blueFrame)
         // (the widely blurred square: some of the white above and below it has come in, and gone out to there)

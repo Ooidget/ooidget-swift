@@ -44,7 +44,9 @@ public struct EnvironmentValues {
     public internal(set) var accessibilityReduceMotion = false
     public internal(set) var accessibilityReduceTransparency = false
     public var isEnabled = true
-    public var font: Font?
+    public var font: Font? { didSet { fontIsOfControlSize = false } }
+    /// The font is the one `controlSize` sets words in, not one that was asked for.
+    var fontIsOfControlSize = false
     public var lineLimit: Int?
     public var lineSpacing: CGFloat = 0
     var tracking: CGFloat?
@@ -80,6 +82,8 @@ public struct EnvironmentValues {
     /// What the scroll view around here is to do beside scrolling; what is inside it starts with nothing.
     var scrolling = ScrollBehavior()
     var place = Place.plain
+    /// Within a form, whatever the view is in there.
+    var inForm = false
     /// Within a split view's sidebar, whatever container the view is in there.
     var inSidebarColumn = false
     var collectsItems = false

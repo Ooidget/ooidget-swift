@@ -44,8 +44,9 @@ import Testing
             switch command {
             case .pushOpacity(let alpha): opacities.append((opacities.last ?? 1) * Double(alpha))
             case .popOpacity: opacities.removeLast()
-            case .fill(let shape, _) where shape.box.height == 10:
-                found[Int(shape.box.width.rounded()), default: []].append(opacities.last ?? 1)
+            case .fill(let shape, .solid(let colour)) where shape.box.height == 10:
+                let own = Double(colour & 0xff) / 255
+                found[Int(shape.box.width.rounded()), default: []].append((opacities.last ?? 1) * own)
             default: continue
             }
         }

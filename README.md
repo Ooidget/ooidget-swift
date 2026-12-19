@@ -433,11 +433,14 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   through it, the longer side of the view over `perspective` away; 0 is none), as a projected picture
   ([patch 13](#host-patches)), so it blurs, fades, clips and casts a shadow like the rest. Clicks and hovers reach it where it is
   seen, and so what is inside a `scaleEffect` or `rotationEffect`. A view turned past a quarter turn is seen from behind, mirrored.
-- **Shadows** are cast by what is drawn, with the radius as the blur's standard deviation, and by each view of a container
-  on those under it, as on the Mac: a text on its own background, a badge on its card. A clip, a turn and a view turned in
-  space cast as one; through a fade or a scale each view casts its own, not scaled. Two things differ from the Mac: a
-  blurred container casts one shadow here, where on the Mac each view in it casts its own, and a container is faded or
-  blurred as one picture, where the Mac fades and blurs each view in it.
+- **Shadows** are cast by what is drawn, with the radius as the blur's standard deviation, and by each view of a
+  container on those under it, as on the Mac: a text on its own background, a badge on its card. A clip, a turn and a
+  view turned in space cast as one; through a fade or a scale each view casts its own, not scaled. One thing differs
+  from the Mac: a blurred container casts one shadow here, where on the Mac each view in it casts its own.
+- **Fades:** `.opacity` fades each view of a container by itself, as on the Mac, so that what one covers of another
+  shows through it, also through clips, turns, scales and blurs; `.compositingGroup()` makes one picture of them first.
+  A view and its own shadow fade as one. A `.transition(.opacity)`, a view that comes or goes and a disabled control
+  fade as one picture.
 - **Animation:** `withAnimation`, `.animation(_:value:)` and `.transaction`; timing curves, springs and
   `interpolatingSpring` with `delay`, `speed` and repeats; the transitions `opacity`, `scale`, `move`, `slide`,
   `offset`, `asymmetric` and `combined`; `matchedGeometryEffect` (with `isSource`). Only what changes inside
@@ -573,8 +576,9 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
 - **Fitted to macOS 27** (against offscreen dumps of one real window and a table of its metrics): system colours, line
   heights, the widths of the substitute faces, text frames (half points, a wrapped line's trailing space), and the
   measures of grouped forms and their headers, sidebar lists and their selected row's weight, search fields, labels,
-  bordered buttons, switches, segmented controls (within a point; a `.mini` one is 6 points wider, as its words are set
-  in the small 11 pt face where the Mac's are 9 pt) and empty views. A symbol takes the room its `SymbolDrawing.sizes`
+  bordered buttons, switches (at each control size, the mini one in a form), segmented controls (within a point; a
+  `.mini` one is 6 points wider, as its words are set in the small 11 pt face where the Mac's are 9 pt) and empty views.
+  A symbol takes the room its `SymbolDrawing.sizes`
   give at the nearest point size (the app measures them where the real symbol is; numbers only), else a square of the
   font's size. A drawing that has its `strokedBox`/`filledBox` (its shapes' extent on its grid) and the real symbol's `inks` (image, ink
   box and alignment rect per point size) is scaled so that its ink, stroke included, has the area of the real

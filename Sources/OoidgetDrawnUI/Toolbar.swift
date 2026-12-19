@@ -213,6 +213,7 @@ extension View {
             let ofSidebar = context.environment.inSidebarColumn
             var inner = context.child("items")
             inner.environment.place = .toolbar
+            inner.environment.inForm = false
             inner.environment.iconOnlyLabels = true
             context.pass.toolbar += entries(inner, ofSidebar)
         }
