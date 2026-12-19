@@ -1,0 +1,14 @@
+diff --git a/ooidget-native/compat/d2dshim_gl.cpp b/ooidget-native/compat/d2dshim_gl.cpp
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -654,7 +654,9 @@
+     int ss = 1;   // (supersampling: a bitmap target's texture this many times its size - see createSub)
+     std::vector<Clip> clips;
+     std::vector<Layer> layers;
+-    Spares<Fb> pool{ 32, 256u << 20 };   // (layers' and effects' framebuffers, by their size)
++    // (layers' and effects' framebuffers, by their size. A window of small layers has many sizes: with 32 kept, Welcome's
++    // carousel had ten dropped and made again each frame, which took over a millisecond of it on an RTX 5080)
++    Spares<Fb> pool{ 128, 256u << 20 };
+     bool inFrame = false;
+     GlTarget* resumes = nullptr;   // (the target whose frame this one's began in the middle of: drawn on again at its end)
+     int queued = 0;

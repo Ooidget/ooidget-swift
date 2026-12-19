@@ -368,6 +368,9 @@ the host has it.
   a view turned in the plane casts one too. On the CPU a blurred shadow is kept for the next frame and made again only
   when its shape, size or color changed; on the card it is a shader, and nothing is read back. The two are within the
   limits of `09-card-effects` of each other (`tests/GpuFrame_test.cpp`).
+- **`19-spare-framebuffers`**: on the card 128 of the layers' framebuffers are kept for the next frame instead of 32,
+  in the same 256 MB. Views faded one by one make many small layers of many sizes, and more than 32 were in use: the
+  carousel of tango's Welcome made ten anew each frame, over a millisecond of it on an RTX 5080, and now makes none.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
