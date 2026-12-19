@@ -119,7 +119,8 @@ open class CATextLayer: CALayer {
 
     /// The lines drawn: broken at spaces to the bounds when wrapped, cut with "…" as `truncationMode` says when not.
     package func lines() -> [String] {
-        let room = Double(bounds.width)
+        // (a box made to a line's width by other sums may be short of it by a rounding)
+        let room = Double(bounds.width) + 0.01
         var lines: [String] = []
         for paragraph in text.components(separatedBy: "\n") {
             guard isWrapped else {

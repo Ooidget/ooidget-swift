@@ -2,14 +2,15 @@ import Foundation
 
 /// How wide the Mac's system face sets a line, from what macOS gives for each character and each pair (`SystemWidths`): to
 /// a hundredth of a point up to 17 pt, and about as near above. The substitute is drawn to that width (the draw list's
-/// `fittedText`), so boxes and line breaks are the Mac's though the letters' shapes are not.
-package enum _SystemFace {
+/// `fittedText`), so boxes and line breaks are the Mac's though the letters' shapes are not. Public for what measures
+/// text without AppKit's fonts, and has to find what they draw.
+public enum _SystemFace {
     /// The size the substitute is set at: its capitals and small letters are then as tall as the Mac's.
     private static let drawnScale = 0.982
     /// JetBrains Mono's, so that its advance is SF Mono's.
     private static let monospacedScale = 1.0303
 
-    package static func drawnSize(_ size: Double, mono: Bool) -> Double { size * (mono ? monospacedScale : drawnScale) }
+    public static func drawnSize(_ size: Double, mono: Bool) -> Double { size * (mono ? monospacedScale : drawnScale) }
 
     private struct Numbers: Sendable {
         var index: [UInt32: Int] = [:]
@@ -45,7 +46,7 @@ package enum _SystemFace {
 
     /// The width of a line at `size` and `weight` (CSS: 100 to 900). `tabular`: digits are as wide as a zero. Stretches of
     /// characters that were not measured are as wide as `unmeasured` says (the host, at `drawnSize`); nil when it cannot.
-    package static func width(
+    public static func width(
         _ text: String, size: Double, weight: Double, tabular: Bool = false, unmeasured: (String) -> Double?
     ) -> Double? {
         func known(_ text: String) -> Double? { measured(text, size: size, weight: weight, tabular: tabular) }
