@@ -84,7 +84,18 @@ public struct EnvironmentValues {
     /// Whether a `ForEach` tags what it makes with its elements' ids.
     var elementsTagViews = false
     var labelsHidden = false
-    var alternatingRows = false
+    var alternatingRows: Bool?
+    var listStyle = ListStyleKind.automatic
+    var groupedForms = false
+    /// Among the rows of a form of two columns: a control's title goes in the first.
+    var formColumns = false
+    /// What goes on and back in the stack around.
+    var navigator: Navigator?
+    var inSplitView = false
+    var minListRowHeight: Double?
+    var minListHeaderHeight: Double?
+    var deleteCommand: (@MainActor () -> Void)?
+    var selectionMenu: SelectionMenu?
     /// Whether a list around this has the value selected, and the least weight words take where one has.
     var isSelectedTag: (@MainActor (AnyHashable) -> Bool)?
     var leastWeight: Int?
@@ -98,6 +109,16 @@ public struct EnvironmentValues {
     var inSidebarColumn = false
     var collectsItems = false
     var custom: [ObjectIdentifier: Any] = [:]
+
+    /// The least a list's row takes, and its header.
+    public var defaultMinListRowHeight: CGFloat {
+        get { CGFloat(minListRowHeight ?? ListMetrics.of(self).rowHeight) }
+        set { minListRowHeight = Double(newValue) }
+    }
+    public var defaultMinListHeaderHeight: CGFloat? {
+        get { minListHeaderHeight.map { CGFloat($0) } }
+        set { minListHeaderHeight = newValue.map { Double($0) } }
+    }
 
     /// A value of an app's own key, its default where none was set.
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {

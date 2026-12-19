@@ -130,6 +130,14 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
     /// usual id types), with no "/" of its own.
     private static func name(_ id: ID) -> String { Context.step(String(reflecting: id)) }
 
+    /// (a Mac's selected sidebar row sets its words semibold, as `tag` has it)
+    private func own(_ context: Context, _ id: ID) -> Context {
+        guard context.environment.elementsTagViews, context.environment.place == .sidebar,
+            let isSelected = context.environment.isSelectedTag
+        else { return context }
+        return context.with { $0.leastWeight = isSelected(AnyHashable(id)) ? 600 : nil }
+    }
+
     func nodes(_ context: Context) -> [Node] {
         let inMenu = context.environment.collectsItems
         let graph = context.graph
@@ -143,15 +151,17 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
         for element in data {
             let id = id(element)
             let name = Self.name(id)
-            var nodes = context.scrollTargets(context.child(name).resolve(content(element)), named: name)
+            var nodes = context.scrollTargets(own(context.child(name), id).resolve(content(element)), named: name)
             if !inMenu {
                 let member = Member(site: context.path, name: name)
                 // (in place: no second array for every element)
                 for index in nodes.indices { nodes[index] = nodes[index].fading(as: member, graph) }
             }
             if context.environment.elementsTagViews {
-                // (a `ForEach` inside this one has given its own)
-                nodes = nodes.map { $0.find(ElementTagNode.self) == nil ? ElementTagNode($0, tag: id) : $0 }
+                // (a `ForEach` inside this one has given its own; a section is no view to choose)
+                nodes = nodes.map {
+                    $0 is SectionNode || $0.around(ElementTagNode.self) != nil ? $0 : ElementTagNode($0, tag: id)
+                }
             }
             all += nodes
             names.append(name)

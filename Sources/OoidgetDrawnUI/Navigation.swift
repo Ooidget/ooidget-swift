@@ -15,12 +15,17 @@ final class ColumnWidthNode: Wrapper {
 }
 
 /// A sidebar beside a detail, under a toolbar that carries the window's title and items.
-public struct NavigationSplitView<Sidebar: View, Detail: View>: Primitive {
+public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: Primitive {
     let sidebar: Sidebar
+    /// The column between the two, of a split view with three.
+    let content: Content
     let detail: Detail
     var visibility: Binding<NavigationSplitViewVisibility>?
-    public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
+    public init(
+        @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail
+    ) {
         self.sidebar = sidebar()
+        self.content = content()
         self.detail = detail()
     }
     func nodes(_ context: Context) -> [Node] {
@@ -30,41 +35,91 @@ public struct NavigationSplitView<Sidebar: View, Detail: View>: Primitive {
         // (with no binding of the app's, the toggle keeps the columns that show itself)
         let kept = context.graph.storage(context.path + ".columns", initial: NavigationSplitViewVisibility.automatic)
         let columns = visibility ?? Binding(get: { kept.value }, set: { kept.value = $0 })
-        let shown = columns.wrappedValue != .detailOnly
+        let hasMiddle = !(content is EmptyView)
+        let showsMiddle = hasMiddle && columns.wrappedValue != .detailOnly
+        let showsSidebar = columns.wrappedValue != .detailOnly && !(hasMiddle && columns.wrappedValue == .doubleColumn)
+        let navigator = context.graph.storage(context.path + "/~navigator", initial: Navigator(isSplit: true)).value
+        let interaction = context.interaction
+        navigator.changed = { interaction.changed() }
+        navigator.destinations = [:]
+        navigator.presented = []
+        side.environment.navigator = navigator
+        let center = context.child("content").with {
+            $0.inSplitView = true
+            $0.navigator = navigator
+        }
         // (hidden, not gone: what it keeps is there when it comes back)
-        if !shown { context.graph.keep(under: side.path) }
+        if !showsSidebar { context.graph.keep(under: side.path) }
+        if hasMiddle, !showsMiddle { context.graph.keep(under: center.path) }
+        func columnsBeside() -> (sidebar: Node?, middle: Node?) {
+            let middle = showsMiddle ? center.single(content) : nil
+            return (showsSidebar ? side.single(sidebar) : nil, middle)
+        }
         // (the detail first: its title is the window's, over one the whole view is given)
-        let main = context.child("detail").single(detail)
+        let own = context.child("detail").with { $0.inSplitView = true }
+        var beside: (sidebar: Node?, middle: Node?)
+        let main: Node
+        if navigator.pushed.isEmpty {
+            main = own.single(detail)
+            beside = columnsBeside()
+        } else {
+            // (a link says what it shows as it is made, so here its column comes first, hidden or not; the detail's title
+            // and toolbar items still go before the columns')
+            let pass = context.pass
+            let before = (title: pass.title, toolbar: pass.toolbar)
+            (pass.title, pass.toolbar) = (nil, [])
+            beside = columnsBeside()
+            let columns = (title: pass.title, toolbar: pass.toolbar)
+            if hasMiddle, !showsMiddle { pass.unseen { _ = center.single(content) } }
+            if !showsSidebar { pass.unseen { _ = side.single(sidebar) } }
+            (pass.title, pass.toolbar) = (before.title, before.toolbar)
+            let pushed = navigator.pushed[0]
+            main = own.child("pushed \(pushed.id)").single(pushed.view)
+            pass.title = pass.title ?? columns.title
+            pass.toolbar += columns.toolbar
+        }
         return [
             SplitNode(
-                sidebar: shown ? side.single(sidebar) : nil, detail: main,
-                toggle: toggle(columns, context.child("toggle")), pass: context.pass)
+                sidebar: beside.sidebar, content: beside.middle, detail: main,
+                toggle: toggle(columns, shown: showsSidebar, to: hasMiddle ? .doubleColumn : .detailOnly, context),
+                pass: context.pass)
         ]
     }
 
-    private func toggle(_ columns: Binding<NavigationSplitViewVisibility>, _ context: Context) -> Node {
-        var own = context
+    private func toggle(
+        _ columns: Binding<NavigationSplitViewVisibility>, shown: Bool, to hidden: NavigationSplitViewVisibility,
+        _ context: Context
+    ) -> Node {
+        var own = context.child("toggle")
         own.environment.place = .toolbar
         own.environment.iconOnlyLabels = true
         let button = Button("Toggle Sidebar", systemImage: "sidebar.left") {
-            columns.wrappedValue = columns.wrappedValue == .detailOnly ? .all : .detailOnly
+            columns.wrappedValue = shown ? hidden : .all
         }
         return own.single(button)
     }
 }
 
+extension NavigationSplitView where Content == EmptyView {
+    public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
+        self.init(sidebar: sidebar, content: { EmptyView() }, detail: detail)
+    }
+}
+
 final class SplitNode: Node {
     let sidebar: Node?
+    let content: Node?
     let detail: Node
     let toggle: Node
     let pass: Pass
-    init(sidebar: Node?, detail: Node, toggle: Node, pass: Pass) {
+    init(sidebar: Node?, content: Node?, detail: Node, toggle: Node, pass: Pass) {
         self.sidebar = sidebar
+        self.content = content
         self.detail = detail
         self.toggle = toggle
         self.pass = pass
     }
-    override var children: [Node] { [sidebar, detail].compactMap { $0 } }
+    override var children: [Node] { [sidebar, content, detail].compactMap { $0 } }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         CGSize(
             width: proposal.width.map { $0.isFinite ? $0 : 900 } ?? 900,
@@ -72,7 +127,8 @@ final class SplitNode: Node {
     }
 
     private func column(_ sidebar: Node, _ rect: CGRect, _ canvas: inout PaintCanvas) -> Double {
-        let asked = sidebar.find(ColumnWidthNode.self)?.width ?? .init(least: 180, ideal: 220, most: 320)
+        // (tango tasks/linux/oracle, `h6_window_*`: whatever the window's width)
+        let asked = sidebar.find(ColumnWidthNode.self)?.width ?? .init(least: 144, ideal: 144, most: 144)
         let width = min(max(asked.ideal, asked.least), asked.most)
         let side = CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height)
         // (the sidebar's material, behind the window: as the window's own fill, in `ViewHost`)
@@ -91,7 +147,19 @@ final class SplitNode: Node {
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         let width = sidebar.map { column($0, rect, &canvas) }
-        let x = Double(rect.minX) + (width ?? 0)
+        let edge = Double(rect.minX) + (width ?? 0)
+        let middle = content.map { content in
+            let asked = content.find(ColumnWidthNode.self)?.width ?? .init(least: 200, ideal: 200, most: 200)
+            return min(max(asked.ideal, asked.least), asked.most)
+        }
+        if let content, let middle {
+            content.placeAligned(
+                in: CGRect(
+                    x: edge, y: Double(rect.minY) + ToolbarBar.height, width: middle,
+                    height: Double(rect.height) - ToolbarBar.height), .center, &canvas)
+        }
+        // (the divider between the two has a point of its own)
+        let x = edge + (middle.map { $0 + 1 } ?? 0)
         detail.placeAligned(
             in: CGRect(
                 x: x, y: Double(rect.minY) + ToolbarBar.height, width: Double(rect.maxX) - x,
@@ -105,7 +173,13 @@ final class SplitNode: Node {
         // (the divider lies on the sidebar's last half point, through the title bar)
         if width != nil {
             canvas.fill(
-                CGRect(x: x - 0.5, y: rect.minY, width: 0.5, height: rect.height), canvas.rgba(.separator))
+                CGRect(x: edge - 0.5, y: rect.minY, width: 0.5, height: rect.height), canvas.rgba(.separator))
+        }
+        if middle != nil {
+            canvas.fill(
+                CGRect(
+                    x: x - 1, y: Double(rect.minY) + ToolbarBar.height, width: 1,
+                    height: Double(rect.height) - ToolbarBar.height), canvas.rgba(.separator))
         }
     }
 }

@@ -631,7 +631,9 @@ public struct RenderedFrame {
                 }
             }
             return captured != nil
-        case .down(let x, let y, _, _, _): return down(CGPoint(x: x, y: y))
+        case .down(let x, let y, _, _, let modifiers):
+            interaction.modifiers = modifiers
+            return down(CGPoint(x: x, y: y))
         case .up(let x, let y, _, _, _): return up(CGPoint(x: x, y: y))
         case .context(let x, let y, _, _, _): return context(CGPoint(x: x, y: y))
         case .wheel(let x, let y, _, _, let dx, let dy, _): return wheel(CGPoint(x: x, y: y), dx, dy)

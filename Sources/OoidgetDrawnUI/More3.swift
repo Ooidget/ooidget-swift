@@ -16,10 +16,6 @@ extension View {
     public func containerBackground<S: ShapeStyle>(_ style: S, for placement: ContainerBackgroundPlacement)
         -> some View
     { environment(changing: { _ in }) }
-    public func listRowBackground<V: View>(_ view: V?) -> some View { environment(changing: { _ in }) }
-    public func onDeleteCommand(perform action: (@MainActor () -> Void)?) -> some View {
-        environment(changing: { _ in })
-    }
     /// What the view draws, blurred as one picture. The radius is the Gaussian's standard deviation, as measured on the
     /// Mac (tango tasks/mac/glass-probe/radius.py).
     public func blur(radius: CGFloat, opaque: Bool = false) -> some View {
@@ -77,7 +73,11 @@ extension View {
             // (a view only measured starts nothing: its task would run on, writing the state of the one shown)
             guard !context.graph.measuring else { return }
             let kept: TaskMemory<ID> = context.graph.storage(context.path + "/taskID", initial: TaskMemory<ID>()).value
-            context.graph.presence(context.path + "/taskID gone", appeared: nil) { kept.task?.cancel() }
+            context.graph.presence(context.path + "/taskID gone", appeared: nil) {
+                kept.task?.cancel()
+                // (a view that comes back with what it kept starts it again)
+                kept.id = nil
+            }
             guard kept.id != id else { return }
             kept.task?.cancel()
             kept.id = id
@@ -92,17 +92,28 @@ extension View {
 }
 
 extension ForEach {
-    /// Rows that can be dragged to other places: not drawn here, the rows stay.
-    public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { self }
+    /// Rows that can be dragged to other places among these, in a list.
+    public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent {
+        MovableRows(content: self, count: data.count, action: action)
+    }
 }
 public protocol DynamicViewContent: View {}
+struct MovableRows<Content: View>: Primitive, DynamicViewContent {
+    let content: Content
+    let count: Int
+    let action: ((IndexSet, Int) -> Void)?
+    func nodes(_ context: Context) -> [Node] {
+        let nodes = context.child("rows").resolve(content)
+        // (an element that is not one row has no place of its own to be dragged to)
+        guard let action, nodes.count == count else { return nodes }
+        return nodes.enumerated().map { index, node in
+            RowTraitNode(node) { $0.move = RowMove(site: context.path, index: index, action: action) }
+        }
+    }
+}
 extension ForEach: DynamicViewContent {}
 
 extension View {
-    public func contextMenu<I: Hashable, M: View>(
-        forSelectionType type: I.Type, @ViewBuilder menu: @escaping (Set<I>) -> M,
-        primaryAction: ((Set<I>) -> Void)? = nil
-    ) -> some View { environment(changing: { _ in }) }
     public func zIndex(_ value: Double) -> some View { environment(changing: { _ in }) }
 }
 

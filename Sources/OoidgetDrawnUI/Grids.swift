@@ -274,7 +274,10 @@ public struct LazyVGrid<Content: View>: Primitive {
             LazyGridNode(
                 axis: .vertical, items: columns, spacing: spacing.map { Double($0) } ?? defaultSpacing,
                 alignment: Alignment(horizontal: alignment, vertical: .center), pinned: pinned,
-                parts: context.with { $0.stackAxis = .vertical }.resolve(content), mover: context.placing)
+                parts: context.with {
+                    $0.stackAxis = .vertical
+                    $0.elementsTagViews = false
+                }.resolve(content), mover: context.placing)
         ]
     }
 }
@@ -300,7 +303,10 @@ public struct LazyHGrid<Content: View>: Primitive {
             LazyGridNode(
                 axis: .horizontal, items: rows, spacing: spacing.map { Double($0) } ?? defaultSpacing,
                 alignment: Alignment(horizontal: .center, vertical: alignment), pinned: pinned,
-                parts: context.with { $0.stackAxis = .horizontal }.resolve(content), mover: context.placing)
+                parts: context.with {
+                    $0.stackAxis = .horizontal
+                    $0.elementsTagViews = false
+                }.resolve(content), mover: context.placing)
         ]
     }
 }
@@ -553,7 +559,8 @@ public struct Grid<Content: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         [
             GridNode(
-                rows: context.resolve(content),
+                // (a row in a wrapper would be no row of the grid)
+                rows: context.with { $0.elementsTagViews = false }.resolve(content),
                 horizontal: horizontalSpacing.map { Double($0) } ?? defaultSpacing,
                 vertical: verticalSpacing.map { Double($0) } ?? defaultSpacing, alignment: alignment,
                 mover: context.placing)

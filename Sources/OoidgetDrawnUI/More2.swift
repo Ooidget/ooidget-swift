@@ -31,21 +31,49 @@ extension _AppStorageValue where Self: RawRepresentable, RawValue: _AppStorageVa
 
 // MARK: Sections that open and close
 
-/// A section's header with the chevron that opens it.
-public struct _DisclosureHeader<Header: View>: View {
+/// A section's header with the mark that opens and closes it.
+public struct _DisclosureHeader<Header: View>: Primitive {
     let header: Header
     let isExpanded: Binding<Bool>
-    public var body: some View {
-        Button {
-            isExpanded.wrappedValue.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right").font(.caption.bold())
-                header
-                Spacer(minLength: 0)
-            }
+    func nodes(_ context: Context) -> [Node] {
+        [
+            SectionHeaderNode(
+                context.child("header").single(header), id: context.path, isOpen: isExpanded,
+                inForm: context.environment.inForm, mover: context.placing)
+        ]
+    }
+}
+/// The words stay where a plain header's are: a form's mark is in the margin before them, and a list's at the end of the
+/// row while the pointer is over it (tango tasks/linux/oracle, `h5_form_grouped_closed`, `h5_rows_*_closed`).
+final class SectionHeaderNode: Wrapper {
+    private let id: String
+    private let isOpen: Binding<Bool>
+    private let inForm: Bool
+    private let mover: Mover
+    init(_ words: Node, id: String, isOpen: Binding<Bool>, inForm: Bool, mover: Mover) {
+        self.id = id
+        self.isOpen = isOpen
+        self.inForm = inForm
+        self.mover = mover
+        super.init(words)
+    }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        let own = content.size(proposal, measure)
+        return CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? Double(own.width), height: own.height)
+    }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        let shown = mover.frame(rect)
+        // (the mark opens the section as the words do)
+        let lead = inForm ? 16.0 : 0
+        let pressed = CGRect(x: shown.minX - lead, y: shown.minY, width: shown.width + lead, height: shown.height)
+        canvas.region(id, pressed) { $0.press = { self.isOpen.wrappedValue.toggle() } }
+        canvas.element("button", words, pressed, selected: false)
+        if inForm || canvas.interaction.hovered.contains(id) {
+            canvas.triangle(
+                CGPoint(x: inForm ? shown.minX - 8 : shown.maxX - 6, y: shown.midY), isOpen: isOpen.wrappedValue,
+                canvas.pick((0x000000, 0.25), (0xffffff, 0.25)))
         }
-        .buttonStyle(.plain)
+        content.placeAligned(in: rect, .leading, &canvas)
     }
 }
 /// What a section that is closed shows: nothing.
@@ -63,6 +91,7 @@ extension Section {
         self.init(
             content: { _Expanding(isExpanded: isExpanded, inner: content()) },
             header: { _DisclosureHeader(header: header(), isExpanded: isExpanded) }, footer: { EmptyView() })
+        isExpandable = true
     }
 }
 
@@ -99,17 +128,6 @@ extension HierarchicalShapeStyle {
     public var secondary: HierarchicalShapeStyle { .init(_color: Color.secondary) }
     public var tertiary: HierarchicalShapeStyle { .init(_color: Color.tertiary) }
     public var quaternary: HierarchicalShapeStyle { .init(_color: Color.quaternary) }
-}
-
-extension List {
-    /// A list that lets several be chosen: here the first of those chosen stands for the choice.
-    public init(selection: Binding<Set<SelectionValue>>, @ViewBuilder content: () -> Content) {
-        self.init(
-            selection: Binding<SelectionValue?>(
-                get: { selection.wrappedValue.first },
-                set: { selection.wrappedValue = $0.map { [$0] } ?? [] }),
-            content: content)
-    }
 }
 
 extension Label where Title == Text, Icon == Image {

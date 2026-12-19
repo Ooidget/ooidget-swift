@@ -25,6 +25,10 @@ public struct Slider<Label: View>: Primitive {
         self.label = label()
     }
 
+    public init(value: Binding<Double>, @ViewBuilder label: () -> Label) {
+        self.init(value: value, in: 0...1, label: label)
+    }
+
     func nodes(_ context: Context) -> [Node] {
         let (value, range, step, editing) = (value, range, step, editing)
         let id = context.path
@@ -138,6 +142,12 @@ public struct Stepper<Label: View>: View {
             label: label)
     }
 
+    public init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) {
+        self.init(
+            onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) },
+            onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }, label: label)
+    }
+
     /// The room SwiftUI's takes on macOS 27 (tango's r6/controls.json).
     private var size: CGSize {
         let width: Double =
@@ -202,6 +212,9 @@ private struct StepperArrow: Shape {
     }
 }
 extension Stepper where Label == Text {
+    public init<S: StringProtocol, V: Strideable>(_ title: S, value: Binding<V>, step: V.Stride = 1) {
+        self.init(value: value, step: step) { Text(title) }
+    }
     public init<S: StringProtocol>(
         _ title: S, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?
     ) {

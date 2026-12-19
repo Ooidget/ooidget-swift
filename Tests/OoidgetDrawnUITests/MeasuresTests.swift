@@ -20,6 +20,7 @@ private struct Chosen: View {
             Form {
                 Section("Header") { Text("row") }
             }
+            .formStyle(.grouped)
         }
         .frame(width: 600, height: 300)
     }
@@ -40,6 +41,7 @@ private struct Marked: View {
                     Label("Row", systemImage: "wide")
                 }
             }
+            .formStyle(.grouped)
         }
         .frame(width: 600, height: 300)
     }

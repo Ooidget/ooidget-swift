@@ -4,7 +4,12 @@ public import OoidgetAppKit
 @MainActor private func stack(
     _ axis: Axis, _ spacing: CGFloat?, _ alignment: Alignment, _ content: any View, _ context: Context
 ) -> [Node] {
-    let children = context.with { $0.stackAxis = axis }.resolve(content)
+    let children = context.with {
+        $0.stackAxis = axis
+        // (a title within a row of the form's own ends where the others do)
+        if axis == .vertical { $0.formColumns = false }
+        $0.elementsTagViews = false
+    }.resolve(content)
     return [
         StackNode(
             axis: axis, spacing: spacing.map { Double($0) }, alignment: alignment, children: children,
@@ -49,7 +54,11 @@ public struct ZStack<Content: View>: Primitive {
         self.content = content()
     }
     func nodes(_ context: Context) -> [Node] {
-        [ZStackNode(context.resolve(content), alignment: alignment, mover: context.placing)]
+        [
+            ZStackNode(
+                context.with { $0.elementsTagViews = false }.resolve(content), alignment: alignment,
+                mover: context.placing)
+        ]
     }
 }
 
@@ -254,7 +263,13 @@ public struct Label<Title: View, Icon: View>: Primitive {
 
     func nodes(_ context: Context) -> [Node] {
         if let style = context.environment.customLabelStyle { return [styled(style, context)] }
-        let symbol = context.child("icon").single(icon)
+        let place = context.environment.place
+        let symbol = context.child("icon").with {
+            // (a list's symbols take the accent, unless a colour is asked for)
+            if place == .list || place == .sidebar, $0.foreground == nil {
+                $0.foreground = AnyShapeStyle(Color.accentColor)
+            }
+        }.single(icon)
         let words = context.child("title").single(title)
         // (a title that is not drawn is still the label's name)
         if context.environment.iconOnlyLabels { return [NamedNode(symbol, name: words.words)] }
@@ -287,6 +302,11 @@ struct SymbolColumn {
             let line = SymbolNode.side((environment.font ?? .body).size)
             (middle, width, spacing, holdsLine) = (9, nil, 9, false)
             self.line = line
+        // (another list's row: centred on the title's first line as in a form)
+        case .list:
+            let line = SymbolNode.side((environment.font ?? .body).size)
+            (middle, width, spacing, holdsLine) = (8, 16, 6, false)
+            self.line = line
         default: return nil
         }
     }
@@ -307,6 +327,8 @@ final class SymbolColumnNode: Wrapper {
     private func symbol(_ measure: TextMeasuring) -> CGSize {
         content.size(Proposal(width: nil, height: nil), measure)
     }
+    /// From the column's leading edge to the title, where every title begins at the same place.
+    var titleLead: Double? { column.width.map { $0 + column.spacing } }
     /// From the column's leading edge to the symbol's.
     func lead(_ measure: TextMeasuring) -> Double { column.middle - Double(symbol(measure).width) / 2 }
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {

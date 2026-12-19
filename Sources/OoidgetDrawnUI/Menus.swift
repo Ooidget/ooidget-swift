@@ -303,6 +303,11 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
             let none = StackNode(axis: .vertical, spacing: 0, alignment: .center, children: [])
             return [LabeledNode(label: untitled ? none : name, content: control, inForm: true)]
         }
+        if environment.formColumns { return [ColumnRowNode(label: name, control: control)] }
+        // (in a list's row the title leads and the control trails)
+        if environment.place == .list || environment.place == .sidebar, !byFirstOption {
+            return [LabeledNode(label: name, content: control)]
+        }
         let alignment = Alignment(horizontal: .center, vertical: byFirstOption ? .firstTextBaseline : .center)
         return [StackNode(axis: .horizontal, spacing: 8, alignment: alignment, children: [name, control])]
     }

@@ -29,6 +29,15 @@ public struct NavigationSplitViewVisibility: Sendable, Equatable {
 }
 
 extension NavigationSplitView {
+    public init(
+        columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar,
+        @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail
+    ) {
+        self.init(sidebar: sidebar, content: content, detail: detail)
+        visibility = columnVisibility
+    }
+}
+extension NavigationSplitView where Content == EmptyView {
     /// With the columns that show named: a sidebar that is not among them is left out.
     public init(
         columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar,
@@ -37,11 +46,6 @@ extension NavigationSplitView {
         self.init(sidebar: sidebar, detail: detail)
         visibility = columnVisibility
     }
-}
-
-public struct SidebarListStyle: ListStyle { public init() {} }
-extension ListStyle where Self == SidebarListStyle {
-    public static var sidebar: SidebarListStyle { .init() }
 }
 
 extension View {

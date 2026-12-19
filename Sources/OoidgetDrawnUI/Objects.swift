@@ -92,6 +92,8 @@ extension View {
         attached("onReceive") { context in
             let listening: Listening = context.graph.storage(context.path + "/receive", initial: Listening()).value
             listening.action = { value in if let value = value as? P.Output { action(value) } }
+            // (a view that is not there hears nothing, though what it keeps may be kept)
+            context.graph.presence(context.path + "/receive gone", appeared: nil) { listening.cancellable = nil }
             guard listening.cancellable == nil else { return }
             listening.cancellable = publisher.sink { [weak listening] value in
                 let deliver: @MainActor () -> Void = { listening?.action?(value) }

@@ -303,10 +303,15 @@ import OoidgetCoreGraphics
         return made
     }
 
-    /// What is kept for the views under `path` is kept through a render that does not ask for them.
-    func keep(under path: String) {
-        for keys in [Array(states.keys), Array(running.keys), Array(present.keys), Array(seen.keys)] {
-            visited.formUnion(keys.filter { $0.hasPrefix(path + "/") || $0.hasPrefix(path + ".") })
+    /// What is kept for the views under `path` is kept through a render that does not ask for them; unless they are
+    /// `alive`, their tasks end, they disappear and their AppKit views are taken down all the same.
+    func keep(under path: String, alive: Bool = true) {
+        let living = alive ? [Array(running.keys), Array(present.keys)] : []
+        for keys in [Array(states.keys), Array(seen.keys)] + living {
+            visited.formUnion(
+                keys.filter {
+                    ($0.hasPrefix(path + "/") || $0.hasPrefix(path + ".")) && (alive || !$0.hasSuffix(".native"))
+                })
         }
     }
 
@@ -446,6 +451,13 @@ extension String {
         self.graph = graph
         self.interaction = interaction
         self.surface = surface
+    }
+
+    /// What is made here says nothing to the window: it is not shown.
+    func unseen(_ make: () -> Void) {
+        let before = (title, toolbar, removedToolbarItems, sidebarSearch, presentations)
+        make()
+        (title, toolbar, removedToolbarItems, sidebarSearch, presentations) = before
     }
 
     /// The frame is made: the parts the pass held are let go. Some of them hold their context, and so the pass, which

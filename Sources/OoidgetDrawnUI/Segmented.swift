@@ -84,6 +84,8 @@ final class SegmentedNode: Node {
     let segments: [Segment]
     let environment: EnvironmentValues
     private let metrics: SegmentMetrics
+    /// Whether they are the tabs of a tab view: the chosen one is light with a line around it, not of the accent.
+    var isTabs = false
 
     init(id: String, title: String, segments: [Segment], environment: EnvironmentValues) {
         self.id = id
@@ -146,6 +148,7 @@ final class SegmentedNode: Node {
 
     private func fills(_ canvas: PaintCanvas) -> (track: _RGBA?, selection: _RGBA) {
         if environment.place == .toolbar { return (nil, canvas.pick((0x000000, 0.083), (0xffffff, 0.1))) }
+        if isTabs { return (canvas.pick((0xececec, 1), (0x3a3b3d, 1)), canvas.pick((0xf6f6f6, 1), (0x5b5c5e, 1))) }
         return (canvas.pick((0x000000, 0.077), (0xffffff, 0.074)), canvas.rgba(.accentColor, tint: environment.tint))
     }
 
@@ -182,6 +185,11 @@ final class SegmentedNode: Node {
         for (index, (segment, frame)) in zip(segments, frames).enumerated() {
             if segment.selected {
                 canvas.fill(frame, fill.selection, radius: metrics.radius.selection)
+                if isTabs {
+                    canvas.border(
+                        frame, canvas.pick((0x000000, 0.27), (0xffffff, 0.2)), radius: metrics.radius.selection,
+                        width: 0.5)
+                }
                 canvas.box("segment-selection", segment.label.words, frame)
             }
             // (before the label, whose own tooltip then lies over this)

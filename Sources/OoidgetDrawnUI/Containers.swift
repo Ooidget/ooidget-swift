@@ -66,22 +66,71 @@ public struct DisclosureGroup<Label: View, Content: View>: View {
 
     private var isOpen: Binding<Bool> { expanded ?? $own }
 
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                isOpen.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isOpen.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.caption.bold()).foregroundStyle(.secondary)
-                    label
-                    Spacer(minLength: 0)
-                }
-            }
-            .buttonStyle(.plain)
-            if isOpen.wrappedValue { content.padding(.leading, 16) }
-        }
+    public var body: some View { DisclosureRows(label: label, content: content, isOpen: isOpen) }
+}
+
+/// A group's header and what is under it: rows of the list it is in, else one over the other with nothing between.
+struct DisclosureRows<Label: View, Content: View>: Primitive {
+    let label: Label
+    let content: Content
+    let isOpen: Binding<Bool>
+    func nodes(_ context: Context) -> [Node] {
+        let place = context.environment.place
+        let inList = place == .list || place == .sidebar
+        let header = DisclosureHeaderNode(
+            context.child("label").single(label), id: context.path + "/disclosure", isOpen: isOpen,
+            mover: context.placing)
+        let under = isOpen.wrappedValue ? context.child("content").resolve(content) : []
+        if inList { return [header] + under.map { RowTraitNode($0) { $0.level += 1 } } }
+        return [StackNode(axis: .vertical, spacing: 0, alignment: .center, children: [header] + under)]
     }
+}
+
+/// What opens and closes a group: its mark and its label, across all the room there is (tango tasks/linux/oracle,
+/// `h5_disclosure_*`). As a list's row it is the label alone; the list draws the mark.
+final class DisclosureHeaderNode: Wrapper {
+    let id: String
+    let isOpen: Binding<Bool>
+    var isRow = false
+    private let mover: Mover
+    private static let lead = 11.5, padding = 4.0, middle = 3.0
+    init(_ label: Node, id: String, isOpen: Binding<Bool>, mover: Mover) {
+        self.id = id
+        self.isOpen = isOpen
+        self.mover = mover
+        super.init(label)
+    }
+    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
+        if isRow { return content.size(proposal, measure) }
+        let taken = Self.lead + Self.padding
+        let offered = proposal.width.map { max(0, $0 - taken) }
+        let inner = content.size(Proposal(width: offered, height: nil), measure)
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        return CGSize(
+            width: max(width ?? 0, Double(inner.width) + taken), height: Double(inner.height) + 2 * Self.padding)
+    }
+    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        if isRow { return content.place(rect, &canvas) }
+        let shown = mover.frame(rect)
+        canvas.region(id, shown) { $0.press = { self.isOpen.wrappedValue.toggle() } }
+        canvas.element("button", words, shown, selected: false)
+        canvas.triangle(
+            CGPoint(x: Double(shown.minX) + Self.middle, y: Double(shown.midY)), isOpen: isOpen.wrappedValue,
+            canvas.pick((0x000000, 0.25), (0xffffff, 0.25)))
+        let room = CGRect(
+            x: Double(rect.minX) + Self.lead, y: Double(rect.minY) + Self.padding,
+            width: max(0, Double(rect.width) - Self.lead - Self.padding),
+            height: Double(rect.height) - 2 * Self.padding)
+        content.placeAligned(in: room, .leading, &canvas)
+    }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        if isRow { return content.baseline(size, measure) }
+        let inner = CGSize(
+            width: max(0, Double(size.width) - Self.lead - Self.padding), height: Double(size.height) - 2 * Self.padding
+        )
+        return Self.padding + content.baseline(inner, measure)
+    }
+    override func spacing(_ edge: Edge) -> [EdgeSpacing] { isRow ? content.spacing(edge) : [.standard] }
 }
 
 extension DisclosureGroup where Label == Text {
@@ -131,60 +180,6 @@ public struct VSplitView<Content: View>: View {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View { VStack(spacing: 1) { content } }
-}
-
-/// One tab of a tab view: the view it shows, by the value it is chosen with.
-public struct Tab<Value: Hashable, Content: View>: Primitive {
-    let title: String
-    let value: Value
-    let content: Content
-    public init<S: StringProtocol>(
-        _ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content
-    ) {
-        self.title = String(title)
-        self.value = value
-        self.content = content()
-    }
-    func nodes(_ context: Context) -> [Node] {
-        [TabNode(context.child("tab").single(content), title: title, value: AnyHashable(value))]
-    }
-}
-
-final class TabNode: Wrapper {
-    let title: String
-    let value: AnyHashable
-    init(_ content: Node, title: String, value: AnyHashable) {
-        self.title = title
-        self.value = value
-        super.init(content)
-    }
-}
-
-/// Tabs along the top of the view that is chosen: the view of the tab whose value is the selection is shown.
-public struct TabView<SelectionValue: Hashable, Content: View>: Primitive {
-    let selection: Binding<SelectionValue>
-    let content: Content
-    public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-        self.selection = selection
-        self.content = content()
-    }
-    func nodes(_ context: Context) -> [Node] {
-        let tabs = context.child("tabs").resolve(content).compactMap { $0 as? TabNode }
-        let current = AnyHashable(selection.wrappedValue)
-        var bar: [Node] = []
-        for (index, tab) in tabs.enumerated() {
-            let value = tab.value.base as? SelectionValue
-            let chosen = tab.value == current
-            let button = Button(tab.title) { if let value { selection.wrappedValue = value } }
-            let styled: AnyView =
-                chosen
-                ? AnyView(button.buttonStyle(BorderedProminentButtonStyle())) : AnyView(button.buttonStyle(.bordered))
-            bar.append(context.child("bar \(index)").single(styled))
-        }
-        let strip = StackNode(axis: .horizontal, spacing: 6, alignment: Alignment.center, children: bar)
-        let shown: [Node] = tabs.first { $0.value == current }.map { [$0] } ?? []
-        return [StackNode(axis: .vertical, spacing: 12, alignment: Alignment.center, children: [strip] + shown)]
-    }
 }
 
 /// The first of its views that fits the room offered.

@@ -1,6 +1,7 @@
 import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
+import OoidgetKit
 import OoidgetUTType
 
 /// A field's editing as the person left it: the caret and where the selection began, in characters.
@@ -46,6 +47,8 @@ struct OpenMenu {
     }
     var tooltip: (id: String, text: String, at: CGPoint)?
     var pointer = CGPoint.zero
+    /// The keys held at the press being handled; Command is `ctrl`.
+    var modifiers = SlotEvent.Modifiers()
     var chooseFiles:
         (_ types: [UTType], _ multiple: Bool, _ done: @escaping @MainActor (Result<[URL], any Error>?) -> Void) -> Void =
             { _, _, done in done(nil) }

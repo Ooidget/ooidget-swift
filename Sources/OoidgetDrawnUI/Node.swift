@@ -79,6 +79,9 @@ extension CGSize {
 }
 
 extension Node {
+    /// This node or the nearest of the wrappers it is made of that is of a kind: not what lies beside others in it.
+    final func around<T: Node>(_ type: T.Type) -> T? { self as? T ?? (self as? Wrapper)?.content.around(type) }
+
     /// Every node of a kind within this one (and itself), not looking inside one found.
     final func findAll<T: Node>(_ type: T.Type) -> [T] {
         if let found = self as? T { return [found] }

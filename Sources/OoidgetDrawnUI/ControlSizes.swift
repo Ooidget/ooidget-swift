@@ -112,6 +112,7 @@ struct TitledControl<Label: View, Control: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         var inner = context.child("control")
         inner.environment.place = .plain
+        inner.environment.formColumns = false
         return titled(inner.single(control), label, leadsInForm: leadsInForm, context)
     }
 }
@@ -125,10 +126,12 @@ struct TitledControl<Label: View, Control: View>: Primitive {
     var title = context.child("label")
     title.environment = title.environment.withoutFontOfControlSize
     title.environment.place = .plain
+    title.environment.formColumns = false
     let words = title.resolve(label)
     let name = words.count == 1 ? words[0] : StackNode(axis: .vertical, spacing: 8, alignment: .center, children: words)
     if environment.place == .form { return [LabeledNode(label: name, content: control, inForm: true)] }
     if words.isEmpty { return [control] }
+    if environment.formColumns { return [ColumnRowNode(label: name, control: control)] }
     let leads = environment.inForm ? leadsInForm : nil
     return [
         StackNode(

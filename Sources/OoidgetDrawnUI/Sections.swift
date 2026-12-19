@@ -5,6 +5,8 @@ final class SectionNode: Node {
     let header: Node?
     let rows: [Node]
     let footer: Node?
+    /// Whether it opens and closes: closed, its header is still there to open it.
+    var isExpandable = false
     /// The `scrollTo`s that ask for this section.
     var scrollRequests: [Int] = []
     init(header: Node?, rows: [Node], footer: Node?) {
@@ -26,7 +28,7 @@ final class SectionNode: Node {
             if let section = node as? SectionNode {
                 flush()
                 // (a section nothing came of shows nothing, header and all)
-                if !section.rows.isEmpty { sections.append(section) }
+                if !section.rows.isEmpty || section.isExpandable { sections.append(section) }
             } else {
                 loose.append(node)
             }
@@ -40,6 +42,7 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
     let header: Parent
     let content: Content
     let footer: Footer
+    var isExpandable = false
 
     public init(
         @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer
@@ -54,20 +57,23 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
         let place = context.environment.place
         var head = context.child("header")
         // (a form's header is lighter than `.headline` on a Mac)
-        head.environment.font = Font(size: place == .form ? 13 : 11, weight: 600)
-        if place != .form { head.environment.foreground = AnyShapeStyle(Color.secondary) }
+        // (in a form of columns the header and the footer are rows like any other)
+        let inColumns = context.environment.formColumns
+        if !inColumns { head.environment.font = Font(size: place == .form ? 13 : 11, weight: 600) }
+        if place != .form, !inColumns { head.environment.foreground = AnyShapeStyle(Color.secondary) }
         head.environment.place = .plain
         head.environment.stackAxis = nil
         var foot = context.child("footer")
-        foot.environment.font = .subheadline
-        foot.environment.foreground = AnyShapeStyle(Color.secondary)
+        // (a list's footer is set as its header is)
+        if !inColumns { foot.environment.font = place == .form ? .subheadline : Font(size: 11, weight: 600) }
+        if !inColumns { foot.environment.foreground = AnyShapeStyle(Color.secondary) }
         foot.environment.place = .plain
         let headers = head.resolve(header)
         let footers = foot.resolve(footer)
-        return [
-            SectionNode(
-                header: headers.first, rows: context.child("rows").resolve(content), footer: footers.first)
-        ]
+        let section = SectionNode(
+            header: headers.first, rows: context.child("rows").resolve(content), footer: footers.first)
+        section.isExpandable = isExpandable
+        return [section]
     }
 
     /// A section among a menu's contents: set apart, under its header.
@@ -101,17 +107,36 @@ extension Section where Parent == EmptyView {
 }
 
 public protocol FormStyle { var _grouped: Bool { get } }
-public struct GroupedFormStyle: FormStyle { public var _grouped: Bool { true } }
+public struct GroupedFormStyle: FormStyle {
+    public init() {}
+    public var _grouped: Bool { true }
+}
+public struct ColumnsFormStyle: FormStyle {
+    public init() {}
+    public var _grouped: Bool { false }
+}
+/// On a Mac, columns.
+public struct AutomaticFormStyle: FormStyle {
+    public init() {}
+    public var _grouped: Bool { false }
+}
+extension FormStyle where Self == ColumnsFormStyle { public static var columns: ColumnsFormStyle { .init() } }
+extension FormStyle where Self == AutomaticFormStyle { public static var automatic: AutomaticFormStyle { .init() } }
 extension FormStyle where Self == GroupedFormStyle {
     public static var grouped: GroupedFormStyle { .init() }
 }
 
-/// A form in the grouped style, the only one drawn: its sections' rows in rounded boxes, scrolled.
+/// A form: grouped, its sections' rows in rounded boxes, scrolled; else in two columns, the titles and the controls.
 public struct Form<Content: View>: Primitive {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     func nodes(_ context: Context) -> [Node] {
         var inner = context.child("form")
+        guard context.environment.groupedForms else {
+            inner.environment.formColumns = true
+            inner.environment.stackAxis = .vertical
+            return [FormColumnsNode(SectionNode.split(inner.resolve(content)).flatMap(\.children))]
+        }
         inner.environment.place = .form
         inner.environment.inForm = true
         inner.environment.stackAxis = .vertical
@@ -157,7 +182,8 @@ final class GroupedNode: Node {
         for (index, section) in sections.enumerated() {
             if index > 0 { y += Self.between(section) }
             let start = y
-            if let header = section.header { y += add(header, inner, x: Self.margin + Self.inset) + Self.headerGap }
+            if let header = section.header { y += add(header, inner, x: Self.margin + Self.inset) }
+            if section.header != nil, !section.rows.isEmpty { y += Self.headerGap }
             let top = y
             var separators: [Double] = []
             for (number, row) in section.rows.enumerated() {
@@ -175,7 +201,9 @@ final class GroupedNode: Node {
                             height: Double(size.height))))
                 y += height
             }
-            layout.boxes.append((CGRect(x: Self.margin, y: top, width: outer, height: y - top), separators))
+            if !section.rows.isEmpty {
+                layout.boxes.append((CGRect(x: Self.margin, y: top, width: outer, height: y - top), separators))
+            }
             if let footer = section.footer {
                 y += Self.footerGap
                 y += add(footer, inner, x: Self.margin + Self.inset)
@@ -236,7 +264,10 @@ public struct LabeledContent<Label: View, Content: View>: Primitive {
         trailing.environment.place = .plain
         var leading = context.child("label")
         leading.environment = leading.environment.withoutFontOfControlSize
+        trailing.environment.formColumns = false
+        leading.environment.formColumns = false
         let (name, value) = (leading.single(label), trailing.single(content))
+        if context.environment.formColumns { return [ColumnRowNode(label: name, control: value)] }
         if context.environment.inForm { return [LabeledNode(label: name, content: value, inForm: true)] }
         // (out of a form the two are side by side)
         let alignment = Alignment(horizontal: .center, vertical: .firstTextBaseline)
@@ -280,7 +311,8 @@ final class LabeledNode: Node {
         self.label = label
         self.content = content
         let alone = Self.alone(content)
-        share = inForm && alone is SliderNode ? 0.55 : nil
+        let boxed = (alone as? FieldNode)?.environment.plainFields == false
+        share = inForm && (alone is SliderNode || boxed) ? 0.55 : nil
         below = inForm && (alone as? PopupNode)?.bare == false ? 3 : 0
         goesUnder = inForm && (alone is PopupNode || alone is RadioNode)
         standing =
@@ -288,6 +320,7 @@ final class LabeledNode: Node {
             ? nil
             : content.find(PopupNode.self) ?? content.find(SegmentedNode.self)
                 ?? content.findAll(LineNode.self).first { $0.standsOut } ?? alone as? SliderNode
+                ?? (boxed ? alone : nil)
     }
     override var children: [Node] { [label, content] }
 

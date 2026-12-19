@@ -22,6 +22,7 @@ public struct Modified<Content: View>: Primitive {
             if let section = node as? SectionNode {
                 let rows = section.rows.enumerated().map { wrap($1, own($0, of: section.rows.count, mine)) }
                 let made = SectionNode(header: section.header, rows: rows, footer: section.footer)
+                made.isExpandable = section.isExpandable
                 made.scrollRequests = section.scrollRequests
                 return made
             }
@@ -122,11 +123,9 @@ extension View {
             $0.plainFields = style._kind.plain
         })
     }
-    /// Accepted: a list is drawn by where it is.
-    public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
-    /// Accepted: only the grouped style is drawn.
-    public func formStyle<S: FormStyle>(_ style: S) -> some View { environment(changing: { _ in }) }
-    public func alternatingRowBackgrounds() -> some View { environment(changing: { $0.alternatingRows = true }) }
+    public func formStyle<S: FormStyle>(_ style: S) -> some View {
+        environment(changing: { $0.groupedForms = style._grouped })
+    }
     public func labelsHidden() -> some View { environment(changing: { $0.labelsHidden = true }) }
 
     public func padding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View {
@@ -360,6 +359,9 @@ extension View {
         // (the innermost title is resolved first, and is the window's)
         return attached("title") { context in context.pass.title = context.pass.title ?? words }
     }
+    public func navigationSplitViewColumnWidth(_ width: CGFloat) -> some View {
+        navigationSplitViewColumnWidth(min: width, ideal: width, max: width)
+    }
     public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View {
         wrapped { node, _ in
             ColumnWidthNode(
@@ -503,12 +505,6 @@ public struct LabelStyleConfiguration {
 }
 extension LabelStyle where Self == IconOnlyLabelStyle {
     public static var iconOnly: IconOnlyLabelStyle { .init() }
-}
-
-public protocol ListStyle {}
-public struct InsetListStyle: ListStyle {}
-extension ListStyle where Self == InsetListStyle {
-    public static var inset: InsetListStyle { .init() }
 }
 
 public struct TextSelectability: Sendable {

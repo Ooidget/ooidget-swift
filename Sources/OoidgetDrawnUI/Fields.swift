@@ -38,9 +38,7 @@ public struct TextField<Label: View>: Primitive {
         self.init(title, text: text, prompt: prompt)
     }
     func nodes(_ context: Context) -> [Node] {
-        let field = FieldNode(
-            title: title, text: text, prompt: prompt?.string ?? title, secure: false, context: context)
-        return [MovedNode(field, context.placing)]
+        fieldNodes(title: title, text: text, prompt: prompt?.string, secure: false, context)
     }
 }
 
@@ -54,10 +52,32 @@ public struct SecureField<Label: View>: Primitive {
         self.prompt = prompt
     }
     func nodes(_ context: Context) -> [Node] {
-        let field = FieldNode(
-            title: title, text: text, prompt: prompt?.string ?? title, secure: true, context: context)
-        return [MovedNode(field, context.placing)]
+        fieldNodes(title: title, text: text, prompt: prompt?.string, secure: true, context)
     }
+}
+
+/// A field as it is where it stands: a box with words in it; in a list's row the words alone; in a form's row its title
+/// and, grouped, the words alone at the row's end (tango tasks/linux/oracle, `h5_form_*`, `h5_row_controls`).
+@MainActor private func fieldNodes(
+    title: String, text: Binding<String>, prompt: String?, secure: Bool, _ context: Context
+) -> [Node] {
+    let environment = context.environment
+    let isAutomatic = !environment.roundedFields && !environment.plainFields
+    let inGroup = environment.place == .form
+    let hasTitle = (inGroup || environment.formColumns) && !environment.labelsHidden
+    let inRow = inGroup || environment.place == .list || environment.place == .sidebar
+    var own = context
+    own.environment.formColumns = false
+    if isAutomatic, inRow { own.environment.plainFields = true }
+    // (a title beside the field is not its prompt too)
+    let field = FieldNode(
+        title: title, text: text, prompt: prompt ?? (hasTitle ? "" : title), secure: secure, context: own)
+    field.trails = hasTitle && inGroup
+    let moved = MovedNode(field, context.placing)
+    guard hasTitle else { return [moved] }
+    let name = TextNode(spans: [Span(text: title)], environment: environment.withoutFontOfControlSize)
+    if environment.formColumns { return [ColumnRowNode(label: name, control: moved)] }
+    return [LabeledNode(label: name, content: moved, inForm: true)]
 }
 
 /// A single line being edited: the caret and selection are the window's (`Interaction.edits`), the text the view's.
@@ -170,6 +190,8 @@ final class FieldNode: Node {
     let environment: EnvironmentValues
     let editor: LineEditor
     var submit: (@MainActor () -> Void)?
+    /// Whether words shorter than the field stand at its end.
+    var trails = false
     /// Set by a search field: a magnifying glass before the text.
     var searches = false
 
@@ -214,7 +236,8 @@ final class FieldNode: Node {
         // (the line scrolls so that the caret stays in sight)
         let scroll = focused ? max(0, offset(edit.caret) - room) : 0
         let left = Double(rect.minX) + inset
-        let x = left - scroll
+        let long = trails ? measure.width(value.isEmpty ? prompt : value, font: face) : room
+        let x = left - scroll + max(0, room - long)
         canvas.clipped(CGRect(x: left - 1, y: Double(rect.minY), width: room + 2, height: Double(rect.height))) {
             drawLine(
                 value, at: CGPoint(x: x, y: Double(rect.midY) - face.line.height / 2), focused: focused, offset, &$0)
@@ -266,7 +289,8 @@ final class FieldNode: Node {
                 canvas.rgba(Color.accentColor.opacity(0.3)))
         }
         if value.isEmpty {
-            canvas.text(prompt, x: x, top: top, font: font, italic: font.slanted, canvas.rgba(.tertiary))
+            canvas.text(
+                prompt, x: x, top: top, font: font, italic: font.slanted, canvas.rgba(trails ? .secondary : .tertiary))
         } else {
             canvas.text(
                 value, x: x, top: top, font: font, italic: font.slanted,

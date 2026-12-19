@@ -102,7 +102,7 @@ private struct Sectioned: View {
     var body: some View {
         ScrollViewReader { proxy in
             let _ = reader.keep(proxy)
-            if form { Form { parts } } else { List { parts } }
+            if form { Form { parts }.formStyle(.grouped) } else { List { parts } }
         }
     }
 }

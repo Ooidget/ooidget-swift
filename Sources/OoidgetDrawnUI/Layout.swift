@@ -27,6 +27,13 @@ final class StackNode: Node {
     }
     private var gapsTotal: Double { gaps.reduce(0, +) }
 
+    /// Where a child begins in a stack of children at their ideal sizes.
+    func start(of index: Int, _ measure: TextMeasuring) -> Double {
+        parts[..<index].enumerated().reduce(0) {
+            $0 + $1.element.size(Proposal(width: nil, height: nil), measure).along(axis) + gaps[$1.offset]
+        }
+    }
+
     private func sizes(_ proposal: Proposal, _ measure: TextMeasuring) -> [CGSize] {
         if let length = proposal.along(axis), length.isFinite {
             return share(length - gapsTotal, proposal.across(axis), measure)
