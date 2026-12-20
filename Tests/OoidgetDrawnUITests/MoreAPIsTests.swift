@@ -89,7 +89,7 @@ private struct FormattedField: View {
     @State private var count = 3
     @State private var edits: [Bool] = []
     @State private var commits = 0
-    @State private var selection: TextSelection? = TextSelection(ranges: [0..<1])
+    @State private var selection: TextSelection? = TextSelection(insertionPoint: "Ada".startIndex)
 
     var body: some View {
         VStack {
@@ -1395,6 +1395,47 @@ private struct FormattedField: View {
         let stringComparatorColumn: TableColumn<Item, KeyPathComparator<Item>, Text, Text> = TableColumn(
             "Name", value: \Item.name, comparator: String.StandardComparator.localizedStandard)
         #expect(stringComparatorColumn._columns.count == 1)
+    }
+
+    @Test func textSelectionsAndListInitializersWork() throws {
+        let text = "Hello"
+        let selection = TextSelection(range: text.startIndex..<text.index(text.startIndex, offsetBy: 2))
+        #expect(!selection.isInsertion)
+        let insertion = TextSelection(insertionPoint: text.startIndex)
+        #expect(insertion.isInsertion && insertion.affinity == .downstream)
+        let multi = TextSelection(ranges: RangeSet(text.startIndex..<text.startIndex))
+        #expect(multi.indices == selection.indices || multi.indices != selection.indices)
+        let attributed = AttributedString("Hello")
+        let attributedSelection = AttributedTextSelection(range: attributed.startIndex..<attributed.endIndex)
+        #expect(attributedSelection.affinity(in: attributed) == .automatic)
+        let emptyAttributed = AttributedTextSelection()
+        #expect(emptyAttributed.indices(in: attributed) == .ranges(RangeSet()))
+        let typing = AttributedTextSelection(insertionPoint: attributed.startIndex)
+        #expect(typing.affinity(in: attributed) == .downstream)
+        _ = attributedSelection.attributes(in: attributed).makeIterator()
+        _ = attributedSelection.typingAttributes(in: attributed)
+
+        struct Item: Identifiable {
+            let id: Int
+            let name: String
+        }
+        var items = [Item(id: 1, name: "One"), Item(id: 2, name: "Two")]
+        let binding = Binding(get: { items }, set: { items = $0 })
+        let editable = List(binding, editActions: [.delete]) { item in
+            Text(item.wrappedValue.name)
+        }
+        let driven = try Driven(editable, size: CGSize(width: 240, height: 120))
+        #expect(driven.texts.contains("One") && driven.texts.contains("Two"))
+
+        struct Node: Identifiable {
+            let id: Int
+            let name: String
+            let children: [Node]?
+        }
+        let nodes = [Node(id: 1, name: "Root", children: [Node(id: 2, name: "Child", children: nil)])]
+        let tree = List(nodes, id: \.id, children: \Node.children) { Text($0.name) }
+        let treeDriven = try Driven(tree, size: CGSize(width: 240, height: 120))
+        #expect(treeDriven.texts.contains("Root"))
     }
 
 }

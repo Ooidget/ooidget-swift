@@ -130,6 +130,11 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
         self.id = { $0[keyPath: id] }
         self.content = content
     }
+    init(_ data: Data, id: @escaping (Data.Element) -> ID, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.id = id
+        self.content = content
+    }
 
     /// An element's step in a view's path: its id as it would be written in code (distinct for distinct values of the
     /// usual id types), with no "/" of its own.

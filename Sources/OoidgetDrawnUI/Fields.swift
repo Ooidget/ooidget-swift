@@ -48,9 +48,53 @@ extension TextFieldStyle where Self == SquareBorderTextFieldStyle {
 }
 
 /// Where a text is chosen, in characters of what the field holds.
-public struct TextSelection: Hashable, Sendable {
-    public var ranges: [Range<Int>]
-    public init(ranges: [Range<Int>] = []) { self.ranges = ranges }
+public struct TextSelection: Equatable, Hashable, Sendable {
+    public enum Indices: Equatable, Hashable, Sendable {
+        case selection(Range<String.Index>)
+        case multiSelection(RangeSet<String.Index>)
+        public static func == (a: Indices, b: Indices) -> Bool {
+            switch (a, b) {
+            case (.selection(let x), .selection(let y)): return x == y
+            case (.multiSelection(let x), .multiSelection(let y)): return x == y
+            default: return false
+            }
+        }
+        public func hash(into hasher: inout Hasher) {
+            switch self {
+            case .selection(let range):
+                hasher.combine(0)
+                hasher.combine(range.lowerBound)
+                hasher.combine(range.upperBound)
+            case .multiSelection(let ranges):
+                hasher.combine(1)
+                hasher.combine(ranges)
+            }
+        }
+        public var hashValue: Int {
+            var hasher = Hasher()
+            hash(into: &hasher)
+            return hasher.finalize()
+        }
+    }
+    public var indices: Indices
+    public var affinity: TextSelectionAffinity {
+        if case .selection(let range) = indices, range.isEmpty { return .downstream }
+        return .automatic
+    }
+    public init(range: Range<String.Index>) { self.indices = .selection(range) }
+    public init(ranges: RangeSet<String.Index>) { self.indices = .multiSelection(ranges) }
+    public init(insertionPoint: String.Index) { self.indices = .selection(insertionPoint..<insertionPoint) }
+    public var isInsertion: Bool {
+        if case .selection(let range) = indices { return range.isEmpty }
+        return false
+    }
+    public static func == (a: TextSelection, b: TextSelection) -> Bool { a.indices == b.indices }
+    public func hash(into hasher: inout Hasher) { hasher.combine(indices) }
+    public var hashValue: Int {
+        var hasher = Hasher()
+        hash(into: &hasher)
+        return hasher.finalize()
+    }
 }
 
 public struct TextField<Label: View>: Primitive {
