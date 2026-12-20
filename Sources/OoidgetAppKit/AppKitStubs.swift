@@ -35,3 +35,14 @@ extension NSView {
 @MainActor open class NSItemProvider: NSObject {
     public override init() { super.init() }
 }
+
+public final class NSHelpManager {
+    public struct AnchorName: Hashable, Sendable {
+        public var rawValue: String
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+    }
+    public struct BookName: Hashable, Sendable {
+        public var rawValue: String
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+    }
+}

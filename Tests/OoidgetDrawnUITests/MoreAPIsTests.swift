@@ -1118,4 +1118,48 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Scene"))
     }
 
+    @Test func controlStylesAndWindowGroupPresentedValuesWork() throws {
+        let _: AccessoryBarButtonStyle = .accessoryBar
+        let _: AccessoryBarActionButtonStyle = .accessoryBarAction
+        let _: DefaultToggleStyle = .automatic
+        let _: BorderedButtonMenuStyle = .borderedButton
+        let _: AutomaticControlGroupStyle = .automatic
+        let _: CompactMenuControlGroupStyle = .compactMenu
+        let _: MenuControlGroupStyle = .menu
+        let _: PaletteControlGroupStyle = .palette
+        let _: PopUpButtonPickerStyle = .popUpButton
+        let _: TabsPickerStyle = .tabs
+        _ = MenuActionDismissBehavior.automatic
+        _ = MenuActionDismissBehavior.enabled
+        let group = ControlGroup { Text("Group") }
+        _ = group
+        let menuButton = MenuButton("Menu") { Text("Item") }
+        _ = menuButton
+        _ = HelpLink(action: {})
+        _ = HelpLink(anchor: NSHelpManager.AnchorName("anchor"))
+        _ = HelpLink(anchor: NSHelpManager.AnchorName("anchor"), book: NSHelpManager.BookName("book"))
+        _ = HelpLink(destination: URL(string: "https://example.org")!)
+        _ = RenameButton<OoidgetDrawnUI.Label<Text, Image>>()
+        _ = SwitchToggleStyle(tint: .red)
+        _ = CheckboxToggleStyle()
+        _ = ButtonToggleStyle()
+        let border = ButtonBorderShape.roundedRectangle
+        #expect(border != .capsule && !border.path(in: CGRect(x: 0, y: 0, width: 40, height: 20)).isEmpty)
+        _ = border.inset(by: 2)
+        #expect(border.animatableData == EmptyAnimatableData())
+        struct WindowValue: Codable, Hashable { var number: Int }
+        let window = WindowGroup(
+            "Value", for: WindowValue.self,
+            content: { binding in
+                Text("Value \(binding.wrappedValue.number)")
+            }, defaultValue: { WindowValue(number: 1) })
+        _ = window
+        let presented = WindowGroup("Value", for: WindowValue.self) { binding in
+            Text("Value \(binding.wrappedValue?.number ?? 0)")
+        }
+        _ = presented
+        let driven = try Driven(ControlGroup { Text("Group") }, size: CGSize(width: 120, height: 40))
+        #expect(driven.texts.contains("Group"))
+    }
+
 }

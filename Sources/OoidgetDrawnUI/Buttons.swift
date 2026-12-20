@@ -78,20 +78,42 @@ public struct ButtonStyleConfiguration {
 }
 
 /// The outline of a bordered or glass button.
-public struct ButtonBorderShape: Equatable, Sendable {
+public struct ButtonBorderShape: Equatable, Sendable, InsettableShape, Animatable {
+    public typealias AnimatableData = EmptyAnimatableData
+    public typealias InsetShape = ButtonBorderShape
     enum Kind: Equatable {
         case automatic, capsule, circle
         /// With no radius, the system's.
         case roundedRectangle(CGFloat?)
     }
     let kind: Kind
-    public static let automatic = ButtonBorderShape(kind: .automatic)
-    public static let capsule = ButtonBorderShape(kind: .capsule)
-    public static let circle = ButtonBorderShape(kind: .circle)
-    public static let roundedRectangle = ButtonBorderShape(kind: .roundedRectangle(nil))
-    public static func roundedRectangle(radius: CGFloat) -> ButtonBorderShape {
+    public var animatableData = EmptyAnimatableData()
+    public var _cornerRadius: CGFloat {
+        switch kind {
+        case .capsule: -1
+        case .circle: -1
+        case .roundedRectangle(let radius): radius ?? 6
+        case .automatic: 6
+        }
+    }
+    public var _continuousCorners: Bool { true }
+    nonisolated public static var automatic: ButtonBorderShape { ButtonBorderShape(kind: .automatic) }
+    nonisolated public static var capsule: ButtonBorderShape { ButtonBorderShape(kind: .capsule) }
+    nonisolated public static var circle: ButtonBorderShape { ButtonBorderShape(kind: .circle) }
+    nonisolated public static var roundedRectangle: ButtonBorderShape {
+        ButtonBorderShape(kind: .roundedRectangle(nil))
+    }
+    nonisolated public static func roundedRectangle(radius: CGFloat) -> ButtonBorderShape {
         ButtonBorderShape(kind: .roundedRectangle(radius))
     }
+    public func path(in rect: CGRect) -> Path {
+        switch kind {
+        case .capsule: Capsule().path(in: rect)
+        case .circle: Circle().path(in: rect)
+        default: RoundedRectangle(cornerRadius: _cornerRadius).path(in: rect)
+        }
+    }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 
 extension View {

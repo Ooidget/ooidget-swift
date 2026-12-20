@@ -193,12 +193,14 @@ extension NewDocumentButton where Label == Text {
 
 extension NSWindow {
     @MainActor public final class HostingSheetRepresentation<Content: View> {
+        var storage: Content?
         init() {}
+        init(rootView: Content) { storage = rootView }
     }
     @MainActor public func beginSheet<Content: View>(
         content: @escaping () -> Content, completionHandler: (() -> Void)? = nil
     ) -> HostingSheetRepresentation<Content> {
-        HostingSheetRepresentation()
+        HostingSheetRepresentation(rootView: content())
     }
     @MainActor public func endSheet<Content: View>(_ sheet: HostingSheetRepresentation<Content>) {}
 }
@@ -236,4 +238,134 @@ extension View {
     public func windowMinimizeBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
     public func windowResizeAnchor(_ anchor: UnitPoint?) -> some View { self }
     public func windowResizeBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
+}
+
+extension WindowGroup {
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleKey: LocalizedStringKey, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            String(describing: titleKey),
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ title: Text, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            title.string,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ title: String, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            title,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        for type: T.Type = T.self, @ViewBuilder content: @escaping (Binding<T>) -> U,
+        defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(content: {
+            PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+        })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        id: String, for type: T.Type = T.self, @ViewBuilder content: @escaping (Binding<T>) -> U,
+        defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            "", id: id,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleKey: LocalizedStringKey, id: String, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            String(describing: titleKey), id: id,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ title: Text, id: String, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            title.string, id: id,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleKey: LocalizedStringKey, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            String(describing: titleKey),
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil)))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ title: Text, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            title.string,
+            content: {
+                PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil)))
+            })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        id: String, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init("", id: id, content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
+}
+
+public struct DefaultWindowStyle { public init() {} }
+public struct HiddenTitleBarWindowStyle { public init() {} }
+public struct PlainWindowStyle { public init() {} }
+public struct TitleBarWindowStyle { public init() {} }
+public struct ImmersionChangeContext { public var amount: Double? }
+public struct DefaultDocumentGroupLaunchActions: View {
+    public init() {}
+    public var body: some View { EmptyView() }
+}
+public protocol DocumentBaseBox {
+    associatedtype Document
+    var base: Document? { get set }
+}
+extension NSApplication {
+    public func addSceneRepresentation<S: Scene>(_ representation: NSHostingSceneRepresentation<S>) {}
+}
+extension NSWindow.HostingSheetRepresentation {
+    public var rootView: Content {
+        get { storage! }
+        set { storage = newValue }
+    }
+}
+extension OpenWindowAction.SharingBehavior {
+    public static var requested: OpenWindowAction.SharingBehavior { .init() }
+    public static var required: OpenWindowAction.SharingBehavior { .init() }
+}
+extension OpenURLAction.Result {
+    public static func systemAction(_ url: URL?) -> OpenURLAction.Result { .systemAction }
+    public static func systemAction(_ url: URL?, prefersInApp: Bool) -> OpenURLAction.Result { .systemAction }
 }

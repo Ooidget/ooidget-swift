@@ -11,9 +11,22 @@ public protocol ToggleStyle {
     typealias Configuration = ToggleStyleConfiguration
     var _kind: ToggleKind { get }
 }
-public struct ButtonToggleStyle: ToggleStyle { public var _kind: ToggleKind { .button } }
-public struct CheckboxToggleStyle: ToggleStyle { public var _kind: ToggleKind { .checkbox } }
-public struct SwitchToggleStyle: ToggleStyle { public var _kind: ToggleKind { .switch } }
+public struct ButtonToggleStyle: ToggleStyle {
+    public init() {}
+    public var _kind: ToggleKind { .button }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+}
+public struct CheckboxToggleStyle: ToggleStyle {
+    public init() {}
+    public var _kind: ToggleKind { .checkbox }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+}
+public struct SwitchToggleStyle: ToggleStyle {
+    public init() {}
+    public init(tint: Color) {}
+    public var _kind: ToggleKind { .switch }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+}
 extension ToggleStyle where Self == ButtonToggleStyle {
     public static var button: ButtonToggleStyle { .init() }
 }
