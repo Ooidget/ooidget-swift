@@ -214,6 +214,10 @@ extension SymbolDrawing {
     private static let own: [String: String] = [
         "magnifyingglass": "M7 2.5A4.5 4.5 0 1 0 7 11.5A4.5 4.5 0 1 0 7 2.5M10.3 10.3L14 14",
         "checkmark": "M2.5 8.5L6.5 12.5L13.5 4",
+        "xmark": "M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5",
+        "plus": "M8 2.5V13.5M2.5 8H13.5",
+        "chevron.left": "M10.5 2.5L5 8L10.5 13.5",
+        "chevron.right": "M5.5 2.5L11 8L5.5 13.5",
         // (an alert shows the app's icon: a window with a mark)
         "app.badge": "M3 3H13V13H3ZM3 6H13",
         "xmark.circle.fill": circle + "M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5",
