@@ -165,7 +165,11 @@ public struct EnabledTextSelectability: TextSelectability {
 
 /// A device's hinge, and how far it is bent.
 public struct DeviceHinge: Equatable, Hashable, Sendable {
-    public struct Status: Equatable, Hashable, Sendable {}
+    public struct Status: Equatable, Hashable, Sendable {
+        public static var closed: Status { Status() }
+        public static var fullyOpen: Status { Status() }
+        public static var partiallyOpen: Status { Status() }
+    }
     public var angle = Angle.zero
     public var status = Status()
     public init() {}

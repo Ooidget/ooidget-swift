@@ -91,10 +91,15 @@ extension NSGestureRecognizerRepresentable where Coordinator == () {
 
 /// What a compositor's content is made of.
 @MainActor public protocol CompositorContent {
-    var body: Never { get }
+    associatedtype Body: CompositorContent
+    @CompositorContentBuilder var body: Body { get }
 }
 extension Never: CompositorContent {}
-public protocol ImmersiveSpaceContent {}
+@MainActor public protocol ImmersiveSpaceContent {
+    associatedtype Body: ImmersiveSpaceContent
+    @CompositorContentBuilder var body: Body { get }
+}
+extension Never: ImmersiveSpaceContent {}
 
 /// Builds compositor content from the views written in it.
 @resultBuilder @MainActor public enum CompositorContentBuilder {
@@ -105,22 +110,4 @@ public protocol ImmersiveSpaceContent {}
     }
     public static func buildBlock<C: CompositorContent>(_ content: C) -> C { content }
     public static func buildExpression<C: CompositorContent>(_ content: C) -> C { content }
-}
-
-/// Core Data's fetch request as a property wrapper (answers as on a system without Core Data: nothing fetched).
-@propertyWrapper @MainActor public struct FetchRequest<Result> {
-    public struct Configuration {}
-    public var wrappedValue: [Result] { [] }
-    public var projectedValue: Binding<Configuration> { .constant(Configuration()) }
-    public init() {}
-    public mutating func update() {}
-}
-
-/// Core Data's sectioned fetch request (nothing fetched without Core Data).
-@propertyWrapper @MainActor public struct SectionedFetchRequest<SectionIdentifier: Hashable, Result> {
-    public struct Configuration {}
-    public var wrappedValue: [SectionIdentifier: [Result]] { [:] }
-    public var projectedValue: Binding<Configuration> { .constant(Configuration()) }
-    public init() {}
-    public mutating func update() {}
 }

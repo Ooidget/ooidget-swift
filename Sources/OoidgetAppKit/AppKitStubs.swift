@@ -59,3 +59,8 @@ public struct NSDirectionalEdgeInsets: Equatable, Hashable, Sendable {
         self.trailing = trailing
     }
 }
+
+open class NSUserActivity {
+    public var userInfo: [AnyHashable: Any]?
+    public init() {}
+}

@@ -1,4 +1,5 @@
 import Combine
+import CoreData
 import DeveloperToolsSupport
 import Foundation
 import Observation
@@ -1768,6 +1769,42 @@ private struct FormattedField: View {
         #expect(ContentSizeCategory.extraLarge > ContentSizeCategory.large)
         let limited: AnyView = ViewBuilder.buildLimitedAvailability(Text("Limited"))
         _ = limited
+    }
+
+    @Test func frameworkBoundWidgetsFetchAndCompositorDeclarationsWork() throws {
+        #expect(DeviceHinge.Status.closed == DeviceHinge.Status.closed)
+        let widgetConfig = EmptyWidgetConfiguration()
+        let controlConfig = EmptyControlWidgetConfiguration()
+        let controlTemplate = EmptyControlWidgetTemplate()
+        _ = (widgetConfig, controlConfig, controlTemplate)
+        let compositor = AnyCompositorContent(erasing: _LimitedAvailabilityCompositorContent())
+        _ = compositor
+        let fetch = FetchedResults<NSManagedObject>()
+        #expect(fetch.count == 0 && fetch.startIndex == 0)
+        let request = FetchRequest<NSManagedObject>()
+        var fetchConfig = FetchRequest<NSManagedObject>.Configuration()
+        fetchConfig.nsPredicate = nil
+        fetchConfig.nsSortDescriptors = []
+        #expect(request.wrappedValue.count == 0 && fetchConfig.nsSortDescriptors.isEmpty)
+        let entityRequest = FetchRequest<NSManagedObject>(entity: NSEntityDescription(), sortDescriptors: [])
+        _ = entityRequest
+        let sectioned = SectionedFetchResults<Int, NSManagedObject>()
+        #expect(sectioned.count == 0)
+        let activity = NSUserActivity()
+        struct Payload: Codable, Equatable { let value: Int }
+        try activity.setTypedPayload(Payload(value: 3))
+        #expect(try activity.typedPayload(Payload.self) == Payload(value: 3))
+        let view = Text("Activity")
+            .onContinueUserActivity("test") { _ in }
+            .userActivity("test", element: 1 as Int?) { _, _ in }
+            .userActivity("test", isActive: true) { _ in }
+        _ = view
+        // EnvironmentValues' managed object context is a nil-backed stub.
+        #expect(EnvironmentValues().managedObjectContext is NSManagedObjectContext)
+        _ = RemoteImmersiveSpace {
+            CompositorContentBuilder.Content(_LimitedAvailabilityCompositorContent())
+        }
+        _ = (try? NSUserActivity().typedPayload(Payload.self)) == nil
     }
 
 }

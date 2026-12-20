@@ -1,4 +1,5 @@
 @_exported import Combine
+@_exported import CoreData
 @_exported import CoreTransferable
 @_exported import DeveloperToolsSupport
 @_exported import Observation

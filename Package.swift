@@ -133,16 +133,18 @@ if appleNamedModules {
         .target(name: "CoreTransferable"),
         .target(name: "DeveloperToolsSupport"),
         .target(name: "Spatial", dependencies: ["OoidgetCoreGraphics"]),
+        .target(name: "CoreData"),
         .target(
             name: "OoidgetDrawnUI",
             dependencies: [
                 "OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine", "CoreText", "CoreTransferable",
-                "DeveloperToolsSupport", "Spatial",
+                "DeveloperToolsSupport", "Spatial", "CoreData",
             ]),
         .target(
             name: "SwiftUI",
             dependencies: [
                 "OoidgetDrawnUI", "OoidgetAppKit", "CoreTransferable", "DeveloperToolsSupport", "Spatial",
+                "CoreData", "CoreData",
             ]),
         .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO", "CoreText"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
