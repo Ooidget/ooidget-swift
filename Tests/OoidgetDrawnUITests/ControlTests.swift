@@ -141,6 +141,35 @@ private struct Stepping: View {
         view.click(buttons[0])
         #expect(view.texts.contains("level 3"))
     }
+
+    @Test func aSliderHoldsAFloatAndShowsTheLabelsOfItsEnds() throws {
+        struct Labeled: View {
+            @State private var level: Float = 0.3
+            var body: some View {
+                VStack {
+                    Slider(value: $level, in: 0...1) {
+                        Text("Volume")
+                    } minimumValueLabel: {
+                        Text("low")
+                    } maximumValueLabel: {
+                        Text("high")
+                    }
+                    Text("level \(level)")
+                }
+            }
+        }
+        let view = try Driven(Labeled(), size: CGSize(width: 320, height: 160))
+        #expect(view.texts.contains("Volume") && view.texts.contains("low") && view.texts.contains("high"))
+        // (a press in the middle of the track moves it: the thumb is as wide as the track's height + 4)
+        let track = try #require(view.frame.lines.first { $0.words == "low" }).frame
+        let centre = CGPoint(x: track.maxX + 8 + 120, y: track.midY)
+        let none = SlotEvent.Modifiers()
+        view.host.handle(.down(x: centre.x, y: centre.y, w: 0, h: 0, modifiers: none))
+        view.host.render()
+        view.host.handle(.up(x: centre.x, y: centre.y, w: 0, h: 0, modifiers: none))
+        view.host.render()
+        #expect(view.texts.contains { $0.hasPrefix("level ") && $0 != "level 0.3" })
+    }
 }
 
 private struct Forms: View {

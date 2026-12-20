@@ -7,26 +7,27 @@ import OoidgetCoreGraphics
 
 // MARK: Slider
 
-public struct Slider<Label: View>: Primitive {
+/// A slider: a track filled to its value, with a knob that drags along it.
+public struct Slider<Label: View, ValueLabel: View>: Primitive {
     let value: Binding<Double>
     let range: ClosedRange<Double>
     let step: Double?
     let editing: (@MainActor (Bool) -> Void)?
     let label: Label
+    let least: ValueLabel?
+    let most: ValueLabel?
 
-    public init(
-        value: Binding<Double>, in range: ClosedRange<Double> = 0...1, step: Double? = nil,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
-    ) {
-        self.value = value
-        self.range = range
-        self.step = step
-        editing = onEditingChanged
-        self.label = label()
-    }
-
-    public init(value: Binding<Double>, @ViewBuilder label: () -> Label) {
-        self.init(value: value, in: 0...1, label: label)
+    init<V: BinaryFloatingPoint>(
+        value: Binding<V>, range: ClosedRange<V>, step: V.Stride?, editing: (@MainActor (Bool) -> Void)?,
+        label: Label, least: ValueLabel? = nil, most: ValueLabel? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) })
+        self.range = Double(range.lowerBound)...Double(range.upperBound)
+        self.step = step.map { Double($0) }
+        self.editing = editing
+        self.label = label
+        self.least = least
+        self.most = most
     }
 
     func nodes(_ context: Context) -> [Node] {
@@ -99,15 +100,96 @@ public struct Slider<Label: View>: Primitive {
                 }
             })
         let moved = SliderNode(MovedNode(slider, context.placing))
-        return titled(moved, label, context)
+        // (the labels of its ends, if it has any; a little room beside the knob)
+        let ends = context.child("ends")
+        let control: Node
+        if let least = least.map({ ends.child("least").single($0) }),
+            let most = most.map({ ends.child("most").single($0) })
+        {
+            control = StackNode(axis: .horizontal, spacing: 8, alignment: .center, children: [least, moved, most])
+        } else {
+            control = moved
+        }
+        return titled(control, label, context)
     }
 }
-extension Slider where Label == EmptyView {
-    public init(
-        value: Binding<Double>, in range: ClosedRange<Double> = 0...1, step: Double? = nil,
+
+extension Slider where ValueLabel == EmptyView {
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
         onEditingChanged: (@MainActor (Bool) -> Void)? = nil
-    ) {
-        self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { EmptyView() }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: label())
+    }
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: label())
+    }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: label())
+    }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: label())
+    }
+}
+extension Slider where Label == EmptyView, ValueLabel == EmptyView {
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: EmptyView())
+    }
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: EmptyView())
+    }
+}
+extension Slider {
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
+        @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel(), most: maximumValueLabel())
+    }
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
+        @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: step, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel(), most: maximumValueLabel())
+    }
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, minimumValueLabel: ValueLabel,
+        maximumValueLabel: ValueLabel, @ViewBuilder label: () -> Label
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel, most: maximumValueLabel)
+    }
+    public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, minimumValueLabel: ValueLabel,
+        maximumValueLabel: ValueLabel, @ViewBuilder label: () -> Label
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: step, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel, most: maximumValueLabel)
     }
 }
 
