@@ -804,4 +804,56 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Accessible"))
     }
 
+    @Test func scrollAndNavigationExtraDeclarationsWork() throws {
+        #expect(ScrollTransitionPhase.identity.isIdentity && ScrollTransitionPhase.topLeading.value == -1)
+        let config = ScrollTransitionConfiguration.animated().animation(.linear).threshold(.centered)
+        _ = config
+        #expect(ScrollTransitionConfiguration.Threshold.visible(0.5).inset(by: 1).value != 0)
+        #expect(SafeAreaRegions.all.contains(.container) && SafeAreaRegions.all.contains(.keyboard))
+        #expect(ScrollInputBehavior.automatic != .disabled)
+        _ = ScrollContentOffsetAdjustmentBehavior.automatic
+        let properties = ScrollTargetBehaviorProperties()
+        _ = properties
+        let context = ScrollTargetBehaviorContext()
+        #expect(context.axes.contains(.vertical) && context.originalTarget.anchor == nil)
+        var target = ScrollTarget(rect: CGRect(x: 0, y: 0, width: 10, height: 10), anchor: .center)
+        target.rect = .zero
+        #expect(target.rect == .zero && target.anchor == .center)
+        var position = ScrollPosition()
+        position.scrollTo(x: 10, y: 20)
+        #expect(position.x == 10 && position.y == 20)
+        position.scrollTo(id: "row")
+        #expect(position.viewID(type: String.self) == "row")
+        #expect(position.viewID(type: Int.self) == nil)
+        position.scrollTo(edge: .top)
+        #expect(position.edge == .top)
+        let visibility = ScrollIndicatorVisibility.visible
+        #expect(visibility != .never)
+        let scroll = ScrollView(.vertical, showsIndicators: false) { Text("Scroll") }
+        #expect(scroll.showsIndicators == false && scroll.axis == .vertical)
+        let driven = try Driven(scroll.frame(width: 120, height: 80), size: CGSize(width: 140, height: 100))
+        #expect(driven.texts.contains("Scroll"))
+        _ = PresentationBackgroundInteraction.enabled(upThrough: .medium)
+        _ = ToolbarCommands()
+        _ = SidebarCommands()
+        _ = InspectorCommands()
+        _ = SearchUnavailableContent()
+        let _: AutomaticNavigationSplitViewStyle = .automatic
+        let _: BalancedNavigationSplitViewStyle = .balanced
+        let _: ProminentDetailNavigationSplitViewStyle = .prominentDetail
+        _ = NavigationControlGroupStyle()
+        _ = TabsPickerStyle()
+        _ = LabeledToolbarItemGroupContent<Text, Text>()
+        let path = NavigationPath([1, 2])
+        let codable = path.codable
+        #expect(codable == NavigationPath([1, 2]).codable)
+        _ = ToolbarPlacement(id: "main")
+        _ = ToolbarPlacement.accessoryBar(id: 1)
+        _ = ToolbarCustomizationBehavior.default
+        _ = ToolbarCustomizationBehavior.reorderable
+        _ = NSHostingSceneRepresentation(rootScene: { WindowGroup { Text("Scene") } })
+        let encoded = try JSONEncoder().encode(NavigationSplitViewVisibility.automatic)
+        #expect(!encoded.isEmpty)
+    }
+
 }

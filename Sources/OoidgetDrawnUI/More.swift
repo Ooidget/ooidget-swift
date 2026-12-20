@@ -187,9 +187,6 @@ public struct ScrollEdgeEffectStyle: Sendable {
     public static let soft = ScrollEdgeEffectStyle()
     public static let hard = ScrollEdgeEffectStyle()
 }
-extension ScrollIndicatorVisibility {
-    public static let automatic = ScrollIndicatorVisibility()
-}
 extension Image {
     public enum TemplateRenderingMode: Sendable { case template, original }
     public func renderingMode(_ mode: TemplateRenderingMode?) -> Image { self }

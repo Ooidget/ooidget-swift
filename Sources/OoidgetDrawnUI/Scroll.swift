@@ -338,17 +338,22 @@ extension View {
     }
 }
 
-public struct ScrollIndicatorVisibility: Sendable {
-    public static let never = ScrollIndicatorVisibility()
-    public static let hidden = ScrollIndicatorVisibility()
+public struct ScrollIndicatorVisibility: Equatable, Sendable {
+    let value: Int
+    public static let automatic = ScrollIndicatorVisibility(value: 0)
+    public static let never = ScrollIndicatorVisibility(value: 1)
+    public static let hidden = ScrollIndicatorVisibility(value: 2)
+    public static let visible = ScrollIndicatorVisibility(value: 3)
 }
 
 public struct ScrollView<Content: View>: Primitive {
-    let axis: Axis
-    let content: Content
-    public init(_ axes: Axis.Set = .vertical, @ViewBuilder content: () -> Content) {
+    public var axis: Axis
+    public var content: Content
+    public var showsIndicators: Bool
+    public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
         axis = axes.contains(.vertical) ? .vertical : .horizontal
         self.content = content()
+        self.showsIndicators = showsIndicators
     }
     func nodes(_ context: Context) -> [Node] {
         var inner = context.child("scroll")
@@ -387,9 +392,30 @@ struct EnclosingScroll {
 }
 
 /// Where a view asked for was put, and the scroll views around it, outermost first.
-struct ScrollTarget {
-    let rect: CGRect
+public struct ScrollTarget: Equatable, Hashable, @unchecked Sendable {
+    public var rect: CGRect
     let within: [EnclosingScroll]
+    public var anchor: UnitPoint?
+    init(rect: CGRect, within: [EnclosingScroll], anchor: UnitPoint? = nil) {
+        self.rect = rect
+        self.within = within
+        self.anchor = anchor
+    }
+    public init(rect: CGRect = .zero, anchor: UnitPoint? = nil) {
+        self.rect = rect
+        within = []
+        self.anchor = anchor
+    }
+    public static func == (a: ScrollTarget, b: ScrollTarget) -> Bool {
+        a.rect == b.rect && a.anchor == b.anchor
+    }
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(rect.origin.x)
+        hasher.combine(rect.origin.y)
+        hasher.combine(rect.width)
+        hasher.combine(rect.height)
+        hasher.combine(anchor)
+    }
 }
 
 /// A view a `scrollTo` asks for: it says where it is put.
