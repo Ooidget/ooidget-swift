@@ -80,8 +80,16 @@ extension Alignment {
 }
 
 extension Glass {
-    public func interactive(_ isEnabled: Bool = true) -> Glass { self }
-    public func tint(_ color: Color?) -> Glass { self }
+    public func interactive(_ isEnabled: Bool = true) -> Glass {
+        var copy = self
+        copy.isInteractive = isEnabled
+        return copy
+    }
+    public func tint(_ color: Color?) -> Glass {
+        var copy = self
+        copy.tint = color
+        return copy
+    }
 }
 /// Glass shapes that merge: each is drawn alone here.
 public struct GlassEffectContainer<Content: View>: View {
@@ -182,10 +190,11 @@ public enum HorizontalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresen
 }
 public enum ImageScale: Sendable { case small, medium, large }
 public enum AccessibilityChildBehavior: Sendable { case ignore, contain, combine }
-public struct ScrollEdgeEffectStyle: Sendable {
-    public static let automatic = ScrollEdgeEffectStyle()
-    public static let soft = ScrollEdgeEffectStyle()
-    public static let hard = ScrollEdgeEffectStyle()
+public struct ScrollEdgeEffectStyle: Equatable, Hashable, Sendable {
+    let value: Int
+    public static let automatic = ScrollEdgeEffectStyle(value: 0)
+    public static let soft = ScrollEdgeEffectStyle(value: 1)
+    public static let hard = ScrollEdgeEffectStyle(value: 2)
 }
 extension Image {
     public enum TemplateRenderingMode: Sendable { case template, original }
@@ -233,16 +242,70 @@ extension View {
 
 /// Glass-edged buttons: drawn as the bordered ones.
 public struct GlassButtonStyle: PrimitiveButtonStyle {
+    public typealias Body = EmptyView
     public init() {}
+    public init(_ glass: Glass) { self.init() }
     public var _kind: ButtonKind { .bordered }
 }
 public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
+    public typealias Body = EmptyView
     public init() {}
     public var _kind: ButtonKind { .prominent }
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
 }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle {
     public static var glass: GlassButtonStyle { .init() }
 }
 extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle {
     public static var glassProminent: GlassProminentButtonStyle { .init() }
+}
+
+/// How glass enters or leaves when its view appears or goes.
+public struct GlassEffectTransition: Equatable, Sendable {
+    let value: Int
+    public static let identity = GlassEffectTransition(value: 0)
+    public static let matchedGeometry = GlassEffectTransition(value: 1)
+    public static let materialize = GlassEffectTransition(value: 2)
+}
+
+/// The shape glass takes when none is given: a capsule.
+public struct DefaultGlassEffectShape: Animatable, Shape, Sendable {
+    public typealias AnimatableData = EmptyAnimatableData
+    public var animatableData = EmptyAnimatableData()
+    public init() {}
+    public static var role: ShapeRole { .fill }
+    public var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+    public var _cornerRadius: CGFloat { 100_000 }
+    public var _continuousCorners: Bool { true }
+    public func path(in rect: CGRect) -> Path { Capsule().path(in: rect) }
+    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
+        CGSize(width: proposal.width ?? 10, height: proposal.height ?? 10)
+    }
+}
+
+extension View {
+    public func backgroundExtensionEffect() -> some View { backgroundExtensionEffect(isEnabled: true) }
+    public func backgroundExtensionEffect(isEnabled: Bool) -> some View { self }
+    public func glassEffectID<T: Hashable & Sendable>(_ id: T?, in namespace: Namespace.ID) -> some View { self }
+    public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { self }
+    public func glassEffectUnion<T: Hashable & Sendable>(id: T?, namespace: Namespace.ID) -> some View { self }
+    public func luminanceToAlpha() -> some View { self }
+    public func materialActiveAppearance(_ appearance: MaterialActiveAppearance) -> some View {
+        environment(changing: { $0.materialActiveAppearance = appearance })
+    }
+    public func scrollEdgeEffectHidden(_ isHidden: Bool = true, for edges: Edge.Set = .all) -> some View {
+        environment(changing: { _ in })
+    }
+    public func safeAreaBar<V: View>(
+        edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil,
+        @ViewBuilder content: () -> V
+    ) -> some View {
+        safeAreaInset(edge: edge, alignment: alignment, spacing: spacing, content: content)
+    }
+    public func safeAreaBar<V: View>(
+        edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil,
+        @ViewBuilder content: () -> V
+    ) -> some View {
+        safeAreaInset(edge: edge, alignment: alignment, spacing: spacing, content: content)
+    }
 }

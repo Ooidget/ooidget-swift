@@ -5,7 +5,10 @@ import OoidgetUTType
 
 // SwiftUI's forms the Welcome window and the lists write.
 
-public struct ContainerBackgroundPlacement: Sendable { public static let window = ContainerBackgroundPlacement() }
+public struct ContainerBackgroundPlacement: Equatable, Hashable, Sendable {
+    let value: Int
+    public static let window = ContainerBackgroundPlacement(value: 0)
+}
 public enum CoordinateSpace: Hashable, Sendable {
     case local, global
     case named(String)

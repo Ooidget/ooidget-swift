@@ -16,6 +16,10 @@ public struct ScenePadding: Equatable, Sendable {
     let value: Int
     public static var minimum: ScenePadding { .init(value: 0) }
 }
+extension View {
+    public func scenePadding(_ edges: Edge.Set = .all) -> some View { self }
+    public func scenePadding(_ padding: ScenePadding, edges: Edge.Set = .all) -> some View { self }
+}
 public struct WindowIdealSize: Sendable {
     let value: Int
     public static var automatic: WindowIdealSize { .init(value: 0) }

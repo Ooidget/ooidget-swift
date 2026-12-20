@@ -165,3 +165,6 @@ extension ArrangementViewStyle where Self == SplitArrangementViewStyle {
 extension ArrangementViewStyle where Self == OverlayArrangementViewStyle {
     public static var overlay: OverlayArrangementViewStyle { .init() }
 }
+extension View {
+    public func arrangementViewStyle<S: ArrangementViewStyle>(_ style: S) -> some View { self }
+}

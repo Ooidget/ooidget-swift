@@ -217,6 +217,12 @@ public struct Material: ShapeStyle {
     public typealias Resolved = Never
     let kind: _MaterialKind
     init(_ kind: _MaterialKind) { self.kind = kind }
+    public static let regular = Material(.regular)
+    public static let thick = Material(.thick)
+    public static let thin = Material(.thin)
+    public static let ultraThick = Material(.ultraThick)
+    public static let ultraThin = Material(.ultraThin)
+    public func materialActiveAppearance(_ appearance: MaterialActiveAppearance) -> Material { self }
     public var _color: Color {
         Color(nsColor: .windowBackgroundColor).opacity(1 - Backdrop.material(kind, dark: false).slope)
     }

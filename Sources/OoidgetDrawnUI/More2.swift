@@ -98,6 +98,13 @@ extension Section {
 // MARK: Backgrounds, positions, dialogs, lists
 
 extension View {
+    public func submitScope(_ isBlocking: Bool = true) -> some View { self }
+    public func typeSelectEquivalent(_ text: Text?) -> some View { self }
+    public func typeSelectEquivalent(_ stringKey: LocalizedStringKey) -> some View { self }
+    @_disfavoredOverload public func typeSelectEquivalent(_ stringResource: LocalizedStringResource) -> some View {
+        self
+    }
+    @_disfavoredOverload public func typeSelectEquivalent<S: StringProtocol>(_ string: S) -> some View { self }
     /// A view behind this one, as large as it.
     public func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
         background(content(), alignment: alignment)

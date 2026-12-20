@@ -63,6 +63,9 @@ extension View {
     public func preference<T: PreferenceKey>(key: T.Type = T.self, value: T.Value) -> some View { self }
     public func previewInterfaceOrientation(_ orientation: InterfaceOrientation) -> some View { self }
     public func previewLayout(_ layout: PreviewLayout) -> some View { self }
+    public func previewDevice(_ value: PreviewDevice?) -> some View { self }
+    public func previewDisplayName(_ value: String?) -> some View { self }
+    public func defaultAppStorage(_ store: UserDefaults) -> some View { self }
     public func renameAction(_ binding: FocusState<Bool>.Binding) -> some View { self }
     public func renameAction(_ action: @escaping () -> Void) -> some View { self }
     public func reorderContainer<T: Identifiable, U: Hashable>(

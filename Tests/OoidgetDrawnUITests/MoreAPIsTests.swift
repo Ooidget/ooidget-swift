@@ -2358,6 +2358,119 @@ private struct FormattedField: View {
         #expect(fetch.sortDescriptors.isEmpty)
     }
 
+    @Test func h12GlassAndRemainingDeclarationsWork() throws {
+        #expect(Glass.regular == .regular && Glass.regular != .clear && Glass.identity != .regular)
+        let tinted = Glass.regular.tint(.red)
+        #expect(tinted == Glass.regular.tint(.red) && tinted != .regular)
+        #expect(
+            Glass.regular.interactive() != .regular && Glass.regular.interactive() == Glass.regular.interactive(true))
+        #expect(Glass.regular.interactive(false) == .regular)
+
+        #expect(GlassEffectTransition.identity == .identity)
+        #expect(GlassEffectTransition.identity != GlassEffectTransition.matchedGeometry)
+        #expect(GlassEffectTransition.matchedGeometry != GlassEffectTransition.materialize)
+        #expect(GlassEffectTransition.identity != GlassEffectTransition.materialize)
+
+        let shape = DefaultGlassEffectShape()
+        #expect(shape.animatableData == EmptyAnimatableData())
+        let box = CGRect(x: 0, y: 0, width: 100, height: 50)
+        #expect(!shape.path(in: box).isEmpty)
+        #expect(shape.sizeThatFits(ProposedViewSize(width: 40, height: 20)) == CGSize(width: 40, height: 20))
+        #expect(shape.sizeThatFits(.unspecified) == CGSize(width: 10, height: 10))
+        #expect(shape.layoutDirectionBehavior == .fixed)
+        #expect(DefaultGlassEffectShape.role == .fill)
+        let _: any Shape = shape
+
+        #expect(ScrollEdgeEffectStyle.automatic != ScrollEdgeEffectStyle.soft)
+        #expect(ScrollEdgeEffectStyle.soft != ScrollEdgeEffectStyle.hard)
+        #expect(ScrollEdgeEffectStyle.hard != ScrollEdgeEffectStyle.automatic)
+        #expect(Set([ScrollEdgeEffectStyle.automatic, .soft, .hard]).count == 3)
+        #expect(Set([ScrollEdgeEffectStyle.soft]).contains(ScrollEdgeEffectStyle.soft))
+
+        #expect(ContainerBackgroundPlacement.window == .window)
+        #expect(Set([ContainerBackgroundPlacement.window]).contains(.window))
+
+        func kind(of material: Material) -> _MaterialKind? { material._material }
+        guard case .regular? = kind(of: .regular),
+            case .thick? = kind(of: .thick),
+            case .thin? = kind(of: .thin),
+            case .ultraThick? = kind(of: .ultraThick),
+            case .ultraThin? = kind(of: .ultraThin),
+            case .bar? = kind(of: Material.bar)
+        else {
+            Issue.record("materials do not carry their kinds")
+            return
+        }
+        guard case .regular? = Material.regular.materialActiveAppearance(.active)._material else {
+            Issue.record("materialActiveAppearance changes the material")
+            return
+        }
+
+        let _: GlassButtonStyle.Body = EmptyView()
+        let _: GlassProminentButtonStyle.Body = EmptyView()
+        _ = GlassButtonStyle()
+        _ = GlassButtonStyle(.clear)
+        _ = GlassButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("G"))), role: nil, action: {}))
+        _ = GlassProminentButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("G"))), role: nil, action: {}))
+        let _: GlassButtonStyle = .glass(.regular)
+        let _: GlassButtonStyle = .glass
+        let _: GlassProminentButtonStyle = .glassProminent
+
+        let namespace = Namespace.ID(value: UUID())
+        let view = Text("Base")
+            .backgroundExtensionEffect()
+            .backgroundExtensionEffect(isEnabled: false)
+            .glassEffectID("glass" as String, in: namespace)
+            .glassEffectTransition(.materialize)
+            .glassEffectUnion(id: 1, namespace: namespace)
+            .luminanceToAlpha()
+            .materialActiveAppearance(.active)
+            .presentationBackground(Color.red)
+            .presentationBackground(alignment: .center) { Text("Back") }
+            .presentationBackgroundInteraction(.enabled)
+            .safeAreaBar(edge: .top, alignment: .center) { Text("Top") }
+            .safeAreaBar(edge: .leading, alignment: .center) { Text("Leading") }
+            .scrollEdgeEffectHidden()
+            .scrollEdgeEffectHidden(false, for: .all)
+            .arrangementViewStyle(.automatic)
+            .defaultAppStorage(.standard)
+            .defaultTabBarPlacement(.tabBar)
+            .previewDevice(PreviewDevice(rawValue: "iPhone"))
+            .previewDisplayName("Preview")
+            .scenePadding()
+            .scenePadding(.all)
+            .scenePadding(.minimum)
+            .scenePadding(.minimum, edges: .top)
+            .submitScope()
+            .submitScope(false)
+            .typeSelectEquivalent(Text("Type"))
+            .typeSelectEquivalent(LocalizedStringKey("Type Key"))
+            .typeSelectEquivalent(LocalizedStringResource("Type Resource"))
+            .typeSelectEquivalent("Type String" as String)
+        let _: any View = view
+        let rendered = try Driven(
+            Text("Base").backgroundExtensionEffect().glassEffectTransition(.identity).safeAreaBar(edge: .bottom) {
+                Text("Bar")
+            }.frame(width: 200, height: 100),
+            size: CGSize(width: 220, height: 140))
+        #expect(rendered.texts.contains("Base"))
+
+        var numbers = [10, 20, 30, 40, 50]
+        numbers.remove(atOffsets: IndexSet([0, 1, 4]))
+        #expect(numbers == [30, 40])
+        numbers.remove(atOffsets: IndexSet())
+        #expect(numbers == [30, 40])
+        numbers.remove(atOffsets: IndexSet(integer: 99))
+        #expect(numbers == [30, 40])
+        var empty: [Int] = []
+        empty.remove(atOffsets: IndexSet(integer: 0))
+        #expect(empty.isEmpty)
+    }
+
 }
 
 private struct DragTransfer: Transferable {}

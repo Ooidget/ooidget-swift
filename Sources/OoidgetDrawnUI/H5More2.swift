@@ -55,6 +55,14 @@ extension TableRowContent {
         self
     }
 }
+extension RangeReplaceableCollection where Self: MutableCollection {
+    public mutating func remove(atOffsets offsets: IndexSet) {
+        for offset in offsets.sorted(by: >) where offset < count {
+            remove(at: index(startIndex, offsetBy: offset))
+        }
+    }
+}
+
 extension MutableCollection where Self: RangeReplaceableCollection, Index == Int {
     public mutating func move(fromOffsets offsets: IndexSet, toOffset destination: Int) {
         let moving = offsets.sorted().compactMap { index in

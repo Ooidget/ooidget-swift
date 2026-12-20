@@ -594,9 +594,11 @@ public struct SearchFieldPlacement: Sendable {
     public static let automatic = SearchFieldPlacement()
     public static let sidebar = SearchFieldPlacement()
 }
-public struct Glass: Sendable {
+public struct Glass: Equatable, Sendable {
     var isClear = false
     var isIdentity = false
+    var tint: Color? = nil
+    var isInteractive = false
     public static let regular = Glass()
     public static let clear = Glass(isClear: true)
     public static let identity = Glass(isIdentity: true)

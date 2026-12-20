@@ -43,6 +43,10 @@ public struct SpringLoadingBehavior: Hashable, Sendable {
     public static let disabled = SpringLoadingBehavior(value: 2)
 }
 
+extension View {
+    public func defaultTabBarPlacement(_ defaultPlacement: AdaptableTabBarPlacement) -> some View { self }
+}
+
 extension TabContent {
     /// Any tab content, as a modifier keeps it while it stands for the same tab.
     private func erase<V: View>(_ view: V) -> AnyTabContent<TabValue> { AnyTabContent(erasing: AnyView(view)) }
