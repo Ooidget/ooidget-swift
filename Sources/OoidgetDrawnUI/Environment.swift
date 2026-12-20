@@ -29,6 +29,7 @@ public enum ColorScheme: Sendable { case light, dark }
 
 /// What views hand down to the views inside them.
 public struct EnvironmentValues {
+    public init() {}
     public internal(set) var dismiss = DismissAction(action: {})
     public internal(set) var openWindow = OpenWindowAction { id in
         _Desktop._report("openWindow(id: \(id)): no scene of that name can be opened yet")
@@ -122,6 +123,59 @@ public struct EnvironmentValues {
     var collectsItems = false
     var custom: [ObjectIdentifier: Any] = [:]
 
+    // What the system and the views around hand down: their state, preferences and services.
+    public var accessibilityEnabled = true
+    public var accessibilityPrefersCrossFadeTransitions = false
+    public var allowedDynamicRange: Image.DynamicRange?
+    public var allowsTightening = false
+    public var autocorrectionDisabled = false
+    public var backgroundMaterial: Material?
+    public var backgroundProminence = BackgroundProminence.standard
+    public var backgroundStyle: AnyShapeStyle?
+    public var badgeProminence = BadgeProminence.standard
+    public var calendar = Calendar.current
+    public var contentTransitionAddsDrawingGroup = false
+    public var contentTransition = ContentTransition()
+    public var controlActiveState = ControlActiveState.active
+    public var disableAutocorrection: Bool?
+    public var displayScale: CGFloat = 1
+    public var dynamicTypeSize = DynamicTypeSize.large
+    public var headerProminence = Prominence.standard
+    public var horizontalScrollBounceBehavior = ScrollBounceBehavior.automatic
+    public var horizontalScrollIndicatorVisibility = ScrollIndicatorVisibility.never
+    public var horizontalSizeClass: UserInterfaceSizeClass? = .regular
+    public var imageScale = Image.Scale.medium
+    public var isFocusEffectEnabled = true
+    public var isLuminanceReduced = false
+    public var isScrollEnabled = true
+    public var labelsVisibility = Visibility.automatic
+    public var layoutDirection = LayoutDirection.leftToRight
+    public var legibilityWeight: LegibilityWeight?
+    public var lineHeight: AttributedString.LineHeight?
+    public var locale = Locale.current
+    public var materialActiveAppearance = MaterialActiveAppearance.automatic
+    public var menuIndicatorVisibility = Visibility.automatic
+    public var menuOrder = MenuOrder.automatic
+    public var multilineTextAlignment = TextAlignment.leading
+    public var overlayArrangementZIndex = 0
+    public var redactionReasons = RedactionReasons()
+    public var scrollDismissesKeyboardMode = ScrollDismissesKeyboardMode.automatic
+    public var sidebarRowSize = SidebarRowSize.medium
+    public var sizeCategory = ContentSizeCategory.large
+    public var splitArrangementAxis: Axis?
+    public var symbolColorRenderingMode: SymbolColorRenderingMode?
+    public var symbolRenderingMode: SymbolRenderingMode?
+    public var symbolVariableValueMode: SymbolVariableValueMode?
+    public var symbolVariants = SymbolVariants.none
+    public var systemPrefersReducedResourceUsage = false
+    public var textSelectionAffinity = TextSelectionAffinity.automatic
+    public var timeZone = TimeZone.current
+    public var toolbarTitleAlignment = ToolbarTitleAlignment.automatic
+    public var verticalScrollBounceBehavior = ScrollBounceBehavior.automatic
+    public var verticalScrollIndicatorVisibility = ScrollIndicatorVisibility.never
+    public var verticalSizeClass: UserInterfaceSizeClass? = .regular
+    public var worldTrackingLimitations: Set<WorldTrackingLimitation> = []
+
     /// The least a list's row takes, and its header.
     public var defaultMinListRowHeight: CGFloat {
         get { CGFloat(minListRowHeight ?? ListMetrics.of(self).rowHeight) }
@@ -137,6 +191,60 @@ public struct EnvironmentValues {
         get { custom[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
         set { custom[ObjectIdentifier(key)] = newValue }
     }
+}
+
+extension EnvironmentValues {
+    public var accessibilityAssistiveAccessEnabled: Bool { false }
+    public var accessibilityDifferentiateWithoutColor: Bool { false }
+    public var accessibilityDimFlashingLights: Bool { false }
+    public var accessibilityInvertColors: Bool { false }
+    public var accessibilityLargeContentViewerEnabled: Bool { false }
+    public var accessibilityPlayAnimatedImages: Bool { true }
+    public var accessibilityQuickActionsEnabled: Bool { false }
+    public var accessibilityReduceHighlightingEffects: Bool { false }
+    public var accessibilityShowBorders: Bool { false }
+    public var accessibilityShowButtonShapes: Bool { false }
+    public var accessibilitySwitchControlEnabled: Bool { false }
+    public var accessibilityVoiceOverEnabled: Bool { false }
+    public var buttonRepeatBehavior: ButtonRepeatBehavior { .automatic }
+    public var buttonSizing: ButtonSizing { .automatic }
+    public var colorSchemeContrast: ColorSchemeContrast { .standard }
+    public var description: String { "EnvironmentValues" }
+    public var dismissImmersiveSpace: DismissImmersiveSpaceAction { DismissImmersiveSpaceAction() }
+    public var dismissSearch: DismissSearchAction { DismissSearchAction() }
+    public var documentConfiguration: DocumentConfiguration? { nil }
+    public var findContext: FindContext? { nil }
+    public var isPresented: Bool { false }
+    public var isSearching: Bool { false }
+    public var isTabBarShowingSections: Bool { false }
+    public var isTabViewSidebarAvailable: Bool { true }
+    public var isUserAuthenticationEnabled: Bool { false }
+    public var keyboardShortcut: KeyboardShortcut? { nil }
+    public var labelIconToTitleSpacing: CGFloat? { nil }
+    public var labelReservedIconWidth: CGFloat? { nil }
+    public var navigationLinkIndicatorVisibility: Visibility { .automatic }
+    public var newDocument: NewDocumentAction { NewDocumentAction() }
+    public var openDocument: OpenDocumentAction { OpenDocumentAction() }
+    public var openImmersiveSpace: OpenImmersiveSpaceAction { OpenImmersiveSpaceAction() }
+    public var pixelLength: CGFloat { 1 }
+    public var preferredPencilDoubleTapAction: PencilPreferredAction { .ignore }
+    public var preferredPencilSqueezeAction: PencilPreferredAction { .ignore }
+    @MainActor public var presentationMode: Binding<PresentationMode> {
+        Binding(get: { PresentationMode() }, set: { _ in })
+    }
+    public var refresh: RefreshAction? { nil }
+    public var remoteDeviceIdentifier: RemoteDeviceIdentifier? { nil }
+    public var rename: RenameAction? { nil }
+    public var resetFocus: ResetFocusAction { ResetFocusAction() }
+    public var searchSuggestionsPlacement: SearchSuggestionsPlacement { .automatic }
+    public var springLoadingBehavior: SpringLoadingBehavior { .automatic }
+    public var supportsMultipleWindows: Bool { false }
+    public var supportsRemoteScenes: Bool { false }
+    public var tabBarPlacement: TabBarPlacement? { nil }
+    public var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { nil }
+    public var toolbarLabelStyle: ToolbarLabelStyle? { nil }
+    public var toolbarVerticalEdge: HorizontalEdge? { nil }
+    public var writingToolsBehavior: WritingToolsBehavior? { nil }
 }
 
 /// A key an app declares for a value of its own.

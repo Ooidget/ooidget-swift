@@ -286,4 +286,63 @@ private struct FormattedField: View {
         #expect(automatic._kind.rounded == false && bordered._kind.rounded == true)
     }
 
+    @Test func systemFormatsAndEnvironmentValuesWork() throws {
+        let now = Date()
+        let offset = SystemFormatStyle.DateOffset(to: now)
+        #expect(offset.format(now.addingTimeInterval(65)).characters.count > 0)
+        #expect(offset.discreteInput(after: now) == now.addingTimeInterval(60))
+        let offsetStyle: SystemFormatStyle.DateOffset = .offset(to: now)
+        #expect(offsetStyle.format(now).characters.count > 0)
+        let reference = SystemFormatStyle.DateReference(to: now)
+        #expect(reference.format(now).characters.count > 0)
+        #expect(reference.discreteInput(before: now) == now.addingTimeInterval(-86_400))
+        let referenceStyle: SystemFormatStyle.DateReference = .reference(to: now)
+        #expect(referenceStyle.input(after: now) == now.addingTimeInterval(86_400))
+        let stopwatch = SystemFormatStyle.Stopwatch(startingAt: now.addingTimeInterval(-65), showsHours: false)
+        #expect(String(stopwatch.format(now).characters) == "1:05")
+        let stopwatchStyle: SystemFormatStyle.Stopwatch = .stopwatch(startingAt: now)
+        let encoded = try JSONEncoder().encode(stopwatchStyle)
+        #expect(try JSONDecoder().decode(SystemFormatStyle.Stopwatch.self, from: encoded) == stopwatchStyle)
+        let timer = SystemFormatStyle.Timer(countingDownIn: now..<now.addingTimeInterval(90))
+        #expect(String(timer.format(now).characters) == "0:01:30")
+        let timerStyle: SystemFormatStyle.Timer = .timer(countingUpIn: now..<now.addingTimeInterval(30))
+        #expect(String(timerStyle.format(now).characters) == "0:00:00")
+        #expect(
+            try JSONDecoder().decode(Font.TextStyle.self, from: try JSONEncoder().encode(Font.TextStyle.title2))
+                == .title2)
+
+        var env = EnvironmentValues()
+        env.locale = Locale(identifier: "en_US")
+        env.dynamicTypeSize = .accessibility2
+        env.redactionReasons = [.placeholder, .privacy]
+        #expect(env.redactionReasons.contains(.placeholder) && env.redactionReasons.contains(.privacy))
+        env.multilineTextAlignment = .center
+        env.layoutDirection = .rightToLeft
+        env.symbolVariants = .fill
+        #expect(env.symbolVariants.contains(.fill) && !env.symbolVariants.contains(.slash))
+        env.accessibilityEnabled = false
+        #expect(!env.accessibilityEnabled && env.locale.identifier == "en_US")
+        #expect(env.buttonRepeatBehavior == .automatic && env.writingToolsBehavior == nil)
+        #expect(DynamicTypeSize.accessibility1.isAccessibilitySize && DynamicTypeSize.small < .large)
+        #expect(ContentSizeCategory.accessibilityMedium.isAccessibilityCategory && ContentSizeCategory.large > .small)
+        #expect(TextInputFormattingControlPlacement.Set.all.contains(.fontPanel))
+        #expect(SearchSuggestionsPlacement.Set.content != SearchSuggestionsPlacement.Set.menu)
+        #expect(SearchSuggestionsPlacement.automatic != .content)
+        #expect(WorldTrackingLimitation.translation == .translation)
+        #expect(Image.DynamicRange.high != .standard && Image.Scale.large == .large)
+        #expect(PencilPreferredAction.switchEraser != .ignore)
+        #expect(MaterialActiveAppearance.matchWindow != .active)
+        #expect(SidebarRowSize.small != .large && ControlActiveState.key != .inactive)
+        let find = FindContext(isPresented: nil, supportsReplace: true)
+        #expect(find.supportsReplace && find.isPresented == nil)
+        let configuration = DocumentConfiguration()
+        #expect(configuration.fileURL == nil && configuration.isEditable)
+        var mode = PresentationMode()
+        mode.dismiss()
+        #expect(!mode.isPresented)
+        #expect(OpenImmersiveSpaceAction().callAsFunction(id: "space") == .opened)
+        DismissSearchAction().callAsFunction()
+        RefreshAction().callAsFunction()
+    }
+
 }

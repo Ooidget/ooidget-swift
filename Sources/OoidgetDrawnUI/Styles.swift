@@ -518,6 +518,14 @@ public struct Font: Hashable, Sendable {
     /// A text style of the system's own: what `Font` names its sizes by.
     public enum TextStyle: String, Codable, Hashable, Sendable, CaseIterable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Font.TextStyle(rawValue: raw) ?? .body
+        }
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(rawValue)
+        }
     }
 
     // (the sizes and lines macOS 27 gives its text styles; title2's is the height of a SwiftUI text in it, where
