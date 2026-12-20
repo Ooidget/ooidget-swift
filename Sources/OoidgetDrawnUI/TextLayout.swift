@@ -38,7 +38,6 @@ extension Text {
         /// Where in the text a character stands.
         public struct CharacterIndex: Comparable, Hashable, Strideable, Sendable {
             var value: Int
-            init(value: Int) { self.value = value }
             public static func < (a: CharacterIndex, b: CharacterIndex) -> Bool { a.value < b.value }
             public func advanced(by n: Int) -> CharacterIndex { CharacterIndex(value: value + n) }
             public func distance(to other: CharacterIndex) -> Int { other.value - value }
