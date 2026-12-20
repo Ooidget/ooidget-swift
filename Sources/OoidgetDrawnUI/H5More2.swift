@@ -63,21 +63,31 @@ extension RangeReplaceableCollection where Self: MutableCollection {
     }
 }
 
-extension MutableCollection where Self: RangeReplaceableCollection, Index == Int {
+extension MutableCollection {
     public mutating func move(fromOffsets offsets: IndexSet, toOffset destination: Int) {
-        let moving = offsets.sorted().compactMap { index in
-            let position = self.index(startIndex, offsetBy: index)
-            return index < count ? self[position] : nil
+        let positions = Array(indices)
+        let count = positions.count
+        let moving = offsets.filter { $0 >= 0 && $0 < count }.sorted()
+        guard !moving.isEmpty else { return }
+        let removedBefore = moving.filter { $0 < destination }.count
+        let target = Swift.min(Swift.max(destination - removedBefore, 0), count - moving.count)
+        let moved = Set(moving)
+        var order = (0..<count).filter { !moved.contains($0) }
+        order.insert(contentsOf: moving, at: target)
+        // (each position says which original offset sits there, and where each original offset is)
+        var current = Array(0..<count)
+        var location = Array(0..<count)
+        for position in 0..<count {
+            let wanted = order[position]
+            let from = location[wanted]
+            if from != position {
+                let other = current[position]
+                current.swapAt(position, from)
+                location[wanted] = position
+                location[other] = from
+                swapAt(positions[position], positions[from])
+            }
         }
-        let removedBefore = offsets.filter { $0 < destination }.count
-        var copy = self
-        for index in offsets.sorted(by: >) where index < copy.count {
-            copy.remove(at: copy.index(copy.startIndex, offsetBy: index))
-        }
-        let target = copy.index(
-            copy.startIndex, offsetBy: Swift.min(Swift.max(destination - removedBefore, 0), copy.count))
-        copy.insert(contentsOf: moving, at: target)
-        self = copy
     }
 }
 

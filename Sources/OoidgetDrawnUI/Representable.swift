@@ -8,8 +8,8 @@ public struct _PlatformViewRepresentableLayoutOptions: OptionSet, Hashable, Send
     public static var bounds: _PlatformViewRepresentableLayoutOptions { .init(rawValue: 1 << 0) }
 }
 
-@MainActor public struct NSViewRepresentableContext<Representable: NSViewRepresentable> {
-    public let coordinator: Representable.Coordinator
+@MainActor public struct NSViewRepresentableContext<View: NSViewRepresentable> {
+    public let coordinator: View.Coordinator
     public let environment: EnvironmentValues
     public var transaction: Transaction { Transaction() }
     public func animate(changes: () -> Void, completion: (() -> Void)? = nil) {
@@ -40,7 +40,7 @@ extension NSViewRepresentable {
     public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSViewType, context: Context) -> CGSize? { nil }
 }
 extension NSViewRepresentable where Coordinator == Void {
-    public func makeCoordinator() {}
+    public func makeCoordinator() -> Coordinator { () }
 }
 
 /// A view made once for its place in the SwiftUI view, with its coordinator.
@@ -162,8 +162,8 @@ final class SurfaceView: NSView {
 // MARK: View controllers
 
 /// What an `NSViewControllerRepresentable` is told as it makes and updates its controller.
-@MainActor public struct NSViewControllerRepresentableContext<Representable: NSViewControllerRepresentable> {
-    public let coordinator: Representable.Coordinator
+@MainActor public struct NSViewControllerRepresentableContext<ViewController: NSViewControllerRepresentable> {
+    public let coordinator: ViewController.Coordinator
     public let environment: EnvironmentValues
     public var transaction: Transaction { Transaction() }
     public func animate(changes: () -> Void, completion: (() -> Void)? = nil) {
@@ -196,7 +196,7 @@ extension NSViewControllerRepresentable {
     ) -> CGSize? { nil }
 }
 extension NSViewControllerRepresentable where Coordinator == Void {
-    public func makeCoordinator() {}
+    public func makeCoordinator() -> Coordinator { () }
 }
 
 @MainActor private final class MountedController<Representable: NSViewControllerRepresentable> {

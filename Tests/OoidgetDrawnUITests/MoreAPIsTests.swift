@@ -3515,6 +3515,318 @@ private struct ConcatNonModifier {}
         _ = Rectangle().strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2))
     }
 
+    @Test func tableThreeGenericInferenceMoveShapeAnimatableAndRepresentablesWork() throws {
+        struct Item: Identifiable {
+            let id: Int
+            let name: String
+        }
+        struct Node: Identifiable {
+            let id: Int
+            let name: String
+            let children: [Node]?
+        }
+        let first = Item(id: 1, name: "One")
+        let second = Item(id: 2, name: "Two")
+        let items = [first, second]
+        let customization = TableColumnCustomization<Item>()
+        let sortOrder = Binding.constant([KeyPathComparator(\Item.name)])
+
+        // Table's three generics are inferred through every data initializer shape.
+        let plain = Table(items) {
+            TableColumn("Name", value: \Item.name)
+        }
+        let plainDriven = try Driven(plain, size: CGSize(width: 240, height: 120))
+        #expect(plainDriven.texts.contains("One") && plainDriven.texts.contains("Two"))
+        let selectedOne = Table(items, selection: .constant(Optional<Int>.none)) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = selectedOne
+        let selectedMany = Table(items, selection: .constant(Set<Int>())) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = selectedMany
+        let sorted = Table(items, sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = sorted
+        let sortedSelectedOne = Table(items, selection: .constant(Optional<Int>.none), sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = sortedSelectedOne
+        let sortedSelectedMany = Table(items, selection: .constant(Set<Int>()), sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = sortedSelectedMany
+        let customized = Table(items, columnCustomization: .constant(customization)) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customized
+        let customizedSelectedOne = Table(
+            items, selection: .constant(Optional<Int>.none), columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customizedSelectedOne
+        let customizedSelectedMany = Table(
+            items, selection: .constant(Set<Int>()), columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customizedSelectedMany
+        let customizedSorted = Table(
+            items, sortOrder: sortOrder, columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customizedSorted
+        let customizedSortedSelectedOne = Table(
+            items, selection: .constant(Optional<Int>.none), sortOrder: sortOrder,
+            columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customizedSortedSelectedOne
+        let customizedSortedSelectedMany = Table(
+            items, selection: .constant(Set<Int>()), sortOrder: sortOrder,
+            columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        }
+        _ = customizedSortedSelectedMany
+
+        // of:/rows initializers, sorted and customized.
+        let rowsTable = Table(of: Item.self) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+            TableRow(second)
+        }
+        #expect(try Driven(rowsTable, size: CGSize(width: 240, height: 120)).texts.contains("One"))
+        let rowsSelectedOne = Table(of: Item.self, selection: .constant(Optional<Int>.none)) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsSelectedOne
+        let rowsSelectedMany = Table(of: Item.self, selection: .constant(Set<Int>())) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsSelectedMany
+        let rowsCustomized = Table(of: Item.self, columnCustomization: .constant(customization)) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomized
+        let rowsCustomizedSelectedOne = Table(
+            of: Item.self, selection: .constant(Optional<Int>.none), columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomizedSelectedOne
+        let rowsCustomizedSelectedMany = Table(
+            of: Item.self, selection: .constant(Set<Int>()), columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomizedSelectedMany
+        let rowsSorted = Table(sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+            TableRow(second)
+        }
+        #expect(try Driven(rowsSorted, size: CGSize(width: 240, height: 120)).texts.contains("Name"))
+        let rowsOfSorted = Table(of: Item.self, sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsOfSorted
+        let rowsSortedSelectedOne = Table(selection: .constant(Optional<Int>.none), sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsSortedSelectedOne
+        let rowsSortedSelectedMany = Table(selection: .constant(Set<Int>()), sortOrder: sortOrder) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsSortedSelectedMany
+        let rowsOfSortedSelectedOne = Table(
+            of: Item.self, selection: .constant(Optional<Int>.none), sortOrder: sortOrder
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsOfSortedSelectedOne
+        let rowsOfSortedSelectedMany = Table(
+            of: Item.self, selection: .constant(Set<Int>()), sortOrder: sortOrder
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsOfSortedSelectedMany
+        let rowsCustomizedSorted = Table(sortOrder: sortOrder, columnCustomization: .constant(customization)) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomizedSorted
+        let rowsCustomizedSortedSelectedOne = Table(
+            selection: .constant(Optional<Int>.none), sortOrder: sortOrder,
+            columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomizedSortedSelectedOne
+        let rowsCustomizedSortedSelectedMany = Table(
+            selection: .constant(Set<Int>()), sortOrder: sortOrder,
+            columnCustomization: .constant(customization)
+        ) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        _ = rowsCustomizedSortedSelectedMany
+
+        // Tree initializers, including the non-selection KeyPath<Value, Data?> children spelling.
+        let child = Node(id: 2, name: "Child", children: nil)
+        let tree = [Node(id: 1, name: "Root", children: [child])]
+        let nodeCustomization = TableColumnCustomization<Node>()
+        let nodeSortOrder = Binding.constant([KeyPathComparator(\Node.name)])
+        let treeTable = Table(tree, children: \Node.children) {
+            TableColumn("Name", value: \Node.name)
+        }
+        let treeDriven = try Driven(treeTable, size: CGSize(width: 240, height: 120))
+        #expect(treeDriven.texts.contains("Root") && treeDriven.texts.contains("Child"))
+        let treeCustomized = Table(
+            tree, children: \Node.children, columnCustomization: .constant(nodeCustomization)
+        ) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeCustomized
+        let treeSelectedOne = Table(
+            tree, children: \Node.children, selection: .constant(Optional<Int>.none)
+        ) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeSelectedOne
+        let treeSelectedMany = Table(tree, children: \Node.children, selection: .constant(Set<Int>())) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeSelectedMany
+        let treeSorted = Table(tree, children: \Node.children, sortOrder: nodeSortOrder) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeSorted
+        let treeSortedSelectedOne = Table(
+            tree, children: \Node.children, selection: .constant(Optional<Int>.none), sortOrder: nodeSortOrder
+        ) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeSortedSelectedOne
+        let treeSortedSelectedMany = Table(
+            tree, children: \Node.children, selection: .constant(Set<Int>()), sortOrder: nodeSortOrder,
+            columnCustomization: .constant(nodeCustomization)
+        ) {
+            TableColumn("Name", value: \Node.name)
+        }
+        _ = treeSortedSelectedMany
+
+        // MutableCollection.move(fromOffsets:toOffset:) works on any mutable collection and index type.
+        var values = [1, 2, 3, 4]
+        values.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        #expect(values == [2, 3, 1, 4])
+        var more = [0, 1, 2, 3, 4, 5]
+        more.move(fromOffsets: IndexSet([0, 2]), toOffset: 5)
+        #expect(more == [1, 3, 4, 0, 2, 5])
+        var unchanged = [1, 2, 3]
+        unchanged.move(fromOffsets: IndexSet(), toOffset: 1)
+        #expect(unchanged == [1, 2, 3])
+        var tagged = TaggedCollection(storage: [1, 2, 3, 4])
+        tagged.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        #expect(tagged.storage == [2, 3, 1, 4])
+
+        // Shape and InsettableShape are Animatable, with the shapes' own animatable data.
+        func shapeData<S: Shape>(_ shape: S) -> S.AnimatableData { shape.animatableData }
+        func insetShapeData<S: InsettableShape>(_ shape: S) -> S.AnimatableData { shape.animatableData }
+        var rectangle = Rectangle()
+        rectangle.animatableData = EmptyAnimatableData()
+        #expect(shapeData(rectangle) == EmptyAnimatableData())
+        #expect(insetShapeData(Capsule()) == EmptyAnimatableData())
+        var rounded = RoundedRectangle(cornerRadius: 4)
+        rounded.animatableData = AnimatablePair<CGFloat, CGFloat>(8, 8)
+        #expect(shapeData(rounded) == AnimatablePair<CGFloat, CGFloat>(8, 8))
+        #expect(rounded.cornerSize == CGSize(width: 8, height: 8))
+
+        // Default coordinators and the representable contexts' coordinator type.
+        let viewRepresentable = DefaultCoordinatorView()
+        let viewCoordinator: Void = viewRepresentable.makeCoordinator()
+        #expect(viewCoordinator == ())
+        let viewContext = NSViewRepresentableContext<DefaultCoordinatorView>(
+            coordinator: viewCoordinator, environment: EnvironmentValues())
+        let _: DefaultCoordinatorView.Coordinator = viewContext.coordinator
+        let controllerRepresentable = DefaultCoordinatorViewController()
+        let controllerCoordinator: Void = controllerRepresentable.makeCoordinator()
+        #expect(controllerCoordinator == ())
+        let controllerContext = NSViewControllerRepresentableContext<DefaultCoordinatorViewController>(
+            coordinator: controllerCoordinator, environment: EnvironmentValues())
+        let _: DefaultCoordinatorViewController.Coordinator = controllerContext.coordinator
+    }
+
+}
+
+private struct TaggedIndex: Comparable, Hashable, Sendable {
+    let offset: Int
+    static func < (a: TaggedIndex, b: TaggedIndex) -> Bool { a.offset < b.offset }
+}
+
+private struct TaggedCollection: MutableCollection {
+    typealias Index = TaggedIndex
+    var storage: [Int]
+    var startIndex: TaggedIndex { TaggedIndex(offset: 0) }
+    var endIndex: TaggedIndex { TaggedIndex(offset: storage.count) }
+    func index(after i: TaggedIndex) -> TaggedIndex { TaggedIndex(offset: i.offset + 1) }
+    subscript(position: TaggedIndex) -> Int {
+        get { storage[position.offset] }
+        set { storage[position.offset] = newValue }
+    }
+}
+
+@MainActor private struct DefaultCoordinatorView: NSViewRepresentable {
+    func makeNSView(context: NSViewRepresentableContext<DefaultCoordinatorView>) -> NSView {
+        _ = context.coordinator
+        return NSView()
+    }
+    func updateNSView(
+        _ nsView: NSView, context: NSViewRepresentableContext<DefaultCoordinatorView>
+    ) {}
+}
+
+@MainActor private struct DefaultCoordinatorViewController: NSViewControllerRepresentable {
+    func makeNSViewController(
+        context: NSViewControllerRepresentableContext<DefaultCoordinatorViewController>
+    ) -> NSViewController {
+        _ = context.coordinator
+        return NSViewController()
+    }
+    func updateNSViewController(
+        _ viewController: NSViewController,
+        context: NSViewControllerRepresentableContext<DefaultCoordinatorViewController>
+    ) {}
 }
 
 private struct MacroStateView: View {

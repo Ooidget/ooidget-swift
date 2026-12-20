@@ -2,160 +2,124 @@ import Foundation
 import OoidgetAppKit
 
 extension Table {
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, nil, nil, columns()._columns)
     }
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type, selection: Binding<Value.ID?>,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
     }
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type, selection: Binding<Set<Value.ID>>,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
     }
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type, columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, nil, nil, columns()._columns)
     }
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type, selection: Binding<Value.ID?>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
     }
-    public init<C: TableColumnContent, R: TableRowContent>(
+    public init(
         of valueType: Value.Type, selection: Binding<Set<Value.ID>>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Never> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never, R.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) {
         self.init(rows()._allRowValues, List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(rows()._allRowValues, nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type, sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(rows()._allRowValues, nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type = Value.self, sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(rows()._allRowValues, nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.one(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.several(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.one(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.several(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type = Value.self, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.one(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
     }
-    public init<Sort: SortComparator, C: TableColumnContent, R: TableRowContent>(
+    public init<Sort>(
         of valueType: Value.Type = Value.self, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value, Sort> columns: () -> C,
-        @TableRowBuilder<Value> rows: () -> R
-    )
-    where
-        Sort.Compared == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        R.TableRowValue == Value
-    {
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns,
+        @TableRowBuilder<Value> rows: () -> Rows
+    ) where Sort: SortComparator, Columns.TableRowValue == Sort.Compared {
         self.init(
             rows()._allRowValues, List<Value.ID, EmptyView>.several(selection), Self.keyPathSortOrder(sortOrder),
             columns()._columns)
@@ -163,63 +127,73 @@ extension Table {
 }
 
 extension Table {
-    public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>,
+    public init<Data>(
+        _ data: Data, children: KeyPath<Value, Data?>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns
+    )
+    where
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Columns.TableRowValue == Data.Element
+    {
         self.init(Self.flatTree(data, children: children), nil, nil, columns()._columns)
     }
-    public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>, selection: Binding<Value.ID?>,
+    public init<Data>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Value.ID?>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns
+    )
+    where
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Columns.TableRowValue == Data.Element
+    {
         self.init(
             Self.flatTree(data, children: children), List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
     }
-    public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>, selection: Binding<Set<Value.ID>>,
+    public init<Data>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Set<Value.ID>>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        @TableColumnBuilder<Value, Never> columns: () -> Columns
+    )
+    where
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Columns.TableRowValue == Data.Element
+    {
         self.init(
             Self.flatTree(data, children: children), List<Value.ID, EmptyView>.several(selection), nil,
             columns()._columns)
     }
-    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>, sortOrder: Binding<[Sort]>,
+    public init<Data, Sort>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Sort> columns: () -> C
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns
     )
     where
-        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        Sort.Compared == Value
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Sort: SortComparator,
+        Columns.TableRowValue == Data.Element, Data.Element == Sort.Compared
     {
         self.init(
             Self.flatTree(data, children: children), nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
-    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
+    public init<Data, Sort>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Sort> columns: () -> C
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns
     )
     where
-        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        Sort.Compared == Value
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Sort: SortComparator,
+        Columns.TableRowValue == Data.Element, Data.Element == Sort.Compared
     {
         self.init(
             Self.flatTree(data, children: children), List<Value.ID, EmptyView>.one(selection),
             Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
-    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
-        _ data: D, children: KeyPath<D.Element, D?>, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
+    public init<Data, Sort>(
+        _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<Set<Value.ID>>,
+        sortOrder: Binding<[Sort]>,
         columnCustomization: Binding<TableColumnCustomization<Value>>? = nil,
-        @TableColumnBuilder<Value, Sort> columns: () -> C
+        @TableColumnBuilder<Value, Sort> columns: () -> Columns
     )
     where
-        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
-        Sort.Compared == Value
+        Rows == TableOutlineGroupContent<Data>, Data: RandomAccessCollection, Sort: SortComparator,
+        Columns.TableRowValue == Data.Element, Data.Element == Sort.Compared
     {
         self.init(
             Self.flatTree(data, children: children), List<Value.ID, EmptyView>.several(selection),

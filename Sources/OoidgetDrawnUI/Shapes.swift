@@ -6,7 +6,7 @@ public enum RoundedCornerStyle: Sendable { case circular, continuous }
 
 /// An outline in the box it is given. The adapter draws rounded rectangles directly, and any other path through the draw
 /// list.
-public protocol Shape: Sendable, View {
+public protocol Shape: Sendable, Animatable, View {
     func path(in rect: CGRect) -> Path
     /// The corner radius of a rounded rectangle, which the adapter draws without a path; negative for any other shape.
     var _cornerRadius: CGFloat { get }
