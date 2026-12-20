@@ -64,3 +64,7 @@ open class NSUserActivity {
     public var userInfo: [AnyHashable: Any]?
     public init() {}
 }
+
+@MainActor open class NSAnimationContext {
+    public init() {}
+}

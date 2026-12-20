@@ -290,3 +290,17 @@ extension PaintCanvas {
         if !drawing.stroked.isEmpty { painter.stroke(place(drawing.stroked), paint, width: placed.line) }
     }
 }
+
+extension Symbols {
+    public protocol SymbolEffect {}
+    public protocol TransitionSymbolEffect {}
+    public protocol ContentTransitionSymbolEffect {}
+    public struct WiggleSymbolEffect: Symbols.SymbolEffect, Symbols.TransitionSymbolEffect,
+        Symbols.ContentTransitionSymbolEffect
+    {
+        public init() {}
+        public func custom(angle: Angle) -> WiggleSymbolEffect { self }
+    }
+}
+extension SymbolEffect: Symbols.SymbolEffect, Symbols.TransitionSymbolEffect, Symbols.ContentTransitionSymbolEffect {}
+public typealias WiggleSymbolEffect = Symbols.WiggleSymbolEffect

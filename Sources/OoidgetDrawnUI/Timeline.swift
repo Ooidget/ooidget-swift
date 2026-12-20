@@ -30,28 +30,48 @@ extension TimelineSchedule where Self == AnimationTimelineSchedule {
 
 /// Entries at a fixed interval from a start date.
 public struct PeriodicTimelineSchedule: TimelineSchedule {
-    public typealias Entries = [Date]
+    public struct Entries: Sequence, IteratorProtocol {
+        public typealias Element = Date
+        public typealias Iterator = Entries
+        var dates: [Date]
+        var index = 0
+        public mutating func next() -> Date? {
+            guard index < dates.count else { return nil }
+            defer { index += 1 }
+            return dates[index]
+        }
+    }
     let start: Date
     let interval: TimeInterval
     public init(from startDate: Date, by interval: TimeInterval) {
         start = startDate
         self.interval = max(interval, 1.0 / 60)
     }
-    public func entries(from startDate: Date, mode: Mode) -> [Date] {
+    public func entries(from startDate: Date, mode: Mode) -> Entries {
         let step = max(interval, 1.0 / 60)
-        return (0..<60).map { start.addingTimeInterval(Double($0) * step) }
+        return Entries(dates: (0..<60).map { start.addingTimeInterval(Double($0) * step) })
     }
 }
 
 /// Entries every minute, on the minute.
 public struct EveryMinuteTimelineSchedule: TimelineSchedule {
-    public typealias Entries = [Date]
+    public struct Entries: Sequence, IteratorProtocol {
+        public typealias Element = Date
+        public typealias Iterator = Entries
+        var dates: [Date]
+        var index = 0
+        public mutating func next() -> Date? {
+            guard index < dates.count else { return nil }
+            defer { index += 1 }
+            return dates[index]
+        }
+    }
     public init() {}
-    public func entries(from startDate: Date, mode: Mode) -> [Date] {
+    public func entries(from startDate: Date, mode: Mode) -> Entries {
         let calendar = Calendar.current
         let second = calendar.component(.second, from: startDate)
         let first = startDate.addingTimeInterval(TimeInterval(60 - second))
-        return (0..<60).map { first.addingTimeInterval(Double($0) * 60) }
+        return Entries(dates: (0..<60).map { first.addingTimeInterval(Double($0) * 60) })
     }
 }
 
@@ -67,14 +87,24 @@ public struct ExplicitTimelineSchedule: TimelineSchedule {
 
 /// Entries at the frames of an animation (the start date alone is drawn here).
 public struct AnimationTimelineSchedule: TimelineSchedule {
-    public typealias Entries = [Date]
+    public struct Entries: Sequence, IteratorProtocol {
+        public typealias Element = Date
+        public typealias Iterator = Entries
+        var dates: [Date]
+        var index = 0
+        public mutating func next() -> Date? {
+            guard index < dates.count else { return nil }
+            defer { index += 1 }
+            return dates[index]
+        }
+    }
     let minimumInterval: Double?
     let paused: Bool
     public init(minimumInterval: Double? = nil, paused: Bool = false) {
         self.minimumInterval = minimumInterval
         self.paused = paused
     }
-    public func entries(from startDate: Date, mode: Mode) -> [Date] { [startDate] }
+    public func entries(from startDate: Date, mode: Mode) -> Entries { Entries(dates: [startDate]) }
 }
 
 /// The context a timeline view's content is made in: the date, and how fast it is going.

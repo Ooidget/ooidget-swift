@@ -1909,6 +1909,91 @@ private struct FormattedField: View {
         #expect((hostingMenu.copy() as? NSHostingMenu<Text>) != nil)
     }
 
+    private enum TestAnimationStateKey: AnimationStateKey { static var defaultValue: Int { 0 } }
+
+    @Test func h8AnimationTypesAndModifiersWork() throws {
+        let interpolated = CGFloat(1).interpolated(towards: 3, amount: 0.5)
+        #expect(interpolated == 2 && CGFloat(2).scaled(by: 2) == 4)
+        var empty = EmptyAnimatableData()
+        empty += EmptyAnimatableData()
+        empty -= EmptyAnimatableData()
+        var pair = AnimatablePair(CGFloat(1), CGFloat(2))
+        pair += AnimatablePair(CGFloat(1), CGFloat(1))
+        pair -= AnimatablePair(CGFloat(0), CGFloat(1))
+        #expect(pair.first == 2 && pair.second == 2)
+        let customAnimation = PlaceholderCustomAnimation()
+        let animation = Animation(customAnimation)
+        #expect(animation.base is PlaceholderCustomAnimation)
+        var state = AnimationState<CGFloat>()
+        state[TestAnimationStateKey.self] = 3
+        #expect(state[TestAnimationStateKey.self] == 0)
+        _ = BlurReplaceTransition.Configuration.downUp
+        _ = BlurReplaceTransition.Configuration.upUp
+        let transition = ContentTransition.symbolEffect(SymbolEffect(), options: .default)
+        _ = transition
+        let config = EmptyMatchedTransitionSourceConfiguration()
+            .background(.blue)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .shadow(radius: 2)
+        _ = config
+        let phase = PhaseAnimator([1, 2]) { value in
+            Text("Phase \(value)")
+        }
+        #expect(try Driven(phase, size: CGSize(width: 120, height: 40)).texts.contains("Phase 1"))
+        let symbolTransition = SymbolEffectTransition(effect: SymbolEffect(), options: .default)
+        #expect(SymbolEffectTransition.properties == TransitionProperties())
+        let _: any Transition = symbolTransition
+        let view = Text("Base")
+            .animation(nil)
+            .animation(nil) { content in content }
+            .geometryGroup()
+            .symbolEffectsRemoved()
+            .symbolVariableValueMode(.draw)
+            .matchedTransitionSource(id: "id", in: Namespace().wrappedValue)
+            .matchedTransitionSource(id: "id2", in: Namespace().wrappedValue) { config in
+                config.background(.red)
+            }
+            .phaseAnimator([1, 2]) { _, phase in
+                Text("Phase \(phase)")
+            }
+            .transaction { _ in }
+        let _: any View = view
+        let keyframes = KeyframeAnimator(initialValue: 0.0, trigger: 1) { value in
+            Text("Value \(value)")
+        } keyframes: { _ in
+            MoveKeyframe<Double>(1)
+        }
+        let _: any View = keyframes
+        let withAnimationResult = withAnimation(nil, completionCriteria: .removed) {
+            42
+        } completion: {
+        }
+        #expect(withAnimationResult == 42)
+        var changed = false
+        NSAnimationContext.animate(animation, changes: { changed = true })
+        #expect(changed)
+        let style = LinearProgressViewStyle(tint: .blue)
+        _ = style
+        struct AnimatableModifierExample: ViewModifier {
+            var animatableData: CGFloat
+            func body(content: Content) -> some View { content }
+        }
+        let modifier = AnimatableModifierExample(animatableData: 1)
+        _ = modifier.animation(nil).transaction { _ in }
+        let schedule = PeriodicTimelineSchedule(from: Date(), by: 1)
+        var entries = schedule.entries(from: Date(), mode: .normal)
+        #expect(entries.next() != nil)
+        let _: PeriodicTimelineSchedule.Entries.Element = Date()
+        let _: PeriodicTimelineSchedule.Entries.Iterator = entries
+        let every = EveryMinuteTimelineSchedule()
+        var minuteEntries = every.entries(from: Date(), mode: .normal)
+        #expect(minuteEntries.next() != nil)
+        let animationSchedule = AnimationTimelineSchedule()
+        var animationEntries = animationSchedule.entries(from: Date(), mode: .normal)
+        #expect(animationEntries.next() != nil)
+        _ = WiggleSymbolEffect().custom(angle: .degrees(5))
+    }
+
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {

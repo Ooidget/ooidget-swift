@@ -2,7 +2,7 @@ import Foundation
 import OoidgetCoreGraphics
 
 /// The motion a transition applies.
-public struct TransitionProperties: Sendable {
+public struct TransitionProperties: Equatable, Sendable {
     public var hasMotion: Bool
     public init(hasMotion: Bool = false) { self.hasMotion = hasMotion }
 }
