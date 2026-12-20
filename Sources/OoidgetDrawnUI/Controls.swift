@@ -117,25 +117,25 @@ public struct Slider<Label: View, ValueLabel: View>: Primitive {
 extension Slider where ValueLabel == EmptyView {
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: label())
     }
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: label())
     }
     @_disfavoredOverload public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: label())
     }
     @_disfavoredOverload public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: label())
     }
@@ -143,13 +143,13 @@ extension Slider where ValueLabel == EmptyView {
 extension Slider where Label == EmptyView, ValueLabel == EmptyView {
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: nil, editing: onEditingChanged, label: EmptyView())
     }
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(value: value, range: bounds, step: step, editing: onEditingChanged, label: EmptyView())
     }
@@ -158,7 +158,7 @@ extension Slider {
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
         @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(
             value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
@@ -167,7 +167,7 @@ extension Slider {
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
         @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(
             value: value, range: bounds, step: step, editing: onEditingChanged, label: label(),
@@ -175,7 +175,7 @@ extension Slider {
     }
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V> = 0...1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, minimumValueLabel: ValueLabel,
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, minimumValueLabel: ValueLabel,
         maximumValueLabel: ValueLabel, @ViewBuilder label: () -> Label
     ) where V.Stride: BinaryFloatingPoint {
         self.init(
@@ -184,7 +184,7 @@ extension Slider {
     }
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, minimumValueLabel: ValueLabel,
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, minimumValueLabel: ValueLabel,
         maximumValueLabel: ValueLabel, @ViewBuilder label: () -> Label
     ) where V.Stride: BinaryFloatingPoint {
         self.init(
@@ -213,12 +213,12 @@ public struct Stepper<Label: View>: View {
     public init(
         onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?, @ViewBuilder label: () -> Label
     ) {
-        self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: nil, label: label)
+        self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: { _ in }, label: label)
     }
     @_disfavoredOverload
     public init(
         onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label
     ) {
         increment = onIncrement
         decrement = onDecrement
@@ -227,14 +227,14 @@ public struct Stepper<Label: View>: View {
     }
     public init(
         label: Label, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) { label }
     }
     @_disfavoredOverload
     public init<V: Strideable>(
         value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label
     ) {
         self.init(
             onIncrement: { value.wrappedValue = min(value.wrappedValue.advanced(by: step), range.upperBound) },
@@ -243,14 +243,14 @@ public struct Stepper<Label: View>: View {
     }
     public init<V: Strideable>(
         value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged, label: label)
     }
 
     @_disfavoredOverload
     public init<V: Strideable>(
-        value: Binding<V>, step: V.Stride = 1, onEditingChanged: (@MainActor (Bool) -> Void)? = nil,
+        value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in },
         @ViewBuilder label: () -> Label
     ) {
         self.init(
@@ -260,7 +260,7 @@ public struct Stepper<Label: View>: View {
     }
     public init<V: Strideable>(
         value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(value: value, step: step, onEditingChanged: onEditingChanged, label: label)
     }
@@ -332,13 +332,14 @@ private struct StepperArrow: Shape {
 }
 extension Stepper where Label == Text {
     public init<S: StringProtocol, V: Strideable>(
-        _ title: S, value: Binding<V>, step: V.Stride = 1, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        _ title: S, value: Binding<V>, step: V.Stride = 1,
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(value: value, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
     public init<S: StringProtocol>(
         _ title: S, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) {
             Text(title)
@@ -346,19 +347,19 @@ extension Stepper where Label == Text {
     }
     public init<S: StringProtocol, V: Strideable>(
         _ title: S, value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
     @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
         _ title: S, value: Binding<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F,
-        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
         self.init(value: value, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
     @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
         _ title: S, value: Binding<F.FormatInput>, in range: ClosedRange<F.FormatInput>,
-        step: F.FormatInput.Stride = 1, format: F, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        step: F.FormatInput.Stride = 1, format: F, onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
         self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
@@ -368,13 +369,13 @@ extension Stepper {
     /// (the value is shown by its label or not at all here: the format is kept for the API, not drawn)
     public init<F: ParseableFormatStyle>(
         value: Binding<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F,
-        @ViewBuilder label: () -> Label, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        @ViewBuilder label: () -> Label, onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
         self.init(value: value, step: step, onEditingChanged: onEditingChanged, label: label)
     }
     public init<F: ParseableFormatStyle>(
         value: Binding<F.FormatInput>, in range: ClosedRange<F.FormatInput>, step: F.FormatInput.Stride = 1,
-        format: F, @ViewBuilder label: () -> Label, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+        format: F, @ViewBuilder label: () -> Label, onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
         self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged, label: label)
     }
