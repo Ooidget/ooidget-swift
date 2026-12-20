@@ -246,16 +246,14 @@ extension View {
 
 /// Glass-edged buttons: drawn as the bordered ones.
 public struct GlassButtonStyle: PrimitiveButtonStyle {
-    public typealias Body = EmptyView
     public init() {}
     public init(_ glass: Glass) { self.init() }
     public var _kind: ButtonKind { .bordered }
 }
 public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
-    public typealias Body = EmptyView
     public init() {}
     public var _kind: ButtonKind { .prominent }
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle {
     public static var glass: GlassButtonStyle { .init() }
@@ -290,9 +288,9 @@ public struct DefaultGlassEffectShape: Animatable, Shape, Sendable {
 extension View {
     public func backgroundExtensionEffect() -> some View { backgroundExtensionEffect(isEnabled: true) }
     public func backgroundExtensionEffect(isEnabled: Bool) -> some View { self }
-    public func glassEffectID<T: Hashable & Sendable>(_ id: T?, in namespace: Namespace.ID) -> some View { self }
+    public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View { self }
     public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { self }
-    public func glassEffectUnion<T: Hashable & Sendable>(id: T?, namespace: Namespace.ID) -> some View { self }
+    public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View { self }
     public func luminanceToAlpha() -> some View { self }
     public func materialActiveAppearance(_ appearance: MaterialActiveAppearance) -> some View {
         environment(changing: { $0.materialActiveAppearance = appearance })

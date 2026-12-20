@@ -159,10 +159,10 @@ extension PickerStyle where Self == TabsPickerStyle {
 public struct SwitchToggleStyleWithTint: View { public var body: some View { EmptyView() } }
 
 extension ControlGroup {
-    public init<C: View>(
-        @ViewBuilder content: () -> C, @ViewBuilder label: () -> some View
-    ) where Content == LabeledControlGroupContent<C, Text> {
-        self.content = LabeledControlGroupContent(content: content(), label: Text(""))
+    public init<C: View, L: View>(
+        @ViewBuilder content: () -> C, @ViewBuilder label: () -> L
+    ) where Content == LabeledControlGroupContent<C, L> {
+        self.content = LabeledControlGroupContent(content: content(), label: label())
     }
 }
 extension ControlGroup {
@@ -197,41 +197,41 @@ extension ControlGroup {
 }
 
 extension DefaultToggleStyle {
-    public func makeBody(configuration: ToggleStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension DefaultMenuStyle {
-    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension ButtonMenuStyle {
-    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension BorderlessButtonMenuStyle {
     public init(showsMenuIndicator: Bool) {}
-    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension BorderedButtonMenuStyle {
-    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension DefaultButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension PlainButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension BorderedButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension BorderedProminentButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension BorderlessButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension LinkButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension GlassButtonStyle {
-    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle {
     public static func glass(_ glass: Glass) -> Self { .init() }

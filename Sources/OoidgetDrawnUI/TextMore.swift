@@ -139,10 +139,7 @@ public struct DefaultShareLinkLabel: View {
 /// A text editor's plain look.
 public struct PlainTextEditorStyle: TextEditorStyle {
     public init() {}
-    public struct Body: View {
-        public var body: some View { EmptyView() }
-    }
-    public func makeBody(configuration: Configuration) -> Body { Body() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 
 /// A text editor's automatic look.

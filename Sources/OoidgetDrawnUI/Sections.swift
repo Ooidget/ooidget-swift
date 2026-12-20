@@ -327,11 +327,17 @@ final class GroupedNode: Node {
     }
 }
 
-public struct LabeledContent<Label: View, Content: View>: Primitive {
+@MainActor public struct LabeledContent<Label, Content> {
     let label: Label
     let content: Content
     var dimsContent = false
+}
 
+extension LabeledContent: View where Label: View, Content: View {
+    public var body: Never { fatalError("LabeledContent is drawn by the adapter and has no body") }
+}
+
+extension LabeledContent: Primitive where Label: View, Content: View {
     public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         self.content = content()
         self.label = label()
@@ -361,7 +367,7 @@ extension LabeledContent where Label == Text, Content == Text {
         dimsContent = true
     }
 }
-extension LabeledContent where Label == Text {
+extension LabeledContent where Label == Text, Content: View {
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
         self.init(content: content, label: { Text(title) })
     }

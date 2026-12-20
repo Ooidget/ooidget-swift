@@ -213,7 +213,7 @@ final class SegmentedNode: Node {
     }
 }
 
-extension Picker {
+extension PickerRenderer {
     /// The picker as segments, of the parts of its content that have a tag.
     func segments(_ parts: [Node]) -> [Segment] {
         let selection = selection

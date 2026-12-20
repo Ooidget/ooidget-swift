@@ -1,7 +1,14 @@
 public import Foundation
 import OoidgetCoreGraphics
 
-public enum ButtonRole: Sendable { case destructive, cancel }
+public struct ButtonRole: Equatable, Hashable, Sendable {
+    let value: Int
+    private init(_ value: Int) { self.value = value }
+    public static let destructive = ButtonRole(0)
+    public static let cancel = ButtonRole(1)
+    public static let close = ButtonRole(1)
+    public static let confirm = ButtonRole(0)
+}
 
 public struct KeyboardShortcut: Sendable, Equatable, Hashable {
     public struct Localization: Equatable, Hashable, Sendable {
@@ -94,7 +101,6 @@ public struct ButtonStyleConfiguration {
 /// The outline of a bordered or glass button.
 public struct ButtonBorderShape: Equatable, Sendable, InsettableShape, Animatable {
     public typealias AnimatableData = EmptyAnimatableData
-    public typealias InsetShape = ButtonBorderShape
     enum Kind: Equatable {
         case automatic, capsule, circle
         /// With no radius, the system's.
@@ -127,7 +133,7 @@ public struct ButtonBorderShape: Equatable, Sendable, InsettableShape, Animatabl
         default: RoundedRectangle(cornerRadius: _cornerRadius).path(in: rect)
         }
     }
-    public func inset(by amount: CGFloat) -> ButtonBorderShape { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 
 extension View {

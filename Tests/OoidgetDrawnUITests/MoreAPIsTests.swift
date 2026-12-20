@@ -1628,7 +1628,11 @@ private struct ConcatNonModifier {}
     }
 
     @Test func pickerAndToggleSourcesAndImagesWork() throws {
+        struct PickerSource {
+            let binding: Binding<Int>
+        }
         let bindings = [Binding.constant(true), Binding.constant(false)]
+        let pickerRows = [PickerSource(binding: .constant(1))]
         let toggle = Toggle(LocalizedStringKey("Toggle"), sources: bindings, isOn: \.self)
         let toggleLabel = Toggle(sources: bindings, isOn: \.self) { Text("Label") }
         let toggleImage = Toggle(LocalizedStringKey("Image"), image: ImageResource(name: "star"), isOn: .constant(true))
@@ -1637,26 +1641,68 @@ private struct ConcatNonModifier {}
             LocalizedStringKey("Image"), image: ImageResource(name: "star"), sources: bindings, isOn: \.self)
         _ = (toggle, toggleLabel, toggleImage, toggleSystemImage, toggleImageSources)
         let picker = Picker(LocalizedStringKey("Pick"), selection: .constant(true)) { Text("One") }
+        let pickerString = Picker("Pick", selection: .constant(true)) { Text("One") }
+        let pickerResource = Picker(LocalizedStringResource("Pick"), selection: .constant(true)) { Text("One") }
+        let pickerText = Picker(Text("Pick"), selection: .constant(true)) { Text("One") }
         let pickerCurrent = Picker(LocalizedStringKey("Pick"), selection: .constant(1)) {
             Text("One")
+        } currentValueLabel: {
+            Text("One")
+        }
+        let pickerLabelCurrent = Picker(selection: .constant(1)) {
+            Text("One")
+        } label: {
+            Text("Pick")
         } currentValueLabel: {
             Text("One")
         }
         let pickerSystemImage = Picker(LocalizedStringKey("Pick"), systemImage: "star", selection: .constant(1)) {
             Text("One")
         }
+        let pickerSystemImageCurrent = Picker(
+            LocalizedStringKey("Pick"), systemImage: "star", selection: .constant(1),
+            content: { Text("One") }, currentValueLabel: { Text("One") })
         let pickerImage = Picker(
             LocalizedStringKey("Pick"), image: ImageResource(name: "star"), selection: .constant(1)
+        ) {
+            Text("One")
+        }
+        let pickerImageResource = Picker(
+            LocalizedStringResource("Pick"), image: ImageResource(name: "star"), selection: .constant(1)
         ) {
             Text("One")
         }
         let pickerSources = Picker(LocalizedStringKey("Pick"), sources: bindings, selection: \.self) {
             Text("On")
         }
+        let pickerSourcesCurrent = Picker(
+            LocalizedStringKey("Pick"), sources: bindings, selection: \.self,
+            content: { Text("On") }, currentValueLabel: { Text("On") })
         let pickerLabel = Picker(selection: .constant(1), label: Text("Label")) { Text("One") }
-        _ = (picker, pickerCurrent, pickerSystemImage, pickerImage, pickerSources, pickerLabel)
+        let pickerCustom = Picker(sources: pickerRows, selection: \.binding) {
+            Text("One").tag(1)
+        } label: {
+            Text("Row")
+        }
+        let pickerCustomCurrent = Picker(
+            sources: pickerRows, selection: \.binding, content: { Text("One").tag(1) },
+            label: { Text("Row") }, currentValueLabel: { Text("One") })
+        let pickerImageSources = Picker(
+            LocalizedStringKey("Pick"), image: ImageResource(name: "star"), sources: bindings, selection: \.self
+        ) {
+            Text("On")
+        }
+        let typedPicker: Picker<Text, Int, Text> = pickerLabel
+        let typedIconPicker: Picker<OoidgetDrawnUI.Label<Text, Image>, Int, Text> = pickerSystemImage
+        _ = (
+            picker, pickerString, pickerResource, pickerText, pickerCurrent, pickerLabelCurrent, pickerSystemImage,
+            pickerSystemImageCurrent, pickerImage, pickerImageResource, pickerSources, pickerSourcesCurrent,
+            pickerLabel, pickerCustom, pickerCustomCurrent, pickerImageSources, typedPicker, typedIconPicker
+        )
         let driven = try Driven(picker.frame(width: 120, height: 40), size: CGSize(width: 140, height: 60))
         #expect(driven.texts.contains("Pick") || driven.texts.contains("One"))
+        let customDriven = try Driven(pickerCustom.frame(width: 120, height: 40), size: CGSize(width: 160, height: 60))
+        #expect(customDriven.texts.contains("Row") || customDriven.texts.contains("One"))
     }
 
     @Test func controlGroupStylesAndButtonStylesWork() throws {
@@ -1664,7 +1710,8 @@ private struct ConcatNonModifier {}
         let groupImage = ControlGroup("Image", image: ImageResource(name: "star")) { Text("Group") }
         let groupSystemImage = ControlGroup("System", systemImage: "star") { Text("Group") }
         let groupLabel = ControlGroup(content: { Text("Group") }, label: { Text("Label") })
-        _ = (group, groupImage, groupSystemImage, groupLabel)
+        let groupCustomLabel = ControlGroup(content: { Text("Group") }, label: { Image(systemName: "star") })
+        _ = (group, groupImage, groupSystemImage, groupLabel, groupCustomLabel)
         _ = DefaultToggleStyle().makeBody(
             configuration: ToggleStyleConfiguration(isOn: .constant(true), label: .init(view: AnyView(Text("T")))))
         _ = DefaultMenuStyle().makeBody(configuration: MenuStyleConfiguration())
@@ -2254,6 +2301,8 @@ private struct ConcatNonModifier {}
 
     @Test func h4ControlsAndStylesWork() throws {
         #expect(ButtonRole.close == .cancel && ButtonRole.confirm == .destructive)
+        #expect(ButtonRole.destructive != .cancel && ButtonRole.cancel == ButtonRole.close)
+        #expect(Set([ButtonRole.destructive, .cancel, .confirm, .close]).count == 2)
         #expect(ControlSize.allCases.count == 5 && ControlSize.mini < ControlSize.large)
         #expect(ControlSize(NSControl.ControlSize.small) == .small && ControlSize(ControlSize.regular) == .regular)
         _ = AccessoryBarActionButtonStyle().makeBody(
@@ -2924,8 +2973,7 @@ private struct ConcatNonModifier {}
             return
         }
 
-        let _: GlassButtonStyle.Body = EmptyView()
-        let _: GlassProminentButtonStyle.Body = EmptyView()
+        _ = PlainTextEditorStyle().makeBody(configuration: TextEditorStyleConfiguration())
         _ = GlassButtonStyle()
         _ = GlassButtonStyle(.clear)
         _ = GlassButtonStyle().makeBody(
@@ -2939,10 +2987,11 @@ private struct ConcatNonModifier {}
         let _: GlassProminentButtonStyle = .glassProminent
 
         let namespace = Namespace.ID(value: UUID())
+        let glassID: String? = "glass"
         let view = Text("Base")
             .backgroundExtensionEffect()
             .backgroundExtensionEffect(isEnabled: false)
-            .glassEffectID("glass" as String, in: namespace)
+            .glassEffectID(glassID, in: namespace)
             .glassEffectTransition(.materialize)
             .glassEffectUnion(id: 1, namespace: namespace)
             .luminanceToAlpha()
@@ -3274,24 +3323,24 @@ private struct ConcatNonModifier {}
         let buttonView = try Driven(button, size: CGSize(width: 160, height: 80))
         #expect(buttonView.texts.contains("button body") && buttonView.texts.contains("ButtonLabel"))
 
-        let _: EmptyView = DefaultMenuStyle().makeBody(configuration: MenuStyleConfiguration())
-        let _: EmptyView = ButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
-        let _: EmptyView = BorderedButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
-        let _: EmptyView = BorderlessButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
-        let _: EmptyView = DefaultToggleStyle().makeBody(configuration: toggleConfiguration)
-        let _: EmptyView = ButtonToggleStyle().makeBody(configuration: toggleConfiguration)
-        let _: EmptyView = CheckboxToggleStyle().makeBody(configuration: toggleConfiguration)
-        let _: EmptyView = SwitchToggleStyle().makeBody(configuration: toggleConfiguration)
-        let _: EmptyView = DefaultButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = PlainButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = BorderedButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = BorderedProminentButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = BorderlessButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = LinkButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = AccessoryBarButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = AccessoryBarActionButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = GlassButtonStyle().makeBody(configuration: buttonConfiguration)
-        let _: EmptyView = GlassProminentButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = DefaultMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = ButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = BorderedButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = BorderlessButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = DefaultToggleStyle().makeBody(configuration: toggleConfiguration)
+        _ = ButtonToggleStyle().makeBody(configuration: toggleConfiguration)
+        _ = CheckboxToggleStyle().makeBody(configuration: toggleConfiguration)
+        _ = SwitchToggleStyle().makeBody(configuration: toggleConfiguration)
+        _ = DefaultButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = PlainButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = BorderedButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = BorderedProminentButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = BorderlessButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = LinkButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = AccessoryBarButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = AccessoryBarActionButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = GlassButtonStyle().makeBody(configuration: buttonConfiguration)
+        _ = GlassProminentButtonStyle().makeBody(configuration: buttonConfiguration)
     }
 
     @Test func macroDeclarationsLeaveTheNamesUsable() throws {

@@ -240,26 +240,22 @@ final class PopupNode: Node {
     }
 }
 
-public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
-    let title: String
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View {
+    let label: Label
     let selection: Binding<SelectionValue>
     let content: Content
-    /// A label made of views, whose words stand for the title.
-    var labelView: AnyView?
-    public init<L: View>(
-        selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> L
-    ) {
-        title = ""
-        self.selection = selection
-        self.content = content()
-        labelView = AnyView(label())
+
+    public var body: some View {
+        PickerRenderer(label: label, selection: selection, content: content)
     }
-    public init<S: StringProtocol>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content)
-    {
-        self.title = String(title)
-        self.selection = selection
-        self.content = content()
-    }
+}
+
+/// Draws a picker: as the control its style asks for, with its label.
+struct PickerRenderer<Label: View, SelectionValue: Hashable, Content: View>: Primitive {
+    let label: Label
+    let selection: Binding<SelectionValue>
+    let content: Content
+
     func nodes(_ context: Context) -> [Node] {
         let collects = context.environment.collectsItems
         let inner = context.child("content").with {
@@ -271,9 +267,9 @@ public struct Picker<SelectionValue: Hashable, Content: View>: Primitive {
         }
         let parts = inner.resolve(content)
         let selection = selection
-        let named = labelView.map { context.child("label").with { $0.collectsItems = false }.resolve($0) }
-        let title = named.map { $0.map(\.words).filter { !$0.isEmpty }.joined(separator: " ") } ?? title
-        let untitled = named?.isEmpty == true
+        let named = context.child("label").with { $0.collectsItems = false }.resolve(label)
+        let title = named.map(\.words).filter { !$0.isEmpty }.joined(separator: " ")
+        let untitled = named.isEmpty
         if collects { return menuNodes(options(parts, context.environment), title: title, context.environment) }
         if context.environment.segmentedPickers {
             var own = context.environment

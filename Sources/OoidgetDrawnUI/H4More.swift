@@ -4,11 +4,6 @@ import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
 
-extension ButtonRole {
-    public static var close: ButtonRole { .cancel }
-    public static var confirm: ButtonRole { .destructive }
-}
-
 extension ControlSize: CaseIterable, Comparable {
     public typealias AllCases = [ControlSize]
     public static var allCases: [ControlSize] { [.mini, .small, .regular, .large, .extraLarge] }
@@ -43,27 +38,11 @@ extension ControlSize: CaseIterable, Comparable {
 }
 
 extension AccessoryBarActionButtonStyle {
-    public typealias Body = EmptyView
-    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension AccessoryBarButtonStyle {
-    public typealias Body = EmptyView
-    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
-extension BorderedButtonMenuStyle { public typealias Body = EmptyView }
-extension BorderlessButtonMenuStyle { public typealias Body = EmptyView }
-extension ButtonMenuStyle { public typealias Body = EmptyView }
-extension DefaultMenuStyle { public typealias Body = EmptyView }
-extension BorderedButtonStyle { public typealias Body = EmptyView }
-extension BorderedProminentButtonStyle { public typealias Body = EmptyView }
-extension BorderlessButtonStyle { public typealias Body = EmptyView }
-extension DefaultButtonStyle { public typealias Body = EmptyView }
-extension LinkButtonStyle { public typealias Body = EmptyView }
-extension PlainButtonStyle { public typealias Body = EmptyView }
-extension ButtonToggleStyle { public typealias Body = EmptyView }
-extension CheckboxToggleStyle { public typealias Body = EmptyView }
-extension DefaultToggleStyle { public typealias Body = EmptyView }
-extension SwitchToggleStyle { public typealias Body = EmptyView }
 
 public struct AutomaticLabeledContentStyle: LabeledContentStyle {
     public init() {}
