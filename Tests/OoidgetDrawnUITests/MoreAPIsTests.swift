@@ -3050,6 +3050,31 @@ private struct ConcatNonModifier {}
         let _: EmptyView = GlassProminentButtonStyle().makeBody(configuration: buttonConfiguration)
     }
 
+    @Test func macroDeclarationsLeaveTheNamesUsable() throws {
+        let state: State<Int> = State(wrappedValue: 1)
+        #expect(state.wrappedValue == 1)
+        #expect(state.projectedValue.wrappedValue == 1)
+        let initial: State<Int> = State(initialValue: 2)
+        #expect(initial.wrappedValue == 2)
+        let shown = try Driven(MacroStateView(), size: CGSize(width: 120, height: 80))
+        #expect(shown.texts.contains("count 1"))
+
+        let preview = Preview()
+        let trait = PreviewTrait<Preview.ViewTraits>()
+        _ = (preview, trait)
+        let sample = MacroAnimatableSample(value: 3)
+        #expect(sample.animatableData == EmptyAnimatableData())
+    }
+
+}
+
+private struct MacroStateView: View {
+    @State var count = 1
+    var body: some View { Text("count \(count)") }
+}
+
+private struct MacroAnimatableSample: Animatable {
+    var value: CGFloat
 }
 
 private enum SelectionFailure: Error { case empty }
