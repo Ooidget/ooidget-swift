@@ -154,6 +154,15 @@ public struct Transaction: Sendable {
     try Transactions.run(transaction.effective, body)
 }
 
+/// A change to one member of the transaction in force while `body` makes its changes.
+@MainActor public func withTransaction<Result, T>(
+    _ keyPath: WritableKeyPath<Transaction, T>, _ value: T, _ body: () throws -> Result
+) rethrows -> Result {
+    var transaction = Transaction(animation: Transactions.animation)
+    transaction[keyPath: keyPath] = value
+    return try Transactions.run(transaction.effective, body)
+}
+
 /// `.animation(_:value:)`: where the value is not what it was at the last frame, what is under goes by this animation.
 struct Animating<Content: View, Value: Equatable>: Primitive {
     let content: Content

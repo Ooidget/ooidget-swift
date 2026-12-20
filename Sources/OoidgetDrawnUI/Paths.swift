@@ -80,6 +80,10 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
 
     public init(_ path: CGPath) { storage.addPath(path) }
 
+    public init(roundedRect rect: CGRect, cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
+        self = UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style).path(in: rect)
+    }
+
     /// The outline as Core Graphics' (a copy).
     public var cgPath: CGPath {
         let made = CGMutablePath()

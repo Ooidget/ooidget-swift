@@ -70,7 +70,7 @@ public struct Animation: Sendable, Hashable {
     {
         spring(period: response, ratio: dampingFraction)
     }
-    public static func spring(duration: Double = 0.5, bounce: Double = 0) -> Animation {
+    public static func spring(duration: Double = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation {
         spring(period: duration, ratio: ratio(bounce: bounce))
     }
     public static func interpolatingSpring(stiffness: Double, damping: Double) -> Animation {

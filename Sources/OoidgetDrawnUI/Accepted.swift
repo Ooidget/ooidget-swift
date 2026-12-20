@@ -101,13 +101,14 @@ extension View {
 
     public func layoutPriority(_ value: Double) -> some View { wrapped { node, _ in PriorityNode(node, value: value) } }
 
-    public func rotationEffect(_ angle: Angle) -> some View {
+    public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View {
         wrapped { node, context in
             let radians = context.mover("rotation").value(angle.radians)
             return AroundNode(node) { node, rect, canvas in
                 if radians == 0 { return node.place(rect, &canvas) }
                 let (c, s) = (cos(radians), sin(radians))
-                let (x, y) = (Double(rect.midX), Double(rect.midY))
+                let x = Double(rect.minX + rect.width * anchor.x)
+                let y = Double(rect.minY + rect.height * anchor.y)
                 canvas.transformed((c, s, -s, c, x - c * x + s * y, y - s * x - c * y)) { node.place(rect, &$0) }
             }
         }
