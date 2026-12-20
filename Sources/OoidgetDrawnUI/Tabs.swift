@@ -1,27 +1,323 @@
 public import Foundation
 import OoidgetAppKit
 
-/// One tab of a tab view: the view it shows, by the value it is chosen with.
-public struct Tab<Value: Hashable, Content: View>: Primitive {
+/// A tab's place in its tab view, where the system treats it in a way of its own.
+public struct TabRole: Hashable, Sendable {
+    let value: Int
+    public static var search: TabRole { TabRole(value: 0) }
+    public static var prominent: TabRole { TabRole(value: 1) }
+}
+
+/// The label a tab has when it is given only a title (and perhaps a symbol): the tab bar draws both from the tab.
+public struct DefaultTabLabel: View {
+    public init() {}
+    public var body: some View { EmptyView() }
+}
+
+/// One tab of a tab view: the view it shows, by the value it is chosen with, and what the tab bar says of it.
+public struct Tab<Value: Hashable, Content: View, Label: View>: Primitive {
     let title: String
-    let value: Value
+    let icon: String?
+    let role: TabRole?
+    let identity: AnyHashable?
     let content: Content
-    public init<S: StringProtocol>(
-        _ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content
+    let label: Label
+
+    init(
+        title: String = "", icon: String? = nil, role: TabRole? = nil, identity: AnyHashable? = nil,
+        content: Content, label: Label
     ) {
-        self.title = String(title)
-        self.value = value
-        self.content = content()
+        self.title = title
+        self.icon = icon
+        self.role = role
+        self.identity = identity
+        self.content = content
+        self.label = label
     }
-    public init<S: StringProtocol>(_ title: S, value: Value, @ViewBuilder content: () -> Content) {
-        self.title = String(title)
-        self.value = value
-        self.content = content()
-    }
+
     func nodes(_ context: Context) -> [Node] {
         let own = context.child("tab").with { $0.elementsTagViews = false }
+        var words = title
+        if words.isEmpty {
+            words = context.child("label").with { $0.collectsItems = false }.resolve(label).map(\.words)
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        }
         let late = LateNode(path: own.path) { own.single(content) }
-        return [TabNode(late, title: title, value: AnyHashable(value))]
+        return [TabNode(late, title: words, value: identity)]
+    }
+}
+
+extension Tab where Value == Never, Content: View, Label == EmptyView {
+    public init(@ViewBuilder content: () -> Content) {
+        self.init(content: content(), label: EmptyView())
+    }
+}
+extension Tab where Value == Never, Content: View, Label: View {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(content: content(), label: label())
+    }
+}
+extension Tab where Value == Never, Content: View, Label == DefaultTabLabel {
+    public init(role: TabRole?, @ViewBuilder content: () -> Content) {
+        self.init(role: role, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View, Label: View {
+    public init(role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(role: role, content: content(), label: label())
+    }
+}
+extension Tab where Content: View, Label == EmptyView {
+    public init(value: Value, @ViewBuilder content: () -> Content) {
+        self.init(identity: AnyHashable(value), content: content(), label: EmptyView())
+    }
+}
+extension Tab where Content: View, Label == EmptyView {
+    public init<W: Hashable>(value: W, @ViewBuilder content: () -> Content) where Value == W? {
+        self.init(identity: AnyHashable(value as W?), content: content(), label: EmptyView())
+    }
+}
+extension Tab where Content: View, Label: View {
+    public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(identity: AnyHashable(value), content: content(), label: label())
+    }
+}
+extension Tab where Content: View, Label: View {
+    public init<W: Hashable>(value: W, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label)
+    where Value == W? {
+        self.init(identity: AnyHashable(value as W?), content: content(), label: label())
+    }
+}
+extension Tab where Content: View, Label == DefaultTabLabel {
+    public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) {
+        self.init(role: role, identity: AnyHashable(value), content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View, Label == DefaultTabLabel {
+    public init<W: Hashable>(value: W, role: TabRole?, @ViewBuilder content: () -> Content) where Value == W? {
+        self.init(role: role, identity: AnyHashable(value as W?), content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View, Label: View {
+    public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.init(role: role, identity: AnyHashable(value), content: content(), label: label())
+    }
+}
+extension Tab where Content: View, Label: View {
+    public init<W: Hashable>(
+        value: W, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
+    ) where Value == W? {
+        self.init(role: role, identity: AnyHashable(value as W?), content: content(), label: label())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init<S: StringProtocol>(_ title: S, image: String, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(title: String(title), icon: image, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init(_ titleKey: LocalizedStringKey, image: String, @ViewBuilder content: () -> Content)
+    where Label == DefaultTabLabel {
+        self.init(title: titleKey.key, icon: image, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol>(_ title: S, image: String, value: Value, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: image, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init(_ titleKey: LocalizedStringKey, image: String, value: Value, @ViewBuilder content: () -> Content)
+    where Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: image, identity: AnyHashable(value), content: content(), label: DefaultTabLabel()
+        )
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol, W: Hashable>(
+        _ title: S, image: String, value: W, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: image, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<W: Hashable>(
+        _ titleKey: LocalizedStringKey, image: String, value: W, @ViewBuilder content: () -> Content
+    ) where Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: image, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel()
+        )
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init<S: StringProtocol>(_ title: S, image: String, role: TabRole?, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(title: String(title), icon: image, role: role, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init(_ titleKey: LocalizedStringKey, image: String, role: TabRole?, @ViewBuilder content: () -> Content)
+    where Label == DefaultTabLabel {
+        self.init(title: titleKey.key, icon: image, role: role, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol>(
+        _ title: S, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: image, role: role, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init(
+        _ titleKey: LocalizedStringKey, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: image, role: role, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol, W: Hashable>(
+        _ title: S, image: String, value: W, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: image, role: role, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<W: Hashable>(
+        _ titleKey: LocalizedStringKey, image: String, value: W, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: image, role: role, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(title: String(title), icon: systemImage, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content)
+    where Label == DefaultTabLabel {
+        self.init(title: titleKey.key, icon: systemImage, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: systemImage, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content)
+    where Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: systemImage, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol, W: Hashable>(
+        _ title: S, systemImage: String, value: W, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: systemImage, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<W: Hashable>(
+        _ titleKey: LocalizedStringKey, systemImage: String, value: W, @ViewBuilder content: () -> Content
+    ) where Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: systemImage, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init<S: StringProtocol>(_ title: S, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content)
+    where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(title: String(title), icon: systemImage, role: role, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Value == Never, Content: View {
+    public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(title: titleKey.key, icon: systemImage, role: role, content: content(), label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol>(
+        _ title: S, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: systemImage, role: role, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?,
+        @ViewBuilder content: () -> Content
+    ) where Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: systemImage, role: role, identity: AnyHashable(value), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<S: StringProtocol, W: Hashable>(
+        _ title: S, systemImage: String, value: W, role: TabRole?, @ViewBuilder content: () -> Content
+    ) where S: StringProtocol, Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: String(title), icon: systemImage, role: role, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+extension Tab where Content: View {
+    public init<W: Hashable>(
+        _ titleKey: LocalizedStringKey, systemImage: String, value: W, role: TabRole?,
+        @ViewBuilder content: () -> Content
+    ) where Value == W?, Label == DefaultTabLabel {
+        self.init(
+            title: titleKey.key, icon: systemImage, role: role, identity: AnyHashable(value as W?), content: content(),
+            label: DefaultTabLabel())
+    }
+}
+// (a tab titled without a symbol: not one of Apple's initialisers, kept for tabs written before they were added)
+extension Tab where Content: View, Label == DefaultTabLabel {
+    public init<S: StringProtocol>(_ title: S, value: Value, @ViewBuilder content: () -> Content) {
+        self.init(title: String(title), identity: AnyHashable(value), content: content(), label: DefaultTabLabel())
+    }
+    public init(_ titleKey: LocalizedStringKey, value: Value, @ViewBuilder content: () -> Content) {
+        self.init(title: titleKey.key, identity: AnyHashable(value), content: content(), label: DefaultTabLabel())
+    }
+    public init<S: StringProtocol, W: Hashable>(_ title: S, value: W, @ViewBuilder content: () -> Content)
+    where Value == W? {
+        self.init(
+            title: String(title), identity: AnyHashable(value as W?), content: content(), label: DefaultTabLabel())
+    }
+    public init<W: Hashable>(_ titleKey: LocalizedStringKey, value: W, @ViewBuilder content: () -> Content)
+    where Value == W? {
+        self.init(title: titleKey.key, identity: AnyHashable(value as W?), content: content(), label: DefaultTabLabel())
     }
 }
 
@@ -84,6 +380,16 @@ extension Node {
     }
 }
 
+/// A tab's value with an optional's wrapping taken off, so that a picker chosen by an optional and a tab whose value
+/// was written without one still meet.
+private func tabKey(_ value: AnyHashable) -> AnyHashable {
+    let mirror = Mirror(reflecting: value.base)
+    if mirror.displayStyle == .optional, let inner = mirror.children.first {
+        if let hashable = inner.value as? any Hashable { return AnyHashable(hashable) }
+    }
+    return value
+}
+
 /// Views of which one is shown, chosen by the tabs on the edge of the box it lies in.
 public struct TabView<SelectionValue: Hashable, Content: View>: Primitive {
     let selection: Binding<SelectionValue>?
@@ -104,7 +410,8 @@ public struct TabView<SelectionValue: Hashable, Content: View>: Primitive {
         let own = context.graph.storage(context.path + "/~tab", initial: AnyHashable?.none)
         let current = selection.map { AnyHashable($0.wrappedValue) } ?? own.value
         // (a value no tab has shows the first)
-        let shown = tabs.firstIndex { $0.value == current } ?? 0
+        let key = current.map(tabKey)
+        let shown = tabs.firstIndex { tabKey($0.value) == key } ?? 0
         // (the others keep their state, but are not there)
         for (index, tab) in tabs.enumerated() {
             guard let late = tab.node.around(LateNode.self) else { continue }
