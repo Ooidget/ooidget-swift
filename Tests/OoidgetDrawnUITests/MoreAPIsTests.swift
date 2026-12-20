@@ -1498,4 +1498,30 @@ private struct FormattedField: View {
         #expect(PencilSqueezeGesturePhase.failed == .failed)
     }
 
+    @Test func keyframesAndAnimatorsWork() throws {
+        let move = MoveKeyframe<Double>(1)
+        let linear = LinearKeyframe<Double>(2, duration: 0.5, timingCurve: .easeInOut)
+        let spring = SpringKeyframe<Double>(3, duration: 0.4, spring: Spring(), startVelocity: 0)
+        let cubic = CubicKeyframe<Double>(4, duration: 0.3, startVelocity: 0, endVelocity: 0)
+        #expect(move.to == 1 && linear.duration == 0.5 && spring.to == 3 && cubic.to == 4)
+        var resolvedKeyframes = _ResolvedKeyframes<Double>()
+        var resolvedTrack = _ResolvedKeyframeTrackContent<Double>()
+        move._resolve(into: &resolvedTrack)
+        let track = KeyframeTrack<Double, Double, MoveKeyframe<Double>> { move }
+        track._resolve(into: &resolvedKeyframes, initialValue: 0, initialVelocity: nil)
+        let keyPathTrack = KeyframeTrack(\Double.self) { linear }
+        #expect(keyPathTrack.keyPath != nil)
+        let timeline = KeyframeTimeline(initialValue: 0.0) {
+            MoveKeyframe<Double>(5)
+        }
+        #expect(timeline.value(time: 1) == 0 && timeline.value(progress: 0.5) == 0 && timeline.duration == 0)
+        let animator = KeyframeAnimator(initialValue: 0.0, trigger: 1) { value in
+            Text("value \(value)")
+        } keyframes: { _ in
+            MoveKeyframe<Double>(5)
+        }
+        let driven = try Driven(animator, size: CGSize(width: 120, height: 40))
+        #expect(driven.texts.contains { $0.hasPrefix("value 0") })
+    }
+
 }
