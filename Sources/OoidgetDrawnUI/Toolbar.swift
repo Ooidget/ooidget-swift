@@ -105,6 +105,7 @@ extension ToolbarItem where ID == String {
 extension ToolbarItem: Identifiable where ID: Hashable {
     nonisolated public var id: ID { identity }
 }
+extension ToolbarItem: CustomizableToolbarContent where ID == String {}
 
 /// Several items that share a placement.
 public struct ToolbarItemGroup<Content: View>: ToolbarContent, ToolbarPrimitive {
@@ -128,7 +129,7 @@ public struct SpacerSizing: Sendable {
 }
 
 /// A break between toolbar items: a fixed one parts their glass, a flexible one also takes the room left.
-public struct ToolbarSpacer: ToolbarContent, ToolbarPrimitive {
+public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent, ToolbarPrimitive {
     let sizing: SpacerSizing
     let placement: ToolbarItemPlacement
     public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {

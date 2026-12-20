@@ -193,6 +193,10 @@ extension View {
         }
     }
     public func badge<S: StringProtocol>(_ label: S?) -> some View { badge(label.map { Text($0) }) }
+    public func badge(_ key: LocalizedStringKey?) -> some View { badge(key.map { Text($0) }) }
+    @_disfavoredOverload public func badge(_ resource: LocalizedStringResource?) -> some View {
+        badge(resource.map { Text($0) })
+    }
     /// (none is shown for nought)
     public func badge(_ count: Int) -> some View { badge(count == 0 ? nil : Text("\(count)")) }
 

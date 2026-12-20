@@ -60,7 +60,14 @@ extension NavigationSplitView where Content == EmptyView {
 }
 
 extension View {
-    public func navigationSubtitle(_ subtitle: String) -> some View { environment(changing: { _ in }) }
+    public func navigationSubtitle(_ subtitle: Text) -> some View { environment(changing: { _ in }) }
+    public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View { environment(changing: { _ in }) }
+    @_disfavoredOverload public func navigationSubtitle(_ subtitleKey: LocalizedStringResource) -> some View {
+        environment(changing: { _ in })
+    }
+    @_disfavoredOverload public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View {
+        environment(changing: { _ in })
+    }
 }
 
 // MARK: Materials and styles

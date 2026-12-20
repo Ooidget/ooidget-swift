@@ -5,9 +5,17 @@ public struct NavigationPath: Equatable {
     var values: [AnyHashable] = []
     public init() {}
     public init<S: Sequence>(_ elements: S) where S.Element: Hashable { values = elements.map { AnyHashable($0) } }
+    public init<S: Sequence>(_ elements: S)
+    where S.Element: Decodable, S.Element: Encodable, S.Element: Hashable {
+        values = elements.map { AnyHashable($0) }
+    }
+    public init(_ codable: CodableRepresentation) { values = codable.values }
     public var count: Int { values.count }
     public var isEmpty: Bool { values.isEmpty }
     public mutating func append<V: Hashable>(_ value: V) { values.append(AnyHashable(value)) }
+    public mutating func append<V: Decodable & Encodable & Hashable>(_ value: V) {
+        values.append(AnyHashable(value))
+    }
     public mutating func removeLast(_ count: Int = 1) { values.removeLast(count) }
 }
 
@@ -212,19 +220,58 @@ extension NavigationLink {
     public init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) {
         self.init(label: label(), destination: destination(), value: nil)
     }
+    public init(destination: Destination, @ViewBuilder label: () -> Label) {
+        self.init(label: label(), destination: destination, value: nil)
+    }
 }
 extension NavigationLink where Label == Text {
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder destination: () -> Destination) {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder destination: () -> Destination) {
+        self.init(label: Text(titleKey), destination: destination(), value: nil)
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder destination: () -> Destination
+    ) {
+        self.init(label: Text(titleResource), destination: destination(), value: nil)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder destination: () -> Destination) {
         self.init(label: Text(title), destination: destination(), value: nil)
+    }
+    public init(_ titleKey: LocalizedStringKey, destination: Destination) {
+        self.init(label: Text(titleKey), destination: destination, value: nil)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, destination: Destination) {
+        self.init(label: Text(title), destination: destination, value: nil)
     }
 }
 extension NavigationLink where Destination == Never {
     public init<P: Hashable>(value: P?, @ViewBuilder label: () -> Label) {
         self.init(label: label(), destination: nil, value: value.map { AnyHashable($0) })
     }
+    public init<P: Decodable & Encodable & Hashable>(value: P?, @ViewBuilder label: () -> Label) {
+        self.init(label: label(), destination: nil, value: value.map { AnyHashable($0) })
+    }
 }
 extension NavigationLink where Label == Text, Destination == Never {
-    public init<S: StringProtocol, P: Hashable>(_ title: S, value: P?) {
+    @_disfavoredOverload public init<S: StringProtocol, P: Hashable>(_ title: S, value: P?) {
+        self.init(label: Text(title), destination: nil, value: value.map { AnyHashable($0) })
+    }
+    public init<P: Decodable & Encodable & Hashable>(_ titleKey: LocalizedStringKey, value: P?) {
+        self.init(label: Text(titleKey), destination: nil, value: value.map { AnyHashable($0) })
+    }
+    public init<P: Hashable>(_ titleKey: LocalizedStringKey, value: P?) {
+        self.init(label: Text(titleKey), destination: nil, value: value.map { AnyHashable($0) })
+    }
+    @_disfavoredOverload public init<P: Decodable & Encodable & Hashable>(
+        _ titleResource: LocalizedStringResource, value: P?
+    ) {
+        self.init(label: Text(titleResource), destination: nil, value: value.map { AnyHashable($0) })
+    }
+    @_disfavoredOverload public init<P: Hashable>(_ titleResource: LocalizedStringResource, value: P?) {
+        self.init(label: Text(titleResource), destination: nil, value: value.map { AnyHashable($0) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol, P: Decodable & Encodable & Hashable>(
+        _ title: S, value: P?
+    ) {
         self.init(label: Text(title), destination: nil, value: value.map { AnyHashable($0) })
     }
 }

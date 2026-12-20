@@ -462,10 +462,18 @@ extension View {
         }
     }
 
-    public func navigationTitle<S: StringProtocol>(_ title: S) -> some View {
+    public func navigationTitle(_ title: Text) -> some View { navigationTitle(title.string) }
+    public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { navigationTitle(titleKey.key) }
+    @_disfavoredOverload public func navigationTitle(_ titleResource: LocalizedStringResource) -> some View {
+        navigationTitle(titleResource.key)
+    }
+    @_disfavoredOverload public func navigationTitle<S: StringProtocol>(_ title: S) -> some View {
         let words = String(title)
         // (the innermost title is resolved first, and is the window's)
         return attached("title") { context in context.pass.title = context.pass.title ?? words }
+    }
+    public func navigationTitle(_ title: Binding<String>) -> some View {
+        attached("title") { context in context.pass.title = context.pass.title ?? title.wrappedValue }
     }
     public func navigationSplitViewColumnWidth(_ width: CGFloat) -> some View {
         navigationSplitViewColumnWidth(min: width, ideal: width, max: width)
@@ -476,9 +484,7 @@ extension View {
                 node, width: .init(least: Double(min ?? ideal), ideal: Double(ideal), most: Double(max ?? ideal)))
         }
     }
-    public func searchable(
-        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: String = "Search"
-    ) -> some View {
+    func _searchableBase(_ text: Binding<String>, _ placement: SearchFieldPlacement, _ prompt: String) -> some View {
         wrapped { node, context in
             var inner = context.child("search")
             inner.environment = EnvironmentValues()
@@ -491,6 +497,26 @@ extension View {
             context.pass.sidebarSearch = held
             return node
         }
+    }
+    public func searchable(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil
+    ) -> some View {
+        _searchableBase(text, placement, prompt?.string ?? "Search")
+    }
+    public func searchable(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey
+    ) -> some View {
+        _searchableBase(text, placement, prompt.key)
+    }
+    @_disfavoredOverload public func searchable(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource
+    ) -> some View {
+        _searchableBase(text, placement, prompt.key)
+    }
+    @_disfavoredOverload public func searchable<S: StringProtocol>(
+        text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S
+    ) -> some View {
+        _searchableBase(text, placement, String(prompt))
     }
 
     public func sheet<Item: Identifiable, V: View>(
@@ -505,10 +531,32 @@ extension View {
             }
         }
     }
-    public func alert<A: View, M: View>(
+    func _alert<A: View, M: View>(
         _ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
     ) -> some View {
         dialog("alert", title, isPresented, actions(), message())
+    }
+    public func alert<A: View, M: View>(
+        _ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View {
+        _alert(titleKey.key, isPresented: isPresented, actions: actions, message: message)
+    }
+    @_disfavoredOverload public func alert<A: View, M: View>(
+        _ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View {
+        _alert(titleResource.key, isPresented: isPresented, actions: actions, message: message)
+    }
+    public func alert<A: View, M: View>(
+        _ title: Text, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
+    ) -> some View {
+        _alert(title.string, isPresented: isPresented, actions: actions, message: message)
+    }
+    @_disfavoredOverload public func alert<S: StringProtocol, A: View, M: View>(
+        _ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
+    ) -> some View {
+        _alert(String(title), isPresented: isPresented, actions: actions, message: message)
     }
     public func confirmationDialog<A: View, M: View>(
         _ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M

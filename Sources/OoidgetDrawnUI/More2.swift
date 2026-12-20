@@ -111,9 +111,28 @@ extension View {
     }
     public func position(_ position: CGPoint) -> some View { self.position(x: position.x, y: position.y) }
 
-    public func alert<A: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View
-    {
-        alert(title, isPresented: isPresented, actions: actions) { EmptyView() }
+    func _alert<A: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View {
+        _alert(title, isPresented: isPresented, actions: actions) { EmptyView() }
+    }
+    public func alert<A: View>(
+        _ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A
+    ) -> some View {
+        _alert(titleKey.key, isPresented: isPresented, actions: actions)
+    }
+    @_disfavoredOverload public func alert<A: View>(
+        _ titleResource: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A
+    ) -> some View {
+        _alert(titleResource.key, isPresented: isPresented, actions: actions)
+    }
+    public func alert<A: View>(
+        _ title: Text, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A
+    ) -> some View {
+        _alert(title.string, isPresented: isPresented, actions: actions)
+    }
+    @_disfavoredOverload public func alert<S: StringProtocol, A: View>(
+        _ title: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A
+    ) -> some View {
+        _alert(String(title), isPresented: isPresented, actions: actions)
     }
     public func confirmationDialog<A: View>(
         _ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A

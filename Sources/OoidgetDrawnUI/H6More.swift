@@ -251,10 +251,16 @@ public struct TabSection<Header, Content, Footer, SelectionValue> {
     let header: Header
     let footer: Footer
 }
+public struct _TabSectionBody<Header, Content, Footer, SelectionValue> {
+    let content: Content
+}
+extension _TabSectionBody: View where Content: View {
+    public var body: Content { content }
+}
 extension TabSection: View
 where Header: View, Content: TabContent, Footer: View, SelectionValue == Content.TabValue {
-    public typealias Body = Content
-    public var body: Content { content }
+    public typealias Body = _TabSectionBody<Header, Content, Footer, SelectionValue>
+    public var body: Body { _TabSectionBody<Header, Content, Footer, SelectionValue>(content: content) }
 }
 extension TabSection: TabContent
 where Header: View, Content: TabContent, Footer: View, SelectionValue == Content.TabValue {
@@ -286,8 +292,14 @@ extension TabSection where Header == Text, Footer == EmptyView, SelectionValue: 
     where Content: TabContent {
         self.init(content: content(), header: Text(titleKey), footer: EmptyView())
     }
-    public init<S: StringProtocol>(_ title: S, @TabContentBuilder<SelectionValue> content: () -> Content)
-    where Content: TabContent {
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @TabContentBuilder<SelectionValue> content: () -> Content
+    ) where Content: TabContent {
+        self.init(content: content(), header: Text(titleResource), footer: EmptyView())
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, @TabContentBuilder<SelectionValue> content: () -> Content
+    ) where Content: TabContent {
         let text = Text(String(title))
         self.init(content: content(), header: text, footer: EmptyView())
     }
@@ -295,6 +307,11 @@ extension TabSection where Header == Text, Footer == EmptyView, SelectionValue: 
         _ titleKey: LocalizedStringKey, @TabContentBuilder<V?> content: () -> Content
     ) where Content: TabContent, SelectionValue == V? {
         self.init(content: content(), header: Text(titleKey), footer: EmptyView())
+    }
+    @_disfavoredOverload public init<V: Hashable>(
+        _ titleResource: LocalizedStringResource, @TabContentBuilder<V?> content: () -> Content
+    ) where Content: TabContent, SelectionValue == V? {
+        self.init(content: content(), header: Text(titleResource), footer: EmptyView())
     }
     @_disfavoredOverload public init<V: Hashable, S: StringProtocol>(
         _ title: S, @TabContentBuilder<V?> content: () -> Content

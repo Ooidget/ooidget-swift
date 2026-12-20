@@ -9,7 +9,7 @@ extension View {
     private func searchableBase(_ text: Binding<String>, _ placement: SearchFieldPlacement, _ prompt: String)
         -> some View
     {
-        searchable(text: text, placement: placement, prompt: prompt)
+        _searchableBase(text, placement, prompt)
     }
     public func searchable(
         text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic,
@@ -191,7 +191,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic, prompt: Text? = nil,
         @ViewBuilder token: @escaping (C.Element) -> T
     ) -> some View
-    where C: MutableCollection, C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
+    where C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
         searchableBase(text, placement, _searchPromptText(prompt))
     }
     public func searchable<C, T: View>(
@@ -199,7 +199,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey,
         @ViewBuilder token: @escaping (C.Element) -> T
     ) -> some View
-    where C: MutableCollection, C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
+    where C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
         searchableBase(text, placement, _searchPromptKey(prompt))
     }
     @_disfavoredOverload public func searchable<C, T: View>(
@@ -207,7 +207,7 @@ extension View {
         placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringResource,
         @ViewBuilder token: @escaping (C.Element) -> T
     ) -> some View
-    where C: MutableCollection, C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
+    where C: RandomAccessCollection, C: RangeReplaceableCollection, C.Element: Identifiable {
         searchableBase(text, placement, _searchPromptResource(prompt))
     }
     @_disfavoredOverload public func searchable<C, T: View, S: StringProtocol>(

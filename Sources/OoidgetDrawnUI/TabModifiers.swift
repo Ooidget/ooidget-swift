@@ -53,6 +53,9 @@ extension TabContent {
 
     public func badge(_ count: Int) -> some TabContent<TabValue> { erase(AnyView(self).badge(count)) }
     public func badge(_ label: Text?) -> some TabContent<TabValue> { erase(AnyView(self).badge(label)) }
+    @_disfavoredOverload public func badge(_ resource: LocalizedStringResource) -> some TabContent<TabValue> {
+        erase(AnyView(self).badge(Text(resource)))
+    }
     public func badge(_ label: LocalizedStringKey) -> some TabContent<TabValue> {
         erase(AnyView(self).badge(Text(label)))
     }
@@ -68,12 +71,23 @@ extension TabContent {
         if isEnabled { return erase(AnyView(self).accessibilityLabel(label.key)) }
         return erase(self)
     }
+    @_disfavoredOverload public func accessibilityLabel(
+        _ label: LocalizedStringResource, isEnabled: Bool = true
+    ) -> some TabContent<TabValue> {
+        if isEnabled { return erase(AnyView(self).accessibilityLabel(label.key)) }
+        return erase(self)
+    }
     public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool = true) -> some TabContent<TabValue> {
         if isEnabled { return erase(AnyView(self).accessibilityLabel(label)) }
         return erase(self)
     }
     public func accessibilityHint(_ hint: Text, isEnabled: Bool = true) -> some TabContent<TabValue> { erase(self) }
     public func accessibilityHint(_ hint: LocalizedStringKey, isEnabled: Bool = true) -> some TabContent<TabValue> {
+        erase(self)
+    }
+    @_disfavoredOverload public func accessibilityHint(
+        _ hint: LocalizedStringResource, isEnabled: Bool = true
+    ) -> some TabContent<TabValue> {
         erase(self)
     }
     public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool = true) -> some TabContent<TabValue> {
@@ -84,6 +98,12 @@ extension TabContent {
         return erase(self)
     }
     public func accessibilityValue(_ value: LocalizedStringKey, isEnabled: Bool = true) -> some TabContent<TabValue> {
+        if isEnabled { return erase(AnyView(self).accessibilityValue(value.key)) }
+        return erase(self)
+    }
+    @_disfavoredOverload public func accessibilityValue(
+        _ value: LocalizedStringResource, isEnabled: Bool = true
+    ) -> some TabContent<TabValue> {
         if isEnabled { return erase(AnyView(self).accessibilityValue(value.key)) }
         return erase(self)
     }
@@ -116,7 +136,26 @@ extension TabContent {
     }
     public func help(_ text: Text) -> some TabContent<TabValue> { erase(AnyView(self).help(text.string)) }
     public func help(_ text: LocalizedStringKey) -> some TabContent<TabValue> { erase(AnyView(self).help(text.key)) }
+    @_disfavoredOverload public func help(_ textResource: LocalizedStringResource) -> some TabContent<TabValue> {
+        erase(AnyView(self).help(textResource.key))
+    }
     public func help<S: StringProtocol>(_ text: S) -> some TabContent<TabValue> { erase(AnyView(self).help(text)) }
+    public func popover<T: View>(
+        isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil,
+        @ViewBuilder content: @escaping () -> T
+    ) -> some TabContent<TabValue> {
+        erase(
+            AnyView(self).popover(
+                isPresented: isPresented, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge, content: content))
+    }
+    public func popover<T: Identifiable, U: View>(
+        item: Binding<T?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil,
+        @ViewBuilder content: @escaping (T) -> U
+    ) -> some TabContent<TabValue> {
+        erase(
+            AnyView(self).popover(
+                item: item, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge, content: content))
+    }
 
     public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TabContent<TabValue> {
         erase(AnyView(self).contextMenu(menuItems: menuItems))

@@ -4219,6 +4219,199 @@ private struct ConcatNonModifier {}
         #expect(!hiddenLabels.contains("Optional") && !hiddenLabels.contains("First"))
     }
 
+    @Test func navigationDialogTabAndResourceSignaturesWork() throws {
+        let key = LocalizedStringKey("Key Title")
+        let resource = LocalizedStringResource("Resource Title")
+        let title = "String Title"
+        let text = Text("Text Title")
+        struct Item: Identifiable, Hashable, Codable { let id: Int }
+        let binding = Binding<String>.constant("Bound Title")
+
+        // Alerts, dialogs and badges in every title form.
+        let viewAlerts: [any View] = [
+            Text("Base").alert(key, isPresented: .constant(false)) { Button("OK") {} },
+            Text("Base").alert(resource, isPresented: .constant(false)) { Button("OK") {} },
+            Text("Base").alert(text, isPresented: .constant(false)) { Button("OK") {} },
+            Text("Base").alert(title, isPresented: .constant(false)) { Button("OK") {} },
+            Text("Base").alert(key, isPresented: .constant(false)) {
+                Button("OK") {}
+            } message: {
+                Text("Message")
+            },
+            Text("Base").alert(resource, isPresented: .constant(false)) {
+                Button("OK") {}
+            } message: {
+                Text("Message")
+            },
+            Text("Base").alert(text, isPresented: .constant(false)) {
+                Button("OK") {}
+            } message: {
+                Text("Message")
+            },
+            Text("Base").alert(title, isPresented: .constant(false)) {
+                Button("OK") {}
+            } message: {
+                Text("Message")
+            },
+            Text("Base").badge(Optional<LocalizedStringKey>.none),
+            Text("Base").badge(Optional<LocalizedStringResource>.some(resource)),
+            Text("Base").dialogSuppressionToggle(resource, isSuppressed: .constant(false)),
+            Text("Base").dismissalConfirmationDialog(resource, shouldPresent: false) { Button("OK") {} },
+            Text("Base").dismissalConfirmationDialog(resource, shouldPresent: false) {
+                Button("OK") {}
+            } message: {
+                Text("Message")
+            },
+            Text("Base").fileDialogConfirmationLabel(resource),
+            Text("Base").fileDialogMessage(resource),
+            Text("Base").navigationSubtitle(resource),
+            Text("Base").navigationSubtitle(key),
+            Text("Base").navigationSubtitle(text),
+            Text("Base").navigationSubtitle(title),
+            Text("Base").navigationTitle(resource),
+            Text("Base").navigationTitle(key),
+            Text("Base").navigationTitle(text),
+            Text("Base").navigationTitle(binding),
+            Text("Base").navigationTitle(title),
+            Text("Base").searchable(text: .constant("")),
+            Text("Base").searchable(text: .constant(""), prompt: Text("Prompt")),
+            Text("Base").searchable(text: .constant(""), prompt: key),
+            Text("Base").searchable(text: .constant(""), prompt: resource),
+            Text("Base").searchable(text: .constant(""), prompt: title),
+        ]
+        _ = viewAlerts
+
+        // AlertScene titles in resource and StringProtocol forms.
+        _ = AlertScene(resource, isPresented: .constant(false)) { Button("OK") {} }
+        _ = AlertScene(resource, isPresented: .constant(false)) {
+            Button("OK") {}
+        } message: {
+            Text("Message")
+        }
+        _ = AlertScene(title, isPresented: .constant(false)) { Button("OK") {} }
+        _ = AlertScene(title, isPresented: .constant(false)) {
+            Button("OK") {}
+        } message: {
+            Text("Message")
+        }
+        _ = AlertScene(resource, isPresented: .constant(false), presenting: 1) { value in Button("OK \(value)") {} }
+        _ = AlertScene(title, isPresented: .constant(false), presenting: 1) { value in Button("OK \(value)") {} }
+        _ = AlertScene(resource, isPresented: .constant(false), presenting: 1) { value in
+            Button("OK \(value)") {}
+        } message: { value in
+            Text("Message \(value)")
+        }
+        _ = AlertScene(title, isPresented: .constant(false), presenting: 1) { value in
+            Button("OK \(value)") {}
+        } message: { value in
+            Text("Message \(value)")
+        }
+        _ = AlertScene(resource, item: .constant(Item(id: 1))) { value in Button("OK \(value.id)") {} }
+        _ = AlertScene(title, item: .constant(Item(id: 1))) { value in Button("OK \(value.id)") {} }
+        _ = AlertScene(resource, item: .constant(Item(id: 1))) { value in
+            Button("OK \(value.id)") {}
+        } message: { value in
+            Text("Message \(value.id)")
+        }
+        _ = AlertScene(title, item: .constant(Item(id: 1))) { value in
+            Button("OK \(value.id)") {}
+        } message: { value in
+            Text("Message \(value.id)")
+        }
+        let scene = WindowGroup { Text("Scene") }.dialogSuppressionToggle(resource, isSuppressed: .constant(false))
+        _ = scene
+
+        // Navigation links, including value and destination value forms.
+        let links: [any View] = [
+            NavigationLink(key, destination: Text("Destination")),
+            NavigationLink(key) { Text("Destination") },
+            NavigationLink(resource) { Text("Destination") },
+            NavigationLink(title, destination: Text("Destination")),
+            NavigationLink(destination: Text("Destination")) { Text("Label") },
+            NavigationLink(value: 1) { Text("One") },
+            NavigationLink(value: Optional<Int>.none) { Text("None") },
+            NavigationLink(value: Item(id: 1)) { Text("Item") },
+            NavigationLink(key, value: Optional<Int>.none),
+            NavigationLink(key, value: Optional(Item(id: 1))),
+            NavigationLink(resource, value: Optional<Int>.none),
+            NavigationLink(resource, value: Optional(Item(id: 1))),
+            NavigationLink(title, value: Optional<Int>.none),
+            NavigationLink(title, value: Optional(Item(id: 1))),
+        ]
+        _ = links
+        var path = NavigationPath([1, 2])
+        path.append(3)
+        path.append(Item(id: 4))
+        let codable = path.codable
+        #expect(codable != nil)
+        if let codable {
+            #expect(NavigationPath(codable).codable == codable)
+        }
+        let codableElements: [Item] = [Item(id: 1), Item(id: 2)]
+        let codablePath = NavigationPath(codableElements)
+        #expect(codablePath.count == 2)
+
+        // Tabs and tab sections in resource form.
+        let tabs: [any TabContent<Int>] = [
+            Tab(resource, image: "star", value: 1) { Text("One") },
+            Tab(resource, image: "star", value: 1, role: .search) { Text("One") },
+            Tab(resource, systemImage: "star", value: 1) { Text("One") },
+            Tab(resource, systemImage: "star", value: 1, role: .search) { Text("One") },
+        ]
+        let optionalTabs: [any TabContent<Int?>] = [
+            Tab(resource, image: "star", value: 1) { Text("One") },
+            Tab(resource, image: "star", value: 1, role: .search) { Text("One") },
+            Tab(resource, systemImage: "star", value: 1) { Text("One") },
+            Tab(resource, systemImage: "star", value: 1, role: .search) { Text("One") },
+        ]
+        _ = (tabs, optionalTabs)
+        let nullTabs: [any TabContent<Never>] = [
+            Tab(resource, image: "star") { Text("One") },
+            Tab(resource, image: "star", role: .search) { Text("One") },
+            Tab(resource, systemImage: "star") { Text("One") },
+            Tab(resource, systemImage: "star", role: .search) { Text("One") },
+        ]
+        _ = nullTabs
+        let section = TabSection(resource) {
+            Tab("One", value: 1) { Text("One") }
+            Tab("Two", value: 2) { Text("Two") }
+        }
+        let optionalSection = TabSection(resource) {
+            Tab("One", value: Optional(1)) { Text("One") }
+        }
+        #expect(section.content is AnyTabContent<Int>)
+        _ = optionalSection
+
+        let resourceTabView = try Driven(
+            TabView(selection: .constant(1)) {
+                Tab(resource, image: "star", value: 1) { Text("Resource page") }
+            }, size: CGSize(width: 420, height: 300))
+        #expect(resourceTabView.texts.contains("Resource page"))
+
+        // TabContent modifiers, including popovers and resource accessibility labels.
+        let popoverPresented = Tab("One", value: 1) { Text("One") }.popover(
+            isPresented: .constant(false), attachmentAnchor: .rect(.bounds), arrowEdge: .top
+        ) {
+            Text("Popover")
+        }
+        let popoverItem = Tab("One", value: 1) { Text("One") }.popover(
+            item: .constant(Optional(Item(id: 1))), attachmentAnchor: .rect(.bounds), arrowEdge: .top
+        ) { item in
+            Text("Popover \(item.id)")
+        }
+        let tabModifiers: [any TabContent<Int>] = [
+            Tab("One", value: 1) { Text("One") }.badge(resource),
+            Tab("One", value: 1) { Text("One") }.help(resource),
+            Tab("One", value: 1) { Text("One") }.accessibilityLabel(resource),
+            Tab("One", value: 1) { Text("One") }.accessibilityHint(resource),
+            Tab("One", value: 1) { Text("One") }.accessibilityValue(resource),
+            popoverPresented, popoverItem,
+        ]
+        _ = tabModifiers
+        _ = ToolbarItem(id: "item", placement: .automatic) { Text("Item") }
+        _ = ToolbarSpacer(.flexible, placement: .automatic)
+    }
+
     @Test func tabContentBuilderOpaqueAndConditionalBuildersWork() throws {
         let tab = Tab("One", value: 1) { Text("one page") }
         let other = Tab("Two", value: 2) { Text("two page") }

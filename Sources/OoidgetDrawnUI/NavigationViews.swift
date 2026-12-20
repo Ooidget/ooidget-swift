@@ -11,7 +11,14 @@ extension View {
     public func dialogSuppressionToggle(_ titleKey: LocalizedStringKey, isSuppressed: Binding<Bool>) -> some View {
         self
     }
-    public func dialogSuppressionToggle<T: StringProtocol>(_ title: T, isSuppressed: Binding<Bool>) -> some View {
+    @_disfavoredOverload public func dialogSuppressionToggle<T: StringProtocol>(
+        _ title: T, isSuppressed: Binding<Bool>
+    ) -> some View {
+        self
+    }
+    @_disfavoredOverload public func dialogSuppressionToggle(
+        _ titleResource: LocalizedStringResource, isSuppressed: Binding<Bool>
+    ) -> some View {
         self
     }
     public func dialogSuppressionToggle(_ title: Text, isSuppressed: Binding<Bool>) -> some View { self }
@@ -28,6 +35,13 @@ extension View {
     public func dismissalConfirmationDialog<A: View, M: View>(
         _ title: Text, shouldPresent: Bool, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M
     ) -> some View { self }
+    @_disfavoredOverload public func dismissalConfirmationDialog<A: View>(
+        _ titleResource: LocalizedStringResource, shouldPresent: Bool, @ViewBuilder actions: () -> A
+    ) -> some View { self }
+    @_disfavoredOverload public func dismissalConfirmationDialog<A: View, M: View>(
+        _ titleResource: LocalizedStringResource, shouldPresent: Bool, @ViewBuilder actions: () -> A,
+        @ViewBuilder message: () -> M
+    ) -> some View { self }
     public func dismissalConfirmationDialog<T: StringProtocol, A: View>(
         _ title: T, shouldPresent: Bool, @ViewBuilder actions: () -> A
     ) -> some View { self }
@@ -37,13 +51,15 @@ extension View {
     public func fileDialogBrowserOptions(_ options: FileDialogBrowserOptions) -> some View { self }
     public func fileDialogConfirmationLabel(_ labelKey: LocalizedStringKey) -> some View { self }
     public func fileDialogConfirmationLabel(_ label: Text?) -> some View { self }
-    public func fileDialogConfirmationLabel<S: StringProtocol>(_ label: S) -> some View { self }
+    @_disfavoredOverload public func fileDialogConfirmationLabel<S: StringProtocol>(_ label: S) -> some View { self }
+    @_disfavoredOverload public func fileDialogConfirmationLabel(_ label: LocalizedStringResource) -> some View { self }
     public func fileDialogCustomizationID(_ id: String) -> some View { self }
     public func fileDialogDefaultDirectory(_ url: URL?) -> some View { self }
     public func fileDialogImportsUnresolvedAliases(_ imports: Bool) -> some View { self }
     public func fileDialogMessage(_ messageKey: LocalizedStringKey) -> some View { self }
     public func fileDialogMessage(_ message: Text?) -> some View { self }
-    public func fileDialogMessage<S: StringProtocol>(_ message: S) -> some View { self }
+    @_disfavoredOverload public func fileDialogMessage<S: StringProtocol>(_ message: S) -> some View { self }
+    @_disfavoredOverload public func fileDialogMessage(_ message: LocalizedStringResource) -> some View { self }
     public func inspectorColumnWidth(_ width: CGFloat) -> some View { self }
     public func inspectorColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { self }
     public func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: () -> V) -> some View { self }

@@ -96,7 +96,7 @@ extension NavigationPath {
             a.values == b.values
         }
     }
-    public var codable: CodableRepresentation { CodableRepresentation(values: values) }
+    public var codable: CodableRepresentation? { CodableRepresentation(values: values) }
 }
 
 extension NavigationSplitViewVisibility: Encodable {
