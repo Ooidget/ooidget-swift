@@ -1162,4 +1162,51 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Group"))
     }
 
+    @Test func collectionTableAndPaletteDeclarationsWork() throws {
+        _ = PaletteSelectionEffect.automatic
+        _ = PaletteSelectionEffect.custom
+        _ = PaletteSelectionEffect.symbolVariant(.fill)
+        _ = ListItemTint.monochrome
+        _ = ListItemTint.fixed(.red)
+        _ = ListItemTint.preferred(.blue)
+        let _: AutomaticDisclosureGroupStyle = .automatic
+        let subview = Subview()
+        let subviews = SubviewsCollection()
+        #expect(subviews.count == 0 && subview.containerValues.hasTag(1) == false)
+        let slice = SubviewsCollectionSlice(subviews: [subview])
+        #expect(slice.count == 1 && slice[0].id == subview.id)
+        let section = SectionConfiguration()
+        #expect(section.id == SectionConfiguration.ID())
+        let sections = SectionCollection()
+        #expect(sections.count == 0)
+        let sectionRows = ForEachSectionCollection<Text>()
+        #expect(sectionRows.count == 0)
+        let viewRows = ForEachSubviewCollection<Text>()
+        #expect(viewRows.count == 0)
+        _ = OutlineSubgroupChildren()
+        _ = EditableCollectionContent<Text>()
+        _ = GroupSectionsOfContent<Text, Text>()
+        let equatable = EquatableView(content: Text("Equal"))
+        _ = equatable
+        struct Row: Identifiable { let id: Int }
+        let row = Row(id: 1)
+        let empty = EmptyTableRowContent<Row>()
+        _ = empty
+        let forEach = TableForEachContent([row])
+        #expect(forEach._rowValue?.id == 1)
+        let header = TableHeaderRowContent(row) { Text("Header") }
+        #expect(header._rowValue?.id == 1)
+        let outline = TableOutlineGroupContent([row])
+        #expect(outline._rowValue?.id == 1)
+        let disclosure = DisclosureTableRow(row, isExpanded: .constant(true)) {
+            TableForEachContent([row])
+        }
+        #expect(disclosure._rowValue?.id == 1)
+        _ = OnInsertTableRowModifier()
+        let ticks = SliderTickContentForEach([1, 2, 3], id: \.self) { SliderTick(Double($0)) }
+        #expect(ticks.body.count == 3)
+        let view = try Driven(EquatableView(content: Text("Equal")), size: CGSize(width: 120, height: 40))
+        #expect(view.texts.contains("Equal"))
+    }
+
 }
