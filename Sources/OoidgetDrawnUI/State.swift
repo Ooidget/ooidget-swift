@@ -95,9 +95,14 @@ extension State where Value: ExpressibleByNilLiteral {
     public var wrappedValue: Value
     public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
     public init(_ wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    public init(projectedValue: Bindable<Value>) { self.wrappedValue = projectedValue.wrappedValue }
     public var projectedValue: Bindable<Value> { self }
     public subscript<Member>(dynamicMember path: ReferenceWritableKeyPath<Value, Member>) -> Binding<Member> {
         let object = wrappedValue
         return Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 })
     }
+}
+
+extension Bindable where Value: Identifiable {
+    public var id: Value.ID { wrappedValue.id }
 }

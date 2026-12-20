@@ -120,9 +120,9 @@ public struct AnyView: Primitive {
 
 /// One view for each element, each keeping its state by the element's id.
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>: Primitive {
-    let data: Data
+    public var data: Data
     let id: (Data.Element) -> ID
-    let content: (Data.Element) -> Content
+    public var content: (Data.Element) -> Content
 
     public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content)
     {

@@ -7,14 +7,29 @@ extension Edge {
         case topLeading = 0
         case topTrailing, bottomLeading, bottomTrailing
         public var debugDescription: String { "Edge.Corner(\(rawValue))" }
-        public struct Set: OptionSet, Hashable, Sendable {
+        public struct Set: OptionSet, Hashable, Sendable, CustomDebugStringConvertible {
             public let rawValue: Int8
             public init(rawValue: Int8) { self.rawValue = rawValue }
+            public init(_ corner: Edge.Corner) {
+                switch corner {
+                case .topLeading: self = .topLeading
+                case .topTrailing: self = .topTrailing
+                case .bottomLeading: self = .bottomLeading
+                case .bottomTrailing: self = .bottomTrailing
+                }
+            }
             public static var topLeading: Set { .init(rawValue: 1 << 0) }
             public static var topTrailing: Set { .init(rawValue: 1 << 1) }
             public static var bottomLeading: Set { .init(rawValue: 1 << 2) }
             public static var bottomTrailing: Set { .init(rawValue: 1 << 3) }
             public static var all: Set { [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing] }
+            public static var none: Set { [] }
+            public static var top: Set { [.topLeading, .topTrailing] }
+            public static var bottom: Set { [.bottomLeading, .bottomTrailing] }
+            public static var leading: Set { [.topLeading, .bottomLeading] }
+            public static var trailing: Set { [.topTrailing, .bottomTrailing] }
+            public func contains(_ corner: Edge.Corner) -> Bool { contains(Set(corner)) }
+            public var debugDescription: String { "Edge.Corner.Set(\(rawValue))" }
         }
         /// The shape of a corner: a fixed radius, or concentric with the container.
         public struct Style: Animatable, Equatable, Hashable, ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral,

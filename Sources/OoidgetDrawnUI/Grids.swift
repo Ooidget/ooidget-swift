@@ -558,7 +558,7 @@ final class GridNode: Node {
         _ row: Int, _ cells: [Cell], _ widths: [Double], _ height: Double, _ measure: TextMeasuring
     ) -> (shifts: [Int: Double], length: Double)? {
         let own = cells.filter { $0.traits.anchor == nil }
-        let key = ((rows[row] as? GridRowNode)?.alignment ?? alignment.vertical).key
+        let key = ((rows[row] as? GridRowNode)?.alignment ?? alignment.vertical).guideKey
         guard !Node.isPlain(key, own.map(\.node)) else { return nil }
         let sizes = own.map { $0.node.size(Proposal(width: width($0, widths), height: height), measure) }
         let (shifts, length) = Node.aligned(own.map(\.node), sizes, on: key, measure)
@@ -635,10 +635,10 @@ final class GridNode: Node {
         return Node.combined(key, frames.map(\.0), in: frames.map(\.1), measure)
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        said(VerticalAlignment.firstTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.firstTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        said(VerticalAlignment.lastTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.lastTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
 }
 

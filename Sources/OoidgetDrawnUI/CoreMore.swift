@@ -88,10 +88,23 @@ public struct DisplayProxy: Equatable, Sendable {
 /// A key identifying an alignment.
 public struct AlignmentKey: Comparable, Equatable, Hashable, Sendable {
     let value: Int
-    public init(_ value: Int = 0) { self.value = value }
+    let guide: GuideKey?
+    public init(_ value: Int = 0) {
+        self.value = value
+        guide = nil
+    }
+    init(guide: GuideKey) {
+        value = 0
+        self.guide = guide
+    }
     public static func < (a: AlignmentKey, b: AlignmentKey) -> Bool { a.value < b.value }
-    public static func == (a: AlignmentKey, b: AlignmentKey) -> Bool { a.value == b.value }
-    public func hash(into hasher: inout Hasher) { hasher.combine(value) }
+    public static func == (a: AlignmentKey, b: AlignmentKey) -> Bool {
+        if let g = a.guide, let h = b.guide { return g == h }
+        return a.value == b.value
+    }
+    public func hash(into hasher: inout Hasher) {
+        if let guide { hasher.combine(guide) } else { hasher.combine(value) }
+    }
 }
 
 /// A device a preview is shown on.
@@ -209,13 +222,26 @@ public struct ContainerValues {
 public struct ReservedRegion: Equatable, Hashable, Identifiable, Sendable, CustomStringConvertible,
     CustomDebugStringConvertible, CustomReflectable
 {
-    public struct ID: Equatable, Hashable, Sendable {
+    public struct ID: Equatable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible,
+        CustomReflectable
+    {
         let value: Int
-        init(value: Int = 0) { self.value = value }
+        public init(value: Int = 0) { self.value = value }
+        public var description: String { "ReservedRegion.ID(\(value))" }
+        public var debugDescription: String { description }
+        public var customMirror: Mirror { Mirror(self, children: [:]) }
     }
-    public struct Kind: Equatable, Hashable, Sendable {
-        let value: String
+    public struct Kind: Equatable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible,
+        CustomReflectable
+    {
+        public let value: String
+        public init(_ value: String) { self.value = value }
         static var allCases: [Kind] { [] }
+        public static var occlusion: Kind { Kind("occlusion") }
+        public static var division: Kind { Kind("division") }
+        public var description: String { value }
+        public var debugDescription: String { value }
+        public var customMirror: Mirror { Mirror(self, children: [:]) }
     }
     public struct QueryOptions: OptionSet, Hashable, Sendable {
         public let rawValue: UInt
@@ -223,7 +249,7 @@ public struct ReservedRegion: Equatable, Hashable, Identifiable, Sendable, Custo
         public static var all: QueryOptions { .init(rawValue: 1 << 0) }
     }
     public var id = ID()
-    public var kind = Kind(value: "region")
+    public var kind = Kind("region")
     public var frame: CGRect = .zero
     public var margins = EdgeInsets()
     public var isActive = true

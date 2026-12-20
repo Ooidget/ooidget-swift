@@ -224,7 +224,7 @@ final class FitNode: Node {
         chosen(Proposal(size), measure)?.firstBaseline(size, measure) ?? Double(size.height)
     }
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        chosen(Proposal(size), measure)?.line(VerticalAlignment.lastTextBaseline.key, size, measure)
+        chosen(Proposal(size), measure)?.line(VerticalAlignment.lastTextBaseline.guideKey, size, measure)
             ?? Double(size.height)
     }
 }

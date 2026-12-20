@@ -1,5 +1,7 @@
+import Combine
 import DeveloperToolsSupport
 import Foundation
+import Observation
 import OoidgetAppKit
 import OoidgetCoreGraphics
 import OoidgetKit
@@ -1701,4 +1703,75 @@ private struct FormattedField: View {
         #expect(drivenDialog.texts.contains("Delete") || drivenDialog.texts.contains("Sure?"))
     }
 
+    @Test func coreCollectionsLayoutAndPreviewDeclarationsWork() throws {
+        let indexed = IndexedIdentifierCollection([1, 2, 3], id: \.self)
+        #expect(indexed.count == 3 && indexed[indexed.startIndex].id == 1)
+        #expect(Edge.allCases.count == 4 && Edge.top.rawValue == 0)
+        let corners: Edge.Corner.Set = [.topLeading, .bottomTrailing]
+        #expect(corners.contains(.topLeading) && !corners.contains(.topTrailing))
+        #expect(Edge.Corner.Set.top == [.topLeading, .topTrailing])
+        #expect(corners.debugDescription.contains("Edge.Corner.Set"))
+        let regionKind = ReservedRegion.Kind.occlusion
+        #expect(regionKind.description == "occlusion" && ReservedRegion.Kind.division.description == "division")
+        let regionID = ReservedRegion.ID(value: 1)
+        #expect(regionID.description.contains("1") && regionID.customMirror.children.isEmpty)
+        let insets = EdgeInsets(NSDirectionalEdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4))
+        #expect(insets.top == 1 && insets.trailing == 4)
+        var animatedInsets = EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1)
+        animatedInsets.animatableData = AnimatablePair(2, AnimatablePair(2, AnimatablePair(2, 2)))
+        #expect(animatedInsets.top == 2 && animatedInsets.trailing == 2)
+        _ = insets.inset(
+            by: RectangleCornerInsets(
+                topLeading: CGSize(width: 1, height: 1), topTrailing: CGSize(width: 1, height: 1),
+                bottomLeading: CGSize(width: 1, height: 1), bottomTrailing: CGSize(width: 1, height: 1)), edges: .all)
+        #expect(AlignmentKey(1) < AlignmentKey(2))
+        #expect(HorizontalAlignment.leading.key == AlignmentKey(guide: HorizontalAlignment.leading.guideKey))
+        #expect(HorizontalAlignment.leading.combineExplicit([1, 3]) == 2)
+        _ = HorizontalAlignment.listRowSeparatorLeading
+        let unavailable = ContentUnavailableView("Empty", image: "star", description: Text("None"))
+        let _: any View = unavailable
+        let section = Section(
+            header: { Text("Header") }, footer: { Text("Footer") }, content: { Text("Body") })
+        let sectionExpanded = Section(LocalizedStringKey("Header"), isExpanded: .constant(true)) {
+            Text("Body")
+        }
+        _ = (section, sectionExpanded)
+        let dynamic = ForEach([1, 2], id: \.self) { Text("\($0)") }
+            .onDelete { _ in }
+            .onMove { _, _ in }
+            .onInsert(of: ["public.text"]) { _, _ in }
+            .reorderable()
+        let _: any View = dynamic
+        let subscription = SubscriptionView(content: Text("Sub"), publisher: Just(1)) { _ in }
+        let _: any View = subscription
+        let _ = TupleContent(Text("One"), Text("Two"))
+        _ = TupleContent((Text("One"), Text("Two")))
+        _ = DebugReplaceableView()
+        _ = GroupElementsOfContent<Text, Text>()
+        _ = LimitedAvailabilityConfiguration()
+        _ = AnyLocation<Int>()
+        let styles = AutomaticArrangementViewStyle()
+        let split = SplitArrangementViewStyle().axes([.horizontal, .vertical])
+        let overlay = OverlayArrangementViewStyle()
+        _ = (styles, split, overlay)
+        let arrangement = ArrangementView(primary: { Text("P") }, secondary: { Text("S") })
+        let _: any View = arrangement
+        struct Preview: PreviewProvider {
+            static var previews: some View { Text("Preview") }
+        }
+        let _: any View = Preview.previews
+        #expect(Preview.platform == nil)
+        let bindable = Bindable(wrappedValue: MoreAPIsObservableModel())
+        let copied = Bindable(projectedValue: bindable)
+        #expect(copied.wrappedValue.id == 1 && bindable.id == 1)
+        #expect(ContentSizeCategory.extraSmall <= ContentSizeCategory.large)
+        #expect(ContentSizeCategory.extraLarge > ContentSizeCategory.large)
+        let limited: AnyView = ViewBuilder.buildLimitedAvailability(Text("Limited"))
+        _ = limited
+    }
+
+}
+
+@Observable final class MoreAPIsObservableModel: Identifiable {
+    let id = 1
 }

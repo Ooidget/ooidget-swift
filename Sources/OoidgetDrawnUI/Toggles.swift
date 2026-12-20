@@ -169,7 +169,7 @@ final class ToggleNode: Node {
     }
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let inner = label.size(Proposal(size), measure)
-        return labelTop(inner, in: size) + label.line(VerticalAlignment.lastTextBaseline.key, inner, measure)
+        return labelTop(inner, in: size) + label.line(VerticalAlignment.lastTextBaseline.guideKey, inner, measure)
     }
     /// How far down the label is: in the middle, but at the top of a larger switch's row in a form.
     private func labelTop(_ label: CGSize, in size: CGSize) -> Double {

@@ -10,7 +10,7 @@ public protocol AlignmentID {
 }
 
 /// One line, across one axis.
-struct GuideKey: Equatable, @unchecked Sendable {
+struct GuideKey: Equatable, Hashable, @unchecked Sendable {
     enum Kind {
         /// So far along the view: 0 its start, 1 its end.
         case fraction(Double)
@@ -30,6 +30,20 @@ struct GuideKey: Equatable, @unchecked Sendable {
         }
     }
 
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(axis)
+        switch kind {
+        case .fraction(let value):
+            hasher.combine(0)
+            hasher.combine(value)
+        case .firstBaseline: hasher.combine(1)
+        case .lastBaseline: hasher.combine(2)
+        case .own(let type):
+            hasher.combine(3)
+            hasher.combine(ObjectIdentifier(type))
+        }
+    }
+
     var fraction: Double? { if case .fraction(let fraction) = kind { fraction } else { nil } }
 
     /// What a container says of the line when views in it do: nothing of the usual ones, which are its own edges and
@@ -46,18 +60,28 @@ struct GuideKey: Equatable, @unchecked Sendable {
 }
 
 public struct HorizontalAlignment: Equatable, Sendable {
-    let key: GuideKey
-    init(key: GuideKey) { self.key = key }
-    public init(_ id: any AlignmentID.Type) { key = GuideKey(axis: .horizontal, kind: .own(id)) }
+    let guideKey: GuideKey
+    public var key: AlignmentKey { AlignmentKey(guide: guideKey) }
+    init(key: GuideKey) { guideKey = key }
+    public init(_ id: any AlignmentID.Type) { guideKey = GuideKey(axis: .horizontal, kind: .own(id)) }
     public static let leading = HorizontalAlignment(key: GuideKey(axis: .horizontal, kind: .fraction(0)))
     public static let center = HorizontalAlignment(key: GuideKey(axis: .horizontal, kind: .fraction(0.5)))
     public static let trailing = HorizontalAlignment(key: GuideKey(axis: .horizontal, kind: .fraction(1)))
+    public static let listRowSeparatorLeading = HorizontalAlignment(
+        key: GuideKey(axis: .horizontal, kind: .fraction(0)))
+    public static let listRowSeparatorTrailing = HorizontalAlignment(
+        key: GuideKey(axis: .horizontal, kind: .fraction(1)))
+    public func combineExplicit<T: Sequence>(_ values: T) -> CGFloat? where T.Element == CGFloat? {
+        let said = values.compactMap { $0 }
+        return said.isEmpty ? nil : said.reduce(0, +) / CGFloat(said.count)
+    }
 }
 
 public struct VerticalAlignment: Equatable, Sendable {
-    let key: GuideKey
-    init(key: GuideKey) { self.key = key }
-    public init(_ id: any AlignmentID.Type) { key = GuideKey(axis: .vertical, kind: .own(id)) }
+    let guideKey: GuideKey
+    public var key: AlignmentKey { AlignmentKey(guide: guideKey) }
+    init(key: GuideKey) { guideKey = key }
+    public init(_ id: any AlignmentID.Type) { guideKey = GuideKey(axis: .vertical, kind: .own(id)) }
     public static let top = VerticalAlignment(key: GuideKey(axis: .vertical, kind: .fraction(0)))
     public static let center = VerticalAlignment(key: GuideKey(axis: .vertical, kind: .fraction(0.5)))
     public static let bottom = VerticalAlignment(key: GuideKey(axis: .vertical, kind: .fraction(1)))
@@ -86,7 +110,7 @@ public struct Alignment: Equatable, Sendable {
     public static let trailingLastTextBaseline = Alignment(horizontal: .trailing, vertical: .lastTextBaseline)
 
     /// Where in the free space a part goes: 0 at the start, 1 at the end.
-    var unit: (x: Double, y: Double) { (horizontal.key.fraction ?? 0.5, vertical.key.fraction ?? 0.5) }
+    var unit: (x: Double, y: Double) { (horizontal.guideKey.fraction ?? 0.5, vertical.guideKey.fraction ?? 0.5) }
 }
 
 /// A view's size, and where its lines are at that size.
@@ -107,11 +131,11 @@ public struct ViewDimensions: Equatable, @unchecked Sendable {
     }
 
     /// The view's `guide`, from its leading edge or its top.
-    public subscript(guide: HorizontalAlignment) -> CGFloat { value(guide.key) }
-    public subscript(guide: VerticalAlignment) -> CGFloat { value(guide.key) }
+    public subscript(guide: HorizontalAlignment) -> CGFloat { value(guide.guideKey) }
+    public subscript(guide: VerticalAlignment) -> CGFloat { value(guide.guideKey) }
     /// The same where the view, or one in it, says it with `alignmentGuide`; else nil.
-    public subscript(explicit guide: HorizontalAlignment) -> CGFloat? { said(guide.key) }
-    public subscript(explicit guide: VerticalAlignment) -> CGFloat? { said(guide.key) }
+    public subscript(explicit guide: HorizontalAlignment) -> CGFloat? { said(guide.guideKey) }
+    public subscript(explicit guide: VerticalAlignment) -> CGFloat? { said(guide.guideKey) }
 
     private var size: CGSize { CGSize(width: width, height: height) }
 
@@ -142,7 +166,7 @@ public struct ViewDimensions: Equatable, @unchecked Sendable {
 
 extension GuideKey {
     var isBaseline: Bool {
-        self == VerticalAlignment.firstTextBaseline.key || self == VerticalAlignment.lastTextBaseline.key
+        self == VerticalAlignment.firstTextBaseline.guideKey || self == VerticalAlignment.lastTextBaseline.guideKey
     }
 }
 
@@ -234,14 +258,14 @@ final class GuideNode: Wrapper {
         if asked == key { return own(size, measure) }
         return content.hasGuides ? content.said(asked, size, measure) : nil
     }
-    private var isFirst: Bool { key == VerticalAlignment.firstTextBaseline.key }
-    private var isLast: Bool { key == VerticalAlignment.lastTextBaseline.key }
+    private var isFirst: Bool { key == VerticalAlignment.firstTextBaseline.guideKey }
+    private var isLast: Bool { key == VerticalAlignment.lastTextBaseline.guideKey }
     override var hasBaseline: Bool { isFirst || isLast || content.hasBaseline }
     override func baseline(_ size: CGSize, _ measure: any TextMeasuring) -> Double {
         isFirst ? own(size, measure) : content.firstBaseline(size, measure)
     }
     override func lastBaseline(_ size: CGSize, _ measure: any TextMeasuring) -> Double {
-        isLast ? own(size, measure) : content.line(VerticalAlignment.lastTextBaseline.key, size, measure)
+        isLast ? own(size, measure) : content.line(VerticalAlignment.lastTextBaseline.guideKey, size, measure)
     }
 }
 
@@ -250,12 +274,12 @@ extension View {
     public func alignmentGuide(
         _ guide: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat
     ) -> some View {
-        wrapped { node, _ in GuideNode(node, guide.key, computeValue) }
+        wrapped { node, _ in GuideNode(node, guide.guideKey, computeValue) }
     }
     /// Puts the view's `guide` where `computeValue` says, from its top.
     public func alignmentGuide(
         _ guide: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat
     ) -> some View {
-        wrapped { node, _ in GuideNode(node, guide.key, computeValue) }
+        wrapped { node, _ in GuideNode(node, guide.guideKey, computeValue) }
     }
 }

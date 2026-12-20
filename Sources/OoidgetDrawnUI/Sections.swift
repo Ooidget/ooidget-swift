@@ -96,6 +96,46 @@ extension Section where Parent == Text, Footer == EmptyView {
     }
 }
 extension Section where Footer == EmptyView {
+    public init(@ViewBuilder header: () -> Parent, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: header, footer: { EmptyView() })
+    }
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) where Parent == Text {
+        self.init(content: content, header: { Text(titleKey) }, footer: { EmptyView() })
+    }
+    public init(_ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content) where Parent == Text {
+        self.init(content: content, header: { Text(titleResource) }, footer: { EmptyView() })
+    }
+    public init(_ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content)
+    where Parent == Text {
+        self.init(content: content, header: { Text(titleKey) }, footer: { EmptyView() })
+        isExpandable = true
+    }
+    public init<S: StringProtocol>(_ title: S, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content)
+    where Parent == Text {
+        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
+        isExpandable = true
+    }
+    public init(
+        _ titleResource: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content
+    )
+    where Parent == Text {
+        self.init(content: content, header: { Text(titleResource) }, footer: { EmptyView() })
+        isExpandable = true
+    }
+}
+extension Section where Parent == EmptyView {
+    public init(@ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { EmptyView() }, footer: footer)
+    }
+}
+extension Section {
+    public init(
+        @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content, header: header, footer: footer)
+    }
+}
+extension Section where Footer == EmptyView {
     public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
         self.init(content: content, header: header, footer: { EmptyView() })
     }
@@ -405,7 +445,7 @@ final class LabeledNode: Node {
     }
     /// The lower of the two sides' last lines.
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        let key = VerticalAlignment.lastTextBaseline.key
+        let key = VerticalAlignment.lastTextBaseline.guideKey
         if let two = under(Double(size.width), measure) {
             return Double(two.label.height) + Self.lineGap + content.line(key, two.content, measure)
         }

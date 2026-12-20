@@ -1,4 +1,5 @@
 // swift-format-ignore-file: AmbiguousTrailingClosureOverload
+
 import Foundation
 import OoidgetUTType
 
@@ -315,4 +316,10 @@ public struct PresentationMode {
 public struct DocumentConfiguration {
     public var fileURL: URL? { nil }
     public var isEditable: Bool { true }
+}
+
+extension ContentSizeCategory {
+    public static func <= (a: ContentSizeCategory, b: ContentSizeCategory) -> Bool { a.rawValue <= b.rawValue }
+    public static func >= (a: ContentSizeCategory, b: ContentSizeCategory) -> Bool { a.rawValue >= b.rawValue }
+    public static func > (a: ContentSizeCategory, b: ContentSizeCategory) -> Bool { a.rawValue > b.rawValue }
 }

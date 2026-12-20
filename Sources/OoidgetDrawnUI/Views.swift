@@ -461,6 +461,29 @@ where Label == OoidgetDrawnUI.Label<Text, Image>, Description == Text, Actions =
             description: { Text("Check the spelling or try a new search.") })
     }
 }
+extension ContentUnavailableView
+where Label == OoidgetDrawnUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+    public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) {
+        self.init(label: { OoidgetDrawnUI.Label(title, image: name) }, description: { description })
+    }
+    @_disfavoredOverload public init(_ title: LocalizedStringResource, image name: String, description: Text? = nil) {
+        self.init(label: { OoidgetDrawnUI.Label(String(title.key), image: name) }, description: { description })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) {
+        self.init(label: { OoidgetDrawnUI.Label(title, image: name) }, description: { description })
+    }
+}
+extension ContentUnavailableView
+where
+    Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description,
+    Actions == SearchUnavailableContent.Actions
+{
+    public static var search: Self {
+        Self(
+            label: { SearchUnavailableContent.Label() }, description: { SearchUnavailableContent.Description() },
+            actions: { SearchUnavailableContent.Actions() })
+    }
+}
 
 /// A label with its symbol large over its title, as an empty view's.
 struct LargeLabelStyle {}

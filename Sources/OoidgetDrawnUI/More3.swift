@@ -1,5 +1,7 @@
+import CoreTransferable
 public import Foundation
 import OoidgetAppKit
+import OoidgetUTType
 
 // SwiftUI's forms the Welcome window and the lists write.
 
@@ -110,14 +112,40 @@ extension View {
     var task: Task<Void, Never>?
 }
 
+@MainActor public protocol DynamicViewContent<Data>: View {
+    associatedtype Data
+    var data: Data { get }
+}
+extension DynamicViewContent {
+    public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { self }
+    public func onInsert(of types: [String], perform action: @escaping (Int, [NSItemProvider]) -> Void)
+        -> some DynamicViewContent
+    {
+        self
+    }
+    public func onInsert(of types: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void)
+        -> some DynamicViewContent
+    {
+        self
+    }
+    public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { self }
+    public func dropDestination<T: Transferable>(
+        for payloadType: T.Type = T.self, action: @escaping ([T], Int) -> Void
+    ) -> some DynamicViewContent {
+        self
+    }
+    public func reorderable() -> some DynamicViewContent<Data> { self }
+    public func reorderable<T: Hashable & Sendable>(collectionID: T) -> some DynamicViewContent<Data> { self }
+}
 extension ForEach {
     /// Rows that can be dragged to other places among these, in a list.
     public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent {
         MovableRows(content: self, count: data.count, action: action)
     }
 }
-public protocol DynamicViewContent: View {}
 struct MovableRows<Content: View>: Primitive, DynamicViewContent {
+    typealias Data = [Any]
+    var data: [Any] { [] }
     let content: Content
     let count: Int
     let action: ((IndexSet, Int) -> Void)?

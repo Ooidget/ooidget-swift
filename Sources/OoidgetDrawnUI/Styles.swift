@@ -18,12 +18,16 @@ public enum ControlSize: Sendable { case mini, small, regular, large, extraLarge
 
 public enum TextAlignment: CaseIterable, Equatable, Hashable, Sendable { case leading, center, trailing }
 
-public struct Edge: Sendable, Equatable {
-    let raw: Int
-    public static let top = Edge(raw: 1)
-    public static let leading = Edge(raw: 2)
-    public static let bottom = Edge(raw: 4)
-    public static let trailing = Edge(raw: 8)
+public struct Edge: Sendable, Equatable, Hashable, CaseIterable, RawRepresentable {
+    public typealias RawValue = Int8
+    public typealias AllCases = [Edge]
+    public let rawValue: Int8
+    public init(rawValue: Int8) { self.rawValue = rawValue }
+    public static let top = Edge(rawValue: 0)
+    public static let leading = Edge(rawValue: 1)
+    public static let bottom = Edge(rawValue: 2)
+    public static let trailing = Edge(rawValue: 3)
+    public static var allCases: [Edge] { [.top, .leading, .bottom, .trailing] }
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }

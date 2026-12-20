@@ -345,7 +345,7 @@ final class ButtonNode: Node {
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let inner = label.size(Proposal(size), measure)
         return Double(size.height - inner.height) / 2
-            + label.line(VerticalAlignment.lastTextBaseline.key, inner, measure)
+            + label.line(VerticalAlignment.lastTextBaseline.guideKey, inner, measure)
     }
     /// Its label's, which is in its middle.
     override func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? {

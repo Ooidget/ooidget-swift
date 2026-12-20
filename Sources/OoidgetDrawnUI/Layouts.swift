@@ -182,13 +182,13 @@ extension Layout {
         of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
         cache: inout Cache
     ) -> CGFloat? {
-        passedOn(guide.key, bounds, proposal, subviews, &cache)
+        passedOn(guide.guideKey, bounds, proposal, subviews, &cache)
     }
     public func explicitAlignment(
         of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
         cache: inout Cache
     ) -> CGFloat? {
-        passedOn(guide.key, bounds, proposal, subviews, &cache)
+        passedOn(guide.guideKey, bounds, proposal, subviews, &cache)
     }
 
     private func passedOn(
@@ -299,10 +299,10 @@ final class LayoutNode<L: Layout>: Node {
         return said.map { Double($0) }
     }
     override func baseline(_ size: CGSize, _ measure: any TextMeasuring) -> Double {
-        said(VerticalAlignment.firstTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.firstTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
     override func lastBaseline(_ size: CGSize, _ measure: any TextMeasuring) -> Double {
-        said(VerticalAlignment.lastTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.lastTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
 }
 

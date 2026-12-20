@@ -247,10 +247,38 @@ extension View {
     }
 }
 
-public struct EdgeInsets: Equatable, Sendable {
+public struct EdgeInsets: Equatable, Sendable, Animatable {
+    public typealias AnimatableData = AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>>
     public var top, leading, bottom, trailing: CGFloat
     public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
     public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) {
         (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing)
+    }
+    public init(_ insets: NSDirectionalEdgeInsets) {
+        self.init(
+            top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
+    }
+    public var animatableData: AnimatableData {
+        get { AnimatablePair(top, AnimatablePair(leading, AnimatablePair(bottom, trailing))) }
+        set {
+            top = newValue.first
+            leading = newValue.second.first
+            bottom = newValue.second.second.first
+            trailing = newValue.second.second.second
+        }
+    }
+    public func inset(by cornerInsets: RectangleCornerInsets, edges: Edge.Set = .all) -> EdgeInsets {
+        var copy = self
+        if edges.contains(.top) { copy.top += max(cornerInsets.topLeading.width, cornerInsets.topTrailing.width) }
+        if edges.contains(.bottom) {
+            copy.bottom += max(cornerInsets.bottomLeading.width, cornerInsets.bottomTrailing.width)
+        }
+        if edges.contains(.leading) {
+            copy.leading += max(cornerInsets.topLeading.width, cornerInsets.bottomLeading.width)
+        }
+        if edges.contains(.trailing) {
+            copy.trailing += max(cornerInsets.topTrailing.width, cornerInsets.bottomTrailing.width)
+        }
+        return copy
     }
 }

@@ -110,7 +110,7 @@ final class StackNode: Node {
     }
 
     /// The line the children are put on, and whether their sizes alone say where it is.
-    private var line: GuideKey { axis == .horizontal ? alignment.vertical.key : alignment.horizontal.key }
+    private var line: GuideKey { axis == .horizontal ? alignment.vertical.guideKey : alignment.horizontal.guideKey }
     private lazy var isPlain = Node.isPlain(line, parts)
 
     /// How far each child stands from the start of the stack's other dimension, in `room` of it.
@@ -131,7 +131,7 @@ final class StackNode: Node {
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let frames = frames(in: CGRect(origin: .zero, size: size), measure)
         let found = zip(parts, frames).filter { $0.0.hasBaseline }.map {
-            Double($1.minY) + $0.line(VerticalAlignment.lastTextBaseline.key, $1.size, measure)
+            Double($1.minY) + $0.line(VerticalAlignment.lastTextBaseline.guideKey, $1.size, measure)
         }
         return (axis == .horizontal ? found.max() : found.last) ?? Double(size.height)
     }
@@ -140,7 +140,7 @@ final class StackNode: Node {
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         let frames = frames(in: CGRect(origin: .zero, size: size), measure)
         let found = zip(parts, frames).filter { $0.0.hasBaseline }.map {
-            Double($1.minY) + $0.line(VerticalAlignment.firstTextBaseline.key, $1.size, measure)
+            Double($1.minY) + $0.line(VerticalAlignment.firstTextBaseline.guideKey, $1.size, measure)
         }
         return (axis == .horizontal ? found.min() : found.first) ?? Double(size.height)
     }
@@ -169,8 +169,8 @@ final class ZStackNode: Node {
         let sizes = parts.map { $0.size(proposal, measure) }
         guard isPlain else {
             return CGSize(
-                width: Node.aligned(parts, sizes, on: alignment.horizontal.key, measure).length,
-                height: Node.aligned(parts, sizes, on: alignment.vertical.key, measure).length)
+                width: Node.aligned(parts, sizes, on: alignment.horizontal.guideKey, measure).length,
+                height: Node.aligned(parts, sizes, on: alignment.vertical.guideKey, measure).length)
         }
         return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
     }
@@ -182,7 +182,7 @@ final class ZStackNode: Node {
         for (part, frame) in zip(parts, frames(in: rect, canvas.measure)) { part.place(frame, &canvas) }
     }
     private lazy var isPlain =
-        Node.isPlain(alignment.horizontal.key, parts) && Node.isPlain(alignment.vertical.key, parts)
+        Node.isPlain(alignment.horizontal.guideKey, parts) && Node.isPlain(alignment.vertical.guideKey, parts)
 
     /// Where each goes in a stack of this size and place.
     func frames(in rect: CGRect, _ measure: TextMeasuring) -> [CGRect] {
@@ -190,8 +190,8 @@ final class ZStackNode: Node {
         let offered = offer(giving: rect.size, measure)
         let sizes = parts.map { $0.size(offered, measure) }
         guard isPlain else {
-            let x = Node.aligned(parts, sizes, on: alignment.horizontal.key, in: Double(rect.width), measure)
-            let y = Node.aligned(parts, sizes, on: alignment.vertical.key, in: Double(rect.height), measure)
+            let x = Node.aligned(parts, sizes, on: alignment.horizontal.guideKey, in: Double(rect.width), measure)
+            let y = Node.aligned(parts, sizes, on: alignment.vertical.guideKey, in: Double(rect.height), measure)
             return parts.indices.map {
                 CGRect(
                     origin: CGPoint(x: Double(rect.minX) + x[$0], y: Double(rect.minY) + y[$0]), size: sizes[$0])
@@ -209,10 +209,10 @@ final class ZStackNode: Node {
         return Node.combined(key, parts, in: frames(in: CGRect(origin: .zero, size: size), measure), measure)
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        said(VerticalAlignment.firstTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.firstTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
     override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        said(VerticalAlignment.lastTextBaseline.key, size, measure) ?? Double(size.height)
+        said(VerticalAlignment.lastTextBaseline.guideKey, size, measure) ?? Double(size.height)
     }
     override func spacing(_ edge: Edge) -> [EdgeSpacing] {
         parts.isEmpty ? [.standard] : parts.flatMap { $0.spacing(edge) }
@@ -251,7 +251,7 @@ extension Node {
             let line = host?.line(key, room, measure) ?? Double(ViewDimensions(room).usual(key))
             return CGFloat(line - self.line(key, size, measure))
         }
-        return CGPoint(x: along(alignment.horizontal.key), y: along(alignment.vertical.key))
+        return CGPoint(x: along(alignment.horizontal.guideKey), y: along(alignment.vertical.guideKey))
     }
 
     /// Sized for an offer (nil: the rectangle's size) and put in the rectangle with `anchor` of the one on `anchor`
