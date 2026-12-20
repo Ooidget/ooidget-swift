@@ -373,9 +373,12 @@ extension View {
             }
         }
     }
-    public func accessibilityLabel<S: StringProtocol>(_ text: S) -> some View {
+    @_disfavoredOverload public func accessibilityLabel<S: StringProtocol>(_ text: S)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
         let words = String(text)
-        return wrapped { node, _ in NamedNode(node, name: words) }
+        return ModifiedContent(
+            content: self, modifier: AccessibilityAttachmentModifier(wrap: { node, _ in NamedNode(node, name: words) }))
     }
     public func keyboardShortcut(_ shortcut: KeyboardShortcut) -> some View {
         wrapped { node, _ in

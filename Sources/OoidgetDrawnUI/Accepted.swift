@@ -162,13 +162,43 @@ extension View {
     { environment(changing: { _ in }) }
     /// Accepted: symbols are drawn in one colour.
     public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(changing: { _ in }) }
-    public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { environment(changing: { _ in }) }
-    public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> some View {
-        environment(changing: { _ in })
+    public func accessibilityValue(_ value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
     }
-    public func accessibilityValue(_ value: Text, isEnabled: Bool) -> some View { environment(changing: { _ in }) }
-    public func accessibilityValue(_ value: LocalizedStringKey, isEnabled: Bool) -> some View {
-        environment(changing: { _ in })
+    public func accessibilityValue(_ value: LocalizedStringKey) -> ModifiedContent<
+        Self, AccessibilityAttachmentModifier
+    > {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    @_disfavoredOverload public func accessibilityValue(_ valueResource: LocalizedStringResource)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    @_disfavoredOverload public func accessibilityValue<S: StringProtocol>(_ value: S)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    @_disfavoredOverload public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    public func accessibilityValue(_ value: Text, isEnabled: Bool)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    public func accessibilityValue(_ value: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
+    @_disfavoredOverload public func accessibilityValue(
+        _ valueResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
     }
     /// Accepted: a list or a field leaves on Escape by its own rules.
     public func onExitCommand(perform action: (@MainActor () -> Void)?) -> some View { environment(changing: { _ in }) }

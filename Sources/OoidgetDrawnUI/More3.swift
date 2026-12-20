@@ -319,10 +319,12 @@ public struct AccessibilityTraits: OptionSet, Sendable {
     public static let updatesFrequently = AccessibilityTraits(rawValue: 64)
 }
 extension View {
-    public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { environment(changing: { _ in }) }
-    public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View {
-        environment(changing: { _ in })
-    }
+    public func accessibilityAddTraits(_ traits: AccessibilityTraits)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    { ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
+    public func accessibilityRemoveTraits(_ traits: AccessibilityTraits)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    { ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
 }
 
 /// What a focusable view does with the focus.

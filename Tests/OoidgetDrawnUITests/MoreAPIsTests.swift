@@ -84,6 +84,11 @@ private struct EmptyDropDelegate: DropDelegate {}
 
 private struct IdentifiedValue: Identifiable { let id: Int }
 
+private struct RotorItem: Identifiable {
+    let id: Int
+    let name: String
+}
+
 private struct Weight: TextAttribute { let value: Int }
 
 @MainActor private struct CountingDynamicProperty: DynamicProperty {
@@ -946,20 +951,259 @@ private struct ConcatNonModifier {}
         let focused = AccessibilityFocusState<Int?>()
         #expect(focused.wrappedValue == nil)
         _ = AccessibilityAttachmentModifier()
-        let view = Text("Accessible").accessibilityLabel("Label").accessibilityHint("Hint")
-            .accessibility(value: Text("Value")).accessibilityIdentifier("id")
-            .accessibilityAction(.default) {}.accessibilityAction(named: Text("Open")) {}
-            .accessibility(addTraits: .isButton).accessibilityHeading(.h2)
-            .accessibility(hidden: false).accessibilityHidden(false, isEnabled: true)
-            .accessibility(activationPoint: CGPoint(x: 1, y: 2)).accessibilityActivationPoint(UnitPoint.center)
-            .accessibilityDragPoint(UnitPoint.center, description: Text("Drag"))
+        typealias Attachment = ModifiedContent<Text, AccessibilityAttachmentModifier>
+        let view1: Attachment = Text("Accessible").accessibilityLabel("Label").accessibilityHint("Hint")
+        let view2: Attachment = view1.accessibility(value: Text("Value")).accessibilityIdentifier("id")
+        let view3: Attachment = view2.accessibilityAction(.default) {}.accessibilityAction(named: Text("Open")) {}
+        let view4: Attachment = view3.accessibility(addTraits: .isButton).accessibilityHeading(.h2)
+        let view5: Attachment = view4.accessibility(hidden: false).accessibilityHidden(false, isEnabled: true)
+        let view6: Attachment = view5.accessibility(activationPoint: CGPoint(x: 1, y: 2))
+            .accessibilityActivationPoint(UnitPoint.center)
+        let view7: Attachment = view6.accessibilityDragPoint(UnitPoint.center, description: Text("Drag"))
             .accessibilityDropPoint(UnitPoint.center, description: "Drop")
-            .accessibilityScrollStatus("Status").accessibility(sortPriority: 1)
-            .accessibilityTextContentType(.plain).accessibilityZoomAction { _ in }
+        let view8: Attachment = view7.accessibilityScrollStatus("Status").accessibility(sortPriority: 1)
+        let view: Attachment = view8.accessibilityTextContentType(.plain).accessibilityZoomAction { _ in }
             .accessibilityScrollAction { _ in }
         _ = view
         let driven = try Driven(Text("Accessible").accessibilityLabel("Name"), size: CGSize(width: 160, height: 40))
         #expect(driven.texts.contains("Accessible"))
+    }
+
+    @Test func accessibilityOverloadsAndModifiedContentForwardingWork() throws {
+        typealias Attachment = ModifiedContent<Text, AccessibilityAttachmentModifier>
+        let resource = LocalizedStringResource("Resource")
+        let string: String = "String"
+        let key = AccessibilityCustomContentKey(LocalizedStringKey("Key"))
+        let items = [RotorItem(id: 1, name: "One")]
+
+        let labelKey: Attachment = Text("A").accessibilityLabel(LocalizedStringKey("Key"))
+        let labelText: Attachment = Text("A").accessibilityLabel(Text("Text"))
+        let labelResource: Attachment = Text("A").accessibilityLabel(resource)
+        let labelString: Attachment = Text("A").accessibilityLabel(string)
+        let labelEnabledResource: Attachment = Text("A").accessibilityLabel(resource, isEnabled: true)
+        let labelEnabledString: Attachment = Text("A").accessibilityLabel(string, isEnabled: false)
+        let hintResource: Attachment = Text("A").accessibilityHint(resource)
+        let hintEnabledResource: Attachment = Text("A").accessibilityHint(resource, isEnabled: false)
+        let hintString: Attachment = Text("A").accessibilityHint(string)
+        let hintEnabledString: Attachment = Text("A").accessibilityHint(string, isEnabled: true)
+        let valueText: Attachment = Text("A").accessibilityValue(Text("Value"))
+        let valueKey: Attachment = Text("A").accessibilityValue(LocalizedStringKey("Value"))
+        let valueResource: Attachment = Text("A").accessibilityValue(resource)
+        let valueString: Attachment = Text("A").accessibilityValue(string)
+        let valueEnabledText: Attachment = Text("A").accessibilityValue(Text("Value"), isEnabled: true)
+        let valueEnabledKey: Attachment = Text("A").accessibilityValue(LocalizedStringKey("Value"), isEnabled: true)
+        let valueEnabledResource: Attachment = Text("A").accessibilityValue(resource, isEnabled: true)
+        let valueEnabledString: Attachment = Text("A").accessibilityValue(string, isEnabled: true)
+        let actionText: Attachment = Text("A").accessibilityAction(named: Text("Action")) {}
+        let actionKey: Attachment = Text("A").accessibilityAction(named: LocalizedStringKey("Action")) {}
+        let actionResource: Attachment = Text("A").accessibilityAction(named: resource) {}
+        let actionString: Attachment = Text("A").accessibilityAction(named: string) {}
+        let customKeyResource: Attachment = Text("A").accessibilityCustomContent(key, resource)
+        let customKeyString: Attachment = Text("A").accessibilityCustomContent(key, string)
+        let customBothResource: Attachment = Text("A").accessibilityCustomContent(resource, resource)
+        let customLabelResource: Attachment = Text("A").accessibilityCustomContent(resource, Text("Value"))
+        let customValueResource: Attachment = Text("A").accessibilityCustomContent(resource, string)
+        let customKeyValueString: Attachment = Text("A").accessibilityCustomContent(
+            LocalizedStringKey("Key"), string)
+        let dragKey: Attachment = Text("A").accessibilityDragPoint(.center, description: LocalizedStringKey("Drag"))
+        let dragText: Attachment = Text("A").accessibilityDragPoint(.center, description: Text("Drag"))
+        let dragResource: Attachment = Text("A").accessibilityDragPoint(.center, description: resource)
+        let dragString: Attachment = Text("A").accessibilityDragPoint(.center, description: string)
+        let dragEnabledResource: Attachment = Text("A").accessibilityDragPoint(
+            .center, description: resource, isEnabled: true)
+        let dragEnabledString: Attachment = Text("A").accessibilityDragPoint(
+            .center, description: string, isEnabled: true)
+        let dropKey: Attachment = Text("A").accessibilityDropPoint(.center, description: LocalizedStringKey("Drop"))
+        let dropText: Attachment = Text("A").accessibilityDropPoint(.center, description: Text("Drop"))
+        let dropResource: Attachment = Text("A").accessibilityDropPoint(.center, description: resource)
+        let dropString: Attachment = Text("A").accessibilityDropPoint(.center, description: string)
+        let dropEnabledResource: Attachment = Text("A").accessibilityDropPoint(
+            .center, description: resource, isEnabled: true)
+        let dropEnabledString: Attachment = Text("A").accessibilityDropPoint(
+            .center, description: string, isEnabled: true)
+        let scrollResource: Attachment = Text("A").accessibilityScrollStatus(resource)
+        let scrollString: Attachment = Text("A").accessibilityScrollStatus(string)
+        let traitsAdd: Attachment = Text("A").accessibilityAddTraits(.isButton)
+        let traitsRemove: Attachment = Text("A").accessibilityRemoveTraits(.isButton)
+        let hidden: Attachment = Text("A").accessibilityHidden(true)
+        _ = Text("A").accessibilityLabel { label in label }
+        _ = Text("A").accessibilityRotor(resource) {
+            AccessibilityRotorEntry("Entry", id: 1)
+        }
+        _ = Text("A").accessibilityRotor(resource, entries: items, entryLabel: \.name)
+        _ = Text("A").accessibilityRotor(resource, entries: items, entryID: \.id, entryLabel: \.name)
+        _ = Text("A").accessibilityRotor(resource, textRanges: [])
+        _ = labelKey
+        _ = labelText
+        _ = labelResource
+        _ = labelString
+        _ = labelEnabledResource
+        _ = labelEnabledString
+        _ = hintResource
+        _ = hintEnabledResource
+        _ = hintString
+        _ = hintEnabledString
+        _ = valueText
+        _ = valueKey
+        _ = valueResource
+        _ = valueString
+        _ = valueEnabledText
+        _ = valueEnabledKey
+        _ = valueEnabledResource
+        _ = valueEnabledString
+        _ = actionText
+        _ = actionKey
+        _ = actionResource
+        _ = actionString
+        _ = customKeyResource
+        _ = customKeyString
+        _ = customBothResource
+        _ = customLabelResource
+        _ = customValueResource
+        _ = customKeyValueString
+        _ = dragKey
+        _ = dragText
+        _ = dragResource
+        _ = dragString
+        _ = dragEnabledResource
+        _ = dragEnabledString
+        _ = dropKey
+        _ = dropText
+        _ = dropResource
+        _ = dropString
+        _ = dropEnabledResource
+        _ = dropEnabledString
+        _ = scrollResource
+        _ = scrollString
+        _ = traitsAdd
+        _ = traitsRemove
+        _ = hidden
+
+        // Every accessibility modifier forwards through a ModifiedContent attachment as itself.
+        let base = ModifiedContent(content: Text("Base"), modifier: AccessibilityAttachmentModifier())
+        let forwarded1: Attachment =
+            base
+            .accessibilityZoomAction { _ in }
+            .accessibilityAction(.default) {}
+            .accessibilityAction(named: Text("Action")) {}
+            .accessibilityAction(named: LocalizedStringKey("Action")) {}
+            .accessibilityAction(named: resource) {}
+            .accessibilityAction(named: string) {}
+            .accessibilityTextContentType(.plain)
+            .accessibilityHeading(.h2)
+            .accessibilityDirectTouch(true, options: .requiresActivation)
+            .accessibilityAdjustableAction { _ in }
+        let forwarded2: Attachment =
+            forwarded1
+            .accessibilityValue(Text("Value"), isEnabled: true)
+            .accessibilityValue(LocalizedStringKey("Value"), isEnabled: true)
+            .accessibilityValue(resource, isEnabled: true)
+            .accessibilityValue(string, isEnabled: true)
+            .accessibilityValue(Text("Value"))
+            .accessibilityValue(LocalizedStringKey("Value"))
+            .accessibilityValue(resource)
+            .accessibilityValue(string)
+            .accessibility(value: Text("Value"))
+        let forwarded3: Attachment =
+            forwarded2
+            .accessibilityLabel(Text("Label"), isEnabled: true)
+            .accessibilityLabel(LocalizedStringKey("Label"), isEnabled: true)
+            .accessibilityLabel(resource, isEnabled: true)
+            .accessibilityLabel(string, isEnabled: true)
+            .accessibilityLabel(Text("Label"))
+            .accessibilityLabel(LocalizedStringKey("Label"))
+            .accessibilityLabel(resource)
+            .accessibilityLabel(string)
+        let forwarded4: Attachment =
+            forwarded3
+            .accessibilityHint(Text("Hint"), isEnabled: true)
+            .accessibilityHint(LocalizedStringKey("Hint"), isEnabled: true)
+            .accessibilityHint(resource, isEnabled: true)
+            .accessibilityHint(string, isEnabled: true)
+            .accessibilityHint(Text("Hint"))
+            .accessibilityHint(LocalizedStringKey("Hint"))
+            .accessibilityHint(resource)
+            .accessibilityHint(string)
+        let forwarded5: Attachment =
+            forwarded4
+            .accessibility(hidden: false)
+            .accessibility(label: Text("Label"))
+            .accessibility(hint: Text("Hint"))
+            .accessibility(inputLabels: [Text("Label")])
+            .accessibility(identifier: "id")
+            .accessibility(selectionIdentifier: AnyHashable(1))
+            .accessibility(sortPriority: 1)
+            .accessibility(activationPoint: CGPoint(x: 1, y: 2))
+            .accessibility(activationPoint: .center)
+        let forwarded6: Attachment =
+            forwarded5
+            .accessibilitySortPriority(1)
+            .accessibilityScrollAction { _ in }
+            .accessibilityRespondsToUserInteraction(true, isEnabled: true)
+            .accessibilityRespondsToUserInteraction()
+            .accessibilityHidden(false, isEnabled: true)
+            .accessibilityHidden(false)
+            .accessibilityScrollStatus(Text("Status"))
+            .accessibilityScrollStatus(LocalizedStringKey("Status"))
+        let forwarded7: Attachment =
+            forwarded6
+            .accessibilityScrollStatus(string)
+            .accessibilityScrollStatus(resource)
+            .accessibilityInputLabels([Text("Label")], isEnabled: true)
+            .accessibilityInputLabels([LocalizedStringKey("Label")], isEnabled: true)
+            .accessibilityInputLabels([string], isEnabled: true)
+            .accessibilityInputLabels([Text("Label")])
+            .accessibilityInputLabels([LocalizedStringKey("Label")])
+            .accessibilityInputLabels([string])
+        let forwarded8: Attachment =
+            forwarded7
+            .accessibilityIdentifier("id", isEnabled: true)
+            .accessibilityIdentifier("id")
+            .accessibilityCustomContent(key, Text("Value"))
+            .accessibilityCustomContent(key, LocalizedStringKey("Value"))
+            .accessibilityCustomContent(key, resource)
+            .accessibilityCustomContent(key, string)
+            .accessibilityCustomContent(Text("Label"), Text("Value"))
+            .accessibilityCustomContent(LocalizedStringKey("Label"), Text("Value"))
+        let forwarded9: Attachment =
+            forwarded8
+            .accessibilityCustomContent(resource, Text("Value"))
+            .accessibilityCustomContent(LocalizedStringKey("Label"), LocalizedStringKey("Value"))
+            .accessibilityCustomContent(resource, resource)
+            .accessibilityCustomContent(LocalizedStringKey("Label"), string)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityRemoveTraits(.isButton)
+            .accessibility(addTraits: .isButton)
+            .accessibility(removeTraits: .isButton)
+        let forwarded10: Attachment =
+            forwarded9
+            .accessibilityActivationPoint(CGPoint(x: 1, y: 2), isEnabled: true)
+            .accessibilityActivationPoint(.center, isEnabled: true)
+            .accessibilityDragPoint(.center, description: Text("Drag"), isEnabled: true)
+            .accessibilityDragPoint(.center, description: LocalizedStringKey("Drag"), isEnabled: true)
+            .accessibilityDragPoint(.center, description: resource, isEnabled: true)
+            .accessibilityDragPoint(.center, description: string, isEnabled: true)
+            .accessibilityDropPoint(.center, description: Text("Drop"), isEnabled: true)
+            .accessibilityDropPoint(.center, description: LocalizedStringKey("Drop"), isEnabled: true)
+        let forwarded11: Attachment =
+            forwarded10
+            .accessibilityDropPoint(.center, description: resource, isEnabled: true)
+            .accessibilityDropPoint(.center, description: string, isEnabled: true)
+            .accessibilityActivationPoint(CGPoint(x: 1, y: 2))
+            .accessibilityActivationPoint(.center)
+            .accessibilityDragPoint(.center, description: Text("Drag"))
+            .accessibilityDragPoint(.center, description: LocalizedStringKey("Drag"))
+            .accessibilityDragPoint(.center, description: resource)
+            .accessibilityDragPoint(.center, description: string)
+        let forwarded: Attachment =
+            forwarded11
+            .accessibilityDropPoint(.center, description: Text("Drop"))
+            .accessibilityDropPoint(.center, description: LocalizedStringKey("Drop"))
+            .accessibilityDropPoint(.center, description: resource)
+            .accessibilityDropPoint(.center, description: string)
+        let _: AccessibilityAttachmentModifier = forwarded.modifier
+        let driven = try Driven(forwarded, size: CGSize(width: 200, height: 40))
+        #expect(driven.texts.contains("Base"))
     }
 
     @Test func scrollAndNavigationExtraDeclarationsWork() throws {

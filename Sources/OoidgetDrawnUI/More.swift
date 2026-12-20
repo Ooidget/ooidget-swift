@@ -136,7 +136,9 @@ extension View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
     }
     public func imageScale(_ scale: ImageScale) -> some View { environment(changing: { _ in }) }
-    public func accessibilityHidden(_ hidden: Bool) -> some View { environment(changing: { _ in }) }
+    public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
+    }
     public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
         environment(changing: { _ in })
     }

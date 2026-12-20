@@ -222,7 +222,9 @@ public struct AccessibilityRotorEntry<T: Hashable>: AccessibilityRotorContent {
 /// Marks a view as carrying accessibility attributes.
 public struct AccessibilityAttachmentModifier: ViewModifier, Sendable {
     public typealias Body = Never
-    public init() {}
+    let wrap: (@Sendable @MainActor (Node, Context) -> Node)?
+    public init() { wrap = nil }
+    init(wrap: @escaping @Sendable @MainActor (Node, Context) -> Node) { self.wrap = wrap }
     @ViewBuilder public func body(content: Content) -> Never { return _noBody() }
 }
 
@@ -238,8 +240,12 @@ public struct ModifiedContent<Content, Modifier> {
 extension ModifiedContent: Sendable where Content: Sendable, Modifier: Sendable {}
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
     public var body: some View {
-        if modifier is AccessibilityAttachmentModifier {
-            AnyView(content)
+        if let attachment = modifier as? AccessibilityAttachmentModifier {
+            if let wrap = attachment.wrap {
+                AnyView(content.wrapped(wrap))
+            } else {
+                AnyView(content)
+            }
         } else {
             content.modifier(modifier)
         }
@@ -279,7 +285,10 @@ extension View {
     public func accessibilityAction(
         named name: Text, _ handler: @escaping () -> Void
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityAction<S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityAction(
+        named nameResource: LocalizedStringResource, _ handler: @escaping () -> Void
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityAction<S: StringProtocol>(
         named name: S, _ handler: @escaping () -> Void
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityActions<C: View>(
@@ -321,24 +330,40 @@ extension View {
         _ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ key: AccessibilityCustomContentKey, _ valueResource: LocalizedStringResource,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityCustomContent(
         _ key: AccessibilityCustomContentKey, _ value: Text?,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityCustomContent<T: StringProtocol>(
-        _ key: AccessibilityCustomContentKey, _ value: T,
+    @_disfavoredOverload public func accessibilityCustomContent<S: StringProtocol>(
+        _ key: AccessibilityCustomContentKey, _ value: S,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityCustomContent(
         _ key: LocalizedStringKey, _ valueKey: LocalizedStringKey,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ label: LocalizedStringResource, _ value: Text,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityCustomContent(
         _ key: LocalizedStringKey, _ value: Text,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityCustomContent<T: StringProtocol>(
-        _ key: LocalizedStringKey, _ value: T,
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ label: LocalizedStringResource, _ valueResource: LocalizedStringResource,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityCustomContent<S: StringProtocol>(
+        _ key: LocalizedStringKey, _ value: S,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityCustomContent<S: StringProtocol>(
+        _ label: LocalizedStringResource, _ value: S,
         importance: Accessibility.AXCustomContent.Importance = .default
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityCustomContent(
@@ -353,37 +378,49 @@ extension View {
     public func accessibilityDragPoint(
         _ point: UnitPoint, description descriptionKey: LocalizedStringKey
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityDragPoint(
+        _ point: UnitPoint, description descriptionResource: LocalizedStringResource
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDragPoint(
         _ point: UnitPoint, description: Text
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityDragPoint<S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityDragPoint<S: StringProtocol>(
         _ point: UnitPoint, description: S
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDragPoint(
         _ point: UnitPoint, description descriptionKey: LocalizedStringKey, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityDragPoint(
+        _ point: UnitPoint, description descriptionResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDragPoint(
         _ point: UnitPoint, description: Text, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityDragPoint<S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityDragPoint<S: StringProtocol>(
         _ point: UnitPoint, description: S, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDropPoint(
         _ point: UnitPoint, description descriptionKey: LocalizedStringKey
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityDropPoint(
+        _ point: UnitPoint, description descriptionResource: LocalizedStringResource
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDropPoint(
         _ point: UnitPoint, description: Text
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityDropPoint<S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityDropPoint<S: StringProtocol>(
         _ point: UnitPoint, description: S
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDropPoint(
         _ point: UnitPoint, description descriptionKey: LocalizedStringKey, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityDropPoint(
+        _ point: UnitPoint, description descriptionResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityDropPoint(
         _ point: UnitPoint, description: Text, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityDropPoint<S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityDropPoint<S: StringProtocol>(
         _ point: UnitPoint, description: S, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityFocused(_ binding: AccessibilityFocusState<Bool>.Binding) -> some View { self }
@@ -400,20 +437,26 @@ extension View {
     public func accessibilityHint(
         _ hintKey: LocalizedStringKey, isEnabled: Bool
     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityHint(
+        _ hintResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
     public func accessibilityHint(_ hint: Text, isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
-    public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool)
+    @_disfavoredOverload public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibilityHint(_ hintKey: LocalizedStringKey)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    { accessible() }
+    @_disfavoredOverload public func accessibilityHint(_ hintResource: LocalizedStringResource)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibilityHint(_ hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         accessible()
     }
     public func accessibility(hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
-    public func accessibilityHint<S: StringProtocol>(_ hint: S)
+    @_disfavoredOverload public func accessibilityHint<S: StringProtocol>(_ hint: S)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool)
@@ -432,7 +475,7 @@ extension View {
     public func accessibilityInputLabels(_ labels: [Text], isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
-    public func accessibilityInputLabels<S: StringProtocol>(_ labels: [S], isEnabled: Bool)
+    @_disfavoredOverload public func accessibilityInputLabels<S: StringProtocol>(_ labels: [S], isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibilityInputLabels(_ labels: [LocalizedStringKey])
@@ -444,7 +487,16 @@ extension View {
     public func accessibilityInputLabels(_ labels: [Text])
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
-    public func accessibilityInputLabels<S: StringProtocol>(_ labels: [S])
+    @_disfavoredOverload public func accessibilityInputLabels<S: StringProtocol>(_ labels: [S])
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    { accessible() }
+    public func accessibilityLabel(_ label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
+        accessible()
+    }
+    public func accessibilityLabel(_ labelKey: LocalizedStringKey)
+        -> ModifiedContent<Self, AccessibilityAttachmentModifier>
+    { accessible() }
+    @_disfavoredOverload public func accessibilityLabel(_ labelResource: LocalizedStringResource)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibilityLabel<L: View>(@ViewBuilder content: (PlaceholderContentView<Self>) -> L) -> some View {
@@ -459,7 +511,10 @@ extension View {
     public func accessibilityLabel(_ label: Text, isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
-    public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool)
+    @_disfavoredOverload public func accessibilityLabel(
+        _ labelResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
@@ -482,7 +537,10 @@ extension View {
     public func accessibilityRotor<T: AccessibilityRotorContent>(
         _ title: Text, @AccessibilityRotorContentBuilder entries: () -> T
     ) -> some View { self }
-    public func accessibilityRotor<T: AccessibilityRotorContent, S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityRotor<T: AccessibilityRotorContent>(
+        _ titleResource: LocalizedStringResource, @AccessibilityRotorContentBuilder entries: () -> T
+    ) -> some View { self }
+    @_disfavoredOverload public func accessibilityRotor<T: AccessibilityRotorContent, S: StringProtocol>(
         _ title: S, @AccessibilityRotorContentBuilder entries: () -> T
     ) -> some View { self }
     public func accessibilityRotor<T: Identifiable>(
@@ -491,10 +549,13 @@ extension View {
     public func accessibilityRotor<T: Identifiable>(
         _ titleKey: LocalizedStringKey, entries: [T], entryLabel: KeyPath<T, String>
     ) -> some View { self }
+    @_disfavoredOverload public func accessibilityRotor<T: Identifiable>(
+        _ titleResource: LocalizedStringResource, entries: [T], entryLabel: KeyPath<T, String>
+    ) -> some View { self }
     public func accessibilityRotor<T: Identifiable>(_ title: Text, entries: [T], entryLabel: KeyPath<T, String>)
         -> some View
     { self }
-    public func accessibilityRotor<T: Identifiable, S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityRotor<T: Identifiable, S: StringProtocol>(
         _ title: S, entries: [T], entryLabel: KeyPath<T, String>
     ) -> some View { self }
     public func accessibilityRotor<T, U: Hashable>(
@@ -503,10 +564,14 @@ extension View {
     public func accessibilityRotor<T, U: Hashable>(
         _ titleKey: LocalizedStringKey, entries: [T], entryID: KeyPath<T, U>, entryLabel: KeyPath<T, String>
     ) -> some View { self }
+    @_disfavoredOverload public func accessibilityRotor<T, U: Hashable>(
+        _ titleResource: LocalizedStringResource, entries: [T], entryID: KeyPath<T, U>,
+        entryLabel: KeyPath<T, String>
+    ) -> some View { self }
     public func accessibilityRotor<T, U: Hashable>(
         _ title: Text, entries: [T], entryID: KeyPath<T, U>, entryLabel: KeyPath<T, String>
     ) -> some View { self }
-    public func accessibilityRotor<T, U: Hashable, S: StringProtocol>(
+    @_disfavoredOverload public func accessibilityRotor<T, U: Hashable, S: StringProtocol>(
         _ title: S, entries: [T], entryID: KeyPath<T, U>, entryLabel: KeyPath<T, String>
     ) -> some View { self }
     public func accessibilityRotor<T: Hashable>(id: T, in namespace: Namespace.ID) -> some View { self }
@@ -518,7 +583,12 @@ extension View {
         self
     }
     public func accessibilityRotor(_ title: Text, textRanges: [Range<String.Index>]) -> some View { self }
-    public func accessibilityRotor<S: StringProtocol>(_ title: S, textRanges: [Range<String.Index>]) -> some View {
+    @_disfavoredOverload public func accessibilityRotor(
+        _ titleResource: LocalizedStringResource, textRanges: [Range<String.Index>]
+    ) -> some View { self }
+    @_disfavoredOverload public func accessibilityRotor<S: StringProtocol>(
+        _ title: S, textRanges: [Range<String.Index>]
+    ) -> some View {
         self
     }
     public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void)
@@ -530,7 +600,10 @@ extension View {
     public func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
-    public func accessibilityScrollStatus<S: StringProtocol>(_ status: S, isEnabled: Bool = true)
+    @_disfavoredOverload public func accessibilityScrollStatus(
+        _ statusResource: LocalizedStringResource, isEnabled: Bool = true
+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessible() }
+    @_disfavoredOverload public func accessibilityScrollStatus<S: StringProtocol>(_ status: S, isEnabled: Bool = true)
         -> ModifiedContent<Self, AccessibilityAttachmentModifier>
     { accessible() }
     public func accessibility(selectionIdentifier: AnyHashable)
@@ -564,6 +637,251 @@ extension View {
     public func speechAlwaysIncludesPunctuation(_ value: Bool = true) -> some View { self }
     public func speechAnnouncementsQueued(_ value: Bool = true) -> some View { self }
     public func speechSpellsOutCharacters(_ value: Bool = true) -> some View { self }
+}
+
+extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
+    public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityAction(
+        _ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityAction(named name: Text, _ handler: @escaping () -> Void)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityAction(
+        named nameResource: LocalizedStringResource, _ handler: @escaping () -> Void
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityAction<S>(
+        named name: S, _ handler: @escaping () -> Void
+    ) -> ModifiedContent<Content, Modifier> where S: StringProtocol { self }
+    public func accessibilityTextContentType(_ textContentType: AccessibilityTextContentType)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    public func accessibilityDirectTouch(
+        _ isDirectTouchArea: Bool = true, options: AccessibilityDirectTouchOptions = []
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityValue(_ valueDescription: Text, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityValue(_ valueKey: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityValue(
+        _ valueResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityValue<S>(_ value: S, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityValue(_ valueDescription: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityValue(_ valueKey: LocalizedStringKey) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityValue(_ valueResource: LocalizedStringResource)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityValue<S>(_ value: S)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibility(value: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityLabel(_ label: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityLabel(_ labelKey: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityLabel(
+        _ labelResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityLabel<S>(_ label: S, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityLabel(_ label: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityLabel(_ labelKey: LocalizedStringKey) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityLabel(_ labelResource: LocalizedStringResource)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityLabel<S>(_ label: S)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityHint(_ hint: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityHint(_ hintKey: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityHint(
+        _ hintResource: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityHint<S>(_ hint: S, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityHint(_ hint: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityHint(_ hintKey: LocalizedStringKey) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityHint(_ hintResource: LocalizedStringResource)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityHint<S>(_ hint: S) -> ModifiedContent<Content, Modifier>
+    where S: StringProtocol { self }
+    public func accessibility(hidden: Bool) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(label: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(hint: Text) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(inputLabels: [Text]) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(identifier: String) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(selectionIdentifier: AnyHashable) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(sortPriority: Double) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(activationPoint: CGPoint) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(activationPoint: UnitPoint) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityRespondsToUserInteraction(_ respondsToUserInteraction: Bool, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityRespondsToUserInteraction(_ respondsToUserInteraction: Bool = true)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityScrollStatus(_ statusKey: LocalizedStringKey, isEnabled: Bool = true)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityScrollStatus<S: StringProtocol>(
+        _ status: S, isEnabled: Bool = true
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityScrollStatus(
+        _ status: LocalizedStringResource, isEnabled: Bool = true
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityInputLabels(_ inputLabels: [Text], isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey], isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityInputLabels<S>(_ inputLabels: [S], isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    @_disfavoredOverload public func accessibilityInputLabels<S>(_ inputLabels: [S])
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityIdentifier(_ identifier: String) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityCustomContent(
+        _ key: AccessibilityCustomContentKey, _ value: Text?,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityCustomContent(
+        _ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ key: AccessibilityCustomContentKey, _ valueResource: LocalizedStringResource,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityCustomContent<V>(
+        _ key: AccessibilityCustomContentKey, _ value: V,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> where V: StringProtocol { self }
+    public func accessibilityCustomContent(
+        _ label: Text, _ value: Text, importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityCustomContent(
+        _ labelKey: LocalizedStringKey, _ value: Text,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ label: LocalizedStringResource, _ value: Text,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityCustomContent(
+        _ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityCustomContent(
+        _ label: LocalizedStringResource, _ valueResource: LocalizedStringResource,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityCustomContent<V>(
+        _ labelKey: LocalizedStringKey, _ value: V,
+        importance: Accessibility.AXCustomContent.Importance = .default
+    ) -> ModifiedContent<Content, Modifier> where V: StringProtocol { self }
+    public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { self }
+    public func accessibilityActivationPoint(_ activationPoint: CGPoint, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityActivationPoint(_ activationPoint: UnitPoint, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityDragPoint(_ point: UnitPoint, description: Text, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityDragPoint(
+        _ point: UnitPoint, description: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityDragPoint<S>(
+        _ point: UnitPoint, description: S, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> where S: StringProtocol { self }
+    public func accessibilityDropPoint(_ point: UnitPoint, description: Text, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    public func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityDropPoint(
+        _ point: UnitPoint, description: LocalizedStringResource, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityDropPoint<S>(
+        _ point: UnitPoint, description: S, isEnabled: Bool
+    ) -> ModifiedContent<Content, Modifier> where S: StringProtocol { self }
+    public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    public func accessibilityDragPoint(_ point: UnitPoint, description: Text) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    public func accessibilityDragPoint(_ point: UnitPoint, description: LocalizedStringKey)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityDragPoint(
+        _ point: UnitPoint, description: LocalizedStringResource
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityDragPoint<S>(_ point: UnitPoint, description: S)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
+    public func accessibilityDropPoint(_ point: UnitPoint, description: Text) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+    public func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey)
+        -> ModifiedContent<Content, Modifier>
+    { self }
+    @_disfavoredOverload public func accessibilityDropPoint(
+        _ point: UnitPoint, description: LocalizedStringResource
+    ) -> ModifiedContent<Content, Modifier> { self }
+    @_disfavoredOverload public func accessibilityDropPoint<S>(_ point: UnitPoint, description: S)
+        -> ModifiedContent<Content, Modifier> where S: StringProtocol
+    { self }
 }
 
 extension AccessibilityTraits {
