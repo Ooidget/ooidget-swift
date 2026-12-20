@@ -56,8 +56,8 @@ public struct Rectangle: InsettableShape {
 }
 
 public struct RoundedRectangle: InsettableShape {
-    public let cornerSize: CGSize
-    public let style: RoundedCornerStyle
+    public var cornerSize: CGSize
+    public var style: RoundedCornerStyle
     public var _cornerRadius: CGFloat { cornerSize.width }
     public var _continuousCorners: Bool { style == .continuous }
     public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) {
@@ -72,7 +72,7 @@ public struct RoundedRectangle: InsettableShape {
 }
 
 public struct Capsule: InsettableShape {
-    public let style: RoundedCornerStyle
+    public var style: RoundedCornerStyle
     public init(style: RoundedCornerStyle = .continuous) { self.style = style }
     public var _cornerRadius: CGFloat { 100_000 }
     public func path(in rect: CGRect) -> Path {
@@ -85,7 +85,7 @@ extension Shape where Self == Rectangle {
     public static var rect: Rectangle { Rectangle() }
 }
 extension Shape where Self == RoundedRectangle {
-    public static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle {
+    public static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> Self {
         RoundedRectangle(cornerRadius: cornerRadius, style: style)
     }
 }
@@ -155,10 +155,10 @@ public protocol ShapeView<Content>: View {
 
 /// A shape filled, over what it was painted with before.
 public struct FillShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView, Primitive {
-    public let shape: Content
-    public let style: Style
-    public let fillStyle: FillStyle
-    public let background: Background
+    public var shape: Content
+    public var style: Style
+    public var fillStyle: FillStyle
+    public var background: Background
     public init(shape: Content, style: Style, fillStyle: FillStyle, background: Background) {
         self.shape = shape
         self.style = style
@@ -171,11 +171,11 @@ public struct FillShapeView<Content: Shape, Style: ShapeStyle, Background: View>
 }
 /// A line along a shape's edge, over what it was painted with before.
 public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView, Primitive {
-    public let shape: Content
-    public let style: Style
-    public let strokeStyle: StrokeStyle
-    public let isAntialiased: Bool
-    public let background: Background
+    public var shape: Content
+    public var style: Style
+    public var strokeStyle: StrokeStyle
+    public var isAntialiased: Bool
+    public var background: Background
     public init(
         shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background
     ) {
@@ -192,11 +192,11 @@ public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: Vie
 /// A line inside a shape's edge, over what it was painted with before.
 public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle, Background: View>: ShapeView, Primitive
 {
-    public let shape: Content
-    public let style: Style
-    public let strokeStyle: StrokeStyle
-    public let isAntialiased: Bool
-    public let background: Background
+    public var shape: Content
+    public var style: Style
+    public var strokeStyle: StrokeStyle
+    public var isAntialiased: Bool
+    public var background: Background
     public init(
         shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background
     ) {
@@ -228,7 +228,7 @@ extension PaintedShape {
 }
 
 extension ShapeView {
-    public func fill<S: ShapeStyle>(_ style: S, style fillStyle: FillStyle = FillStyle())
+    public func fill<S: ShapeStyle>(_ style: S = .foreground, style fillStyle: FillStyle = FillStyle())
         -> FillShapeView<Content, S, Self>
     { FillShapeView(shape: shape, style: style, fillStyle: fillStyle, background: self) }
     public func stroke<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
@@ -242,19 +242,21 @@ extension ShapeView {
     { stroke(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
 }
 extension ShapeView where Content: InsettableShape {
-    public func strokeBorder<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+    public func strokeBorder<S: ShapeStyle>(
+        _ style: S = .foreground, style strokeStyle: StrokeStyle, antialiased: Bool = true
+    )
         -> StrokeBorderShapeView<Content, S, Self>
     {
         StrokeBorderShapeView(
             shape: shape, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: self)
     }
-    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+    public func strokeBorder<S: ShapeStyle>(_ style: S = .foreground, lineWidth: CGFloat = 1, antialiased: Bool = true)
         -> StrokeBorderShapeView<Content, S, Self>
     { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
 }
 
 extension Shape {
-    public func fill<S: ShapeStyle>(_ style: S, style fillStyle: FillStyle = FillStyle())
+    public func fill<S: ShapeStyle>(_ style: S = .foreground, style fillStyle: FillStyle = FillStyle())
         -> FillShapeView<Self, S, EmptyView>
     { FillShapeView(shape: self, style: style, fillStyle: fillStyle, background: EmptyView()) }
     public func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
@@ -280,10 +282,12 @@ extension Shape {
     }
 }
 extension InsettableShape {
-    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+    public func strokeBorder<S: ShapeStyle>(_ style: S = .foreground, lineWidth: CGFloat = 1, antialiased: Bool = true)
         -> StrokeBorderShapeView<Self, S, EmptyView>
     { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
-    public func strokeBorder<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+    public func strokeBorder<S: ShapeStyle>(
+        _ style: S = .foreground, style strokeStyle: StrokeStyle, antialiased: Bool = true
+    )
         -> StrokeBorderShapeView<Self, S, EmptyView>
     {
         StrokeBorderShapeView(

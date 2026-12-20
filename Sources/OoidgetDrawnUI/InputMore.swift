@@ -16,8 +16,8 @@ public struct ContentShapeKinds: OptionSet, Sendable {
 /// What kinds of submit a view takes.
 public struct SubmitTriggers: OptionSet, Sendable {
     public typealias RawValue = Int
-    public var rawValue: Int
-    public init(rawValue: Int) { self.rawValue = rawValue }
+    public var rawValue: RawValue
+    public init(rawValue: RawValue) { self.rawValue = rawValue }
     public static var text: SubmitTriggers { .init(rawValue: 1 << 0) }
     public static var search: SubmitTriggers { .init(rawValue: 1 << 1) }
 }

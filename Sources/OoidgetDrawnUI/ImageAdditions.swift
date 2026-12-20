@@ -3,7 +3,7 @@ import OoidgetAppKit
 
 extension Image {
     /// Which way an image's pixels are turned.
-    public enum Orientation: Int, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+    public enum Orientation: UInt8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
         case up = 0
         case down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored
     }

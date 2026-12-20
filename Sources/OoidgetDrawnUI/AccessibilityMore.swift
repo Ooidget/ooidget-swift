@@ -90,8 +90,8 @@ public enum AccessibilityAdjustmentDirection: Equatable, Hashable, Sendable { ca
 
 public struct AccessibilityDirectTouchOptions: OptionSet, Sendable {
     public typealias RawValue = UInt
-    public var rawValue: UInt
-    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public var rawValue: RawValue
+    public init(rawValue: RawValue) { self.rawValue = rawValue }
     public static var requiresActivation: AccessibilityDirectTouchOptions { .init(rawValue: 1 << 0) }
     public static var silentOnTouch: AccessibilityDirectTouchOptions { .init(rawValue: 1 << 1) }
 }

@@ -167,15 +167,14 @@ public struct GestureStateGesture<Base: Gesture, State>: Gesture {
     public typealias Body = Never
     public var base: Base
     public var state: GestureState<State>
-    var update: @MainActor (Base.Value, inout State, inout Transaction) -> Void
-    public var body: Never { fatalError("Never has no gesture body") }
+    public var body: @MainActor (GestureStateGesture<Base, State>.Value, inout State, inout Transaction) -> Void
     public init(
         base: Base, state: GestureState<State>,
-        body: @escaping @MainActor (Base.Value, inout State, inout Transaction) -> Void
+        body: @escaping @MainActor (GestureStateGesture<Base, State>.Value, inout State, inout Transaction) -> Void
     ) {
         self.base = base
         self.state = state
-        self.update = body
+        self.body = body
     }
     public func _install(_ target: GestureTarget, _ memory: GestureMemory) { base._install(target, memory) }
 }
@@ -195,7 +194,7 @@ public struct LongPressGesture: Gesture {
         self.minimumDuration = minimumDuration
         self.maximumDistance = 10
     }
-    public init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, inputKinds: GestureInputKinds) {
+    public init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, inputKinds: GestureInputKinds = .all) {
         self.minimumDuration = minimumDuration
         self.maximumDistance = maximumDistance
     }
@@ -228,7 +227,7 @@ public struct MagnifyGesture: Gesture {
     }
     public var minimumScaleDelta: CGFloat
     public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public init(minimumScaleDelta: CGFloat = 0.01, inputKinds: GestureInputKinds) {
+    public init(minimumScaleDelta: CGFloat = 0.01, inputKinds: GestureInputKinds = .all) {
         self.minimumScaleDelta = minimumScaleDelta
     }
     public func _install(_ target: GestureTarget, _ memory: GestureMemory) {}
@@ -257,7 +256,7 @@ public struct RotateGesture: Gesture {
     }
     public var minimumAngleDelta: Angle
     public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public init(minimumAngleDelta: Angle = .degrees(1), inputKinds: GestureInputKinds) {
+    public init(minimumAngleDelta: Angle = .degrees(1), inputKinds: GestureInputKinds = .all) {
         self.minimumAngleDelta = minimumAngleDelta
     }
     public func _install(_ target: GestureTarget, _ memory: GestureMemory) {}

@@ -44,18 +44,17 @@ public struct SymbolEffectOptions: Sendable {
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
-    let literal: Character?
+    public var character: Character
     /// A character's key, as the host numbers it (a mark's code is not its character's).
     public init(_ character: Character) {
         code = _MacKeys.host(typing: character) ?? 0
-        literal = character
+        self.character = character
     }
     public init(extendedGraphemeClusterLiteral value: Character) { self.init(value) }
     init(code: Int) {
         self.code = code
-        literal = nil
+        character = "?"
     }
-    public var character: Character { literal ?? "?" }
     public static let clear = KeyEquivalent(code: 0)
     public static func == (a: KeyEquivalent, b: KeyEquivalent) -> Bool { a.code == b.code }
     public func hash(into hasher: inout Hasher) { hasher.combine(code) }
@@ -148,7 +147,7 @@ extension View {
     }
 
     /// The view takes the space it is offered and is placed with its middle at the point.
-    public func position(x: CGFloat, y: CGFloat) -> some View {
+    public func position(x: CGFloat = 0, y: CGFloat = 0) -> some View {
         wrapped { node, context in
             let at = context.mover("position").value([Double(x), Double(y)])
             return PositionNode(node, x: at[0], y: at[1])

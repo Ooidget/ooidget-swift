@@ -7,8 +7,11 @@ public enum Axis: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sen
     case vertical = 1
     public var description: String { self == .horizontal ? "horizontal" : "vertical" }
     public struct Set: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
+        public typealias Element = Axis.Set
+        public typealias ArrayLiteralElement = Axis.Set.Element
+        public typealias RawValue = Int8
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
         public static let horizontal = Set(rawValue: 1)
         public static let vertical = Set(rawValue: 2)
     }
@@ -60,7 +63,7 @@ public struct UnitPoint: Sendable {
 
 /// Something a view may be painted with.
 public protocol ShapeStyle: Sendable {
-    associatedtype Resolved
+    associatedtype Resolved = Never
     /// The colour it comes to (a gradient's first).
     var _color: Color { get }
     var _gradient: _Gradient? { get }
@@ -74,7 +77,7 @@ extension ShapeStyle {
     public var _gradient: _Gradient? { nil }
     public var _material: _MaterialKind? { nil }
     public var _share: Double? { nil }
-    public func opacity(_ value: Double) -> AnyShapeStyle { AnyShapeStyle(self, opacity: value) }
+    public func opacity(_ value: Double) -> some ShapeStyle { AnyShapeStyle(self, opacity: value) }
 }
 
 public struct AnyShapeStyle: ShapeStyle {
@@ -117,9 +120,6 @@ public struct Color: ShapeStyle, Hashable {
     init(_ source: Source) { self.source = source }
     public init(nsColor: NSColor) { self.init(.system(nsColor)) }
     public init(_ nsColor: NSColor) { self.init(.system(nsColor)) }
-    public init(red: Double, green: Double, blue: Double, opacity: Double = 1) {
-        self.init(.system(NSColor(_rgba: _RGBA(red, green, blue, opacity))))
-    }
     public var _color: Color { self }
     init(_ rgba: _RGBA) { self.init(.system(NSColor(_rgba: rgba))) }
     var givesWayToSelection: Bool {

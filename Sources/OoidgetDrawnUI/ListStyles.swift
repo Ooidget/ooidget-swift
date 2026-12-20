@@ -202,7 +202,7 @@ extension View {
     }
     /// A menu for what is chosen, or for the row under the pointer, and what a double click on a row does.
     public func contextMenu<I: Hashable, M: View>(
-        forSelectionType type: I.Type, @ViewBuilder menu: @escaping (Set<I>) -> M,
+        forSelectionType type: I.Type = I.self, @ViewBuilder menu: @escaping (Set<I>) -> M,
         primaryAction: ((Set<I>) -> Void)? = nil
     ) -> some View {
         func own(_ tags: [AnyHashable]) -> Set<I> { Set<I>(tags.compactMap { $0.base as? I }) }
@@ -228,8 +228,10 @@ public struct AlternatingRowBackgroundBehavior: Hashable, Sendable {
 
 extension VerticalEdge {
     public struct Set: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
+        public typealias Element = VerticalEdge.Set
+        public typealias ArrayLiteralElement = VerticalEdge.Set.Element
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
         public static let top = Set(rawValue: 1)
         public static let bottom = Set(rawValue: 2)
         public static let all: Set = [.top, .bottom]

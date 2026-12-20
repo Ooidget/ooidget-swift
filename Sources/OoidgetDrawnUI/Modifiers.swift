@@ -1,3 +1,4 @@
+import CoreTransferable
 public import Foundation
 import OoidgetCoreGraphics
 public import OoidgetUTType
@@ -343,11 +344,13 @@ extension View {
     /// Accepted: input goes to what is under the pointer.
     public func allowsHitTesting(_ allows: Bool) -> some View { environment(changing: { _ in }) }
     /// Glass under the view, in the shape: what is behind shows through, softened and bent at the edge.
-    public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
+    public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape()) -> some View {
         wrapped { node, context in GlassNode(node, glass: glass, shape: shape, mover: context.placing) }
     }
     /// Glass in a capsule.
-    public func glassEffect(_ glass: Glass = .regular) -> some View { glassEffect(glass, in: Capsule()) }
+    @_disfavoredOverload public func glassEffect(_ glass: Glass = .regular) -> some View {
+        glassEffect(glass, in: Capsule())
+    }
     /// Keeps its room, and is neither seen, pressed nor read out.
     /// (a view with no opacity is not placed, so nothing of it is there to find)
     public func hidden() -> some View { opacity(0) }
@@ -403,10 +406,10 @@ extension View {
             if before.map({ $0 != value }) ?? initial { context.graph.afterRender.append(action) }
         }
     }
-    public func onAppear(perform action: @escaping @MainActor () -> Void) -> some View {
+    public func onAppear(perform action: (@MainActor () -> Void)? = nil) -> some View {
         attached("onAppear") { context in context.graph.presence(context.path, appeared: action, disappeared: nil) }
     }
-    public func onDisappear(perform action: @escaping @MainActor () -> Void) -> some View {
+    public func onDisappear(perform action: (@MainActor () -> Void)? = nil) -> some View {
         attached("onDisappear") { context in context.graph.presence(context.path, appeared: nil, disappeared: action) }
     }
     public func onHover(perform action: @escaping @MainActor (Bool) -> Void) -> some View {
@@ -527,8 +530,8 @@ extension View {
         }
     }
     /// Never called: the host delivers no drags from other programs.
-    public func dropDestination<T>(
-        for type: T.Type, action: @escaping @MainActor ([T], CGPoint) -> Bool,
+    public func dropDestination<T: Transferable>(
+        for type: T.Type = T.self, action: @escaping @MainActor ([T], CGPoint) -> Bool,
         isTargeted: @escaping @MainActor (Bool) -> Void = { _ in }
     ) -> some View {
         environment(changing: { _ in })
@@ -610,7 +613,7 @@ public struct ContentTransition: Sendable {
     }
     public init() {}
     public static func numericText() -> ContentTransition { ContentTransition() }
-    public static func numericText(countsDown: Bool) -> ContentTransition { ContentTransition() }
+    public static func numericText(countsDown: Bool = false) -> ContentTransition { ContentTransition() }
     public static func symbolEffect(_ effect: SymbolEffect) -> ContentTransition { ContentTransition() }
 }
 

@@ -47,7 +47,7 @@ extension Visibility: CaseIterable {
     public static var allCases: [Visibility] { [.automatic, .visible, .hidden] }
 }
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
-    public static func scrollView(axis: Axis) -> NamedCoordinateSpace { .scrollView }
+    public static func scrollView(axis: Axis) -> Self { .scrollView }
 }
 extension Edge.Set {
     public init(_ edge: Edge) {

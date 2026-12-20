@@ -360,7 +360,7 @@ public struct ScrollView<Content: View>: Primitive {
         showsIndicators = true
     }
     public init(
-        _ axes: Axis.Set = .vertical, showsIndicators: Bool, @ViewBuilder content: () -> Content
+        _ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content
     ) {
         axis = axes.contains(.vertical) ? .vertical : .horizontal
         self.content = content()

@@ -76,6 +76,10 @@ extension State where Value: ExpressibleByNilLiteral {
         read = get
         write = set
     }
+    public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) {
+        read = get
+        write = { value in set(value, Transaction()) }
+    }
     public init(projectedValue: Binding<Value>) { self = projectedValue }
     public static func constant(_ value: Value) -> Binding<Value> { Binding(get: { value }, set: { _ in }) }
 

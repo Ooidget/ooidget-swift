@@ -69,7 +69,10 @@ import OoidgetKit
         stopFrames = window?._scheduleFrames?(tick) ?? _Desktop.scheduleFrames?(16, tick)
     }
 
-    open override var isFlipped: Bool { true }
+    open override var isFlipped: Bool {
+        get { true }
+        set {}
+    }
     open override var acceptsFirstResponder: Bool { true }
     open override func acceptsFirstMouse(for event: NSEvent?) -> Bool { super.acceptsFirstMouse(for: event) }
     open override func cursorUpdate(with event: NSEvent) { super.cursorUpdate(with: event) }

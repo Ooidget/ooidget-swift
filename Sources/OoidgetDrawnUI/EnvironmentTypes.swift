@@ -152,6 +152,8 @@ public struct ScrollDismissesKeyboardMode: Equatable, Hashable, Sendable {
 public struct SearchSuggestionsPlacement: Equatable, Sendable {
     let value: Int
     public struct Set: OptionSet, Sendable {
+        public typealias Element = SearchSuggestionsPlacement.Set
+        public typealias ArrayLiteralElement = SearchSuggestionsPlacement.Set.Element
         public var rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
         public static var content: Set { .init(rawValue: 1 << 0) }

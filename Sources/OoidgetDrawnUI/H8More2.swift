@@ -100,16 +100,16 @@ extension ContentTransition {
     }
 }
 
-public protocol MatchedTransitionSourceConfiguration {
-    func background(_ color: Color) -> Self
-    func clipShape(_ shape: RoundedRectangle) -> Self
-    func shadow(color: Color, radius: CGFloat, x: CGFloat, y: CGFloat) -> Self
+public protocol MatchedTransitionSourceConfiguration {}
+extension MatchedTransitionSourceConfiguration {
+    public func background(_ color: Color) -> some MatchedTransitionSourceConfiguration { self }
+    public func clipShape(_ shape: RoundedRectangle) -> some MatchedTransitionSourceConfiguration { self }
+    public func shadow(color: Color = .black, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0)
+        -> some MatchedTransitionSourceConfiguration
+    { self }
 }
 public struct EmptyMatchedTransitionSourceConfiguration: MatchedTransitionSourceConfiguration {
     public init() {}
-    public func background(_ color: Color) -> Self { self }
-    public func clipShape(_ shape: RoundedRectangle) -> Self { self }
-    public func shadow(color: Color = .black, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { self }
 }
 
 public struct PhaseAnimator<Phase: Equatable, Content: View>: View {

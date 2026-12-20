@@ -165,13 +165,11 @@ public struct PushTransition: Transition {
     public func body(content: Content, phase: TransitionPhase) -> some View { content }
 }
 public struct AsymmetricTransition<Insertion: Transition, Removal: Transition>: Transition {
-    public struct InsertionTransition { public init() {} }
-    public var insertion: InsertionTransition
-    public var removal: RemovalTransition
-    public struct RemovalTransition { public init() {} }
+    public var insertion: Insertion
+    public var removal: Removal
     public init(insertion: Insertion, removal: Removal) {
-        self.insertion = InsertionTransition()
-        self.removal = RemovalTransition()
+        self.insertion = insertion
+        self.removal = removal
     }
     public static var properties: TransitionProperties { .init() }
     public func body(content: Content, phase: TransitionPhase) -> some View { content }
@@ -185,21 +183,29 @@ extension Transition {
     public static var identity: IdentityTransition { .init() }
     public static var opacity: OpacityTransition { .init() }
     public static var slide: SlideTransition { .init() }
-    public static func move(edge: Edge) -> MoveTransition { MoveTransition(edge: edge) }
-    public static func offset(_ offset: CGSize) -> OffsetTransition { OffsetTransition(offset) }
-    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> OffsetTransition {
-        OffsetTransition(CGSize(width: x, height: y))
-    }
     public static var scale: ScaleTransition { ScaleTransition(1) }
-    public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> ScaleTransition {
-        ScaleTransition(scale, anchor: anchor)
-    }
-    public static func push(from edge: Edge) -> PushTransition { PushTransition(edge: edge) }
     public static var blurReplace: BlurReplaceTransition { BlurReplaceTransition() }
-    public static func blurReplace(_ configuration: BlurReplaceTransition.Configuration = .init())
-        -> BlurReplaceTransition
-    {
-        BlurReplaceTransition(configuration: configuration)
+}
+extension Transition where Self == MoveTransition {
+    public static func move(edge: Edge) -> Self { Self(edge: edge) }
+}
+extension Transition where Self == OffsetTransition {
+    public static func offset(_ offset: CGSize) -> Self { Self(offset) }
+    public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self {
+        Self(CGSize(width: x, height: y))
+    }
+}
+extension Transition where Self == ScaleTransition {
+    public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self {
+        Self(scale, anchor: anchor)
+    }
+}
+extension Transition where Self == PushTransition {
+    public static func push(from edge: Edge) -> Self { Self(edge: edge) }
+}
+extension Transition where Self == BlurReplaceTransition {
+    public static func blurReplace(_ configuration: BlurReplaceTransition.Configuration = .init()) -> Self {
+        Self(configuration: configuration)
     }
 }
 

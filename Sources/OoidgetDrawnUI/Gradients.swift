@@ -251,7 +251,7 @@ extension ShapeStyle where Self == LinearGradient {
         -> LinearGradient
     { LinearGradient(AnyGradient(gradient), startPoint, endPoint) }
     public static func linearGradient(_ gradient: AnyGradient, startPoint: UnitPoint, endPoint: UnitPoint)
-        -> LinearGradient
+        -> some ShapeStyle
     { LinearGradient(gradient, startPoint, endPoint) }
     public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient {
         LinearGradient(colors: colors, startPoint: startPoint, endPoint: endPoint)
@@ -266,7 +266,7 @@ extension ShapeStyle where Self == RadialGradient {
     ) -> RadialGradient { RadialGradient(AnyGradient(gradient), center, startRadius, endRadius) }
     public static func radialGradient(
         _ gradient: AnyGradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat
-    ) -> RadialGradient { RadialGradient(gradient, center, startRadius, endRadius) }
+    ) -> some ShapeStyle { RadialGradient(gradient, center, startRadius, endRadius) }
     public static func radialGradient(
         colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat
     ) -> RadialGradient {
@@ -288,7 +288,7 @@ extension ShapeStyle where Self == EllipticalGradient {
     public static func ellipticalGradient(
         _ gradient: AnyGradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0,
         endRadiusFraction: CGFloat = 0.5
-    ) -> EllipticalGradient { EllipticalGradient(gradient, center, startRadiusFraction, endRadiusFraction) }
+    ) -> some ShapeStyle { EllipticalGradient(gradient, center, startRadiusFraction, endRadiusFraction) }
     public static func ellipticalGradient(
         colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5
     ) -> EllipticalGradient {
@@ -311,7 +311,7 @@ extension ShapeStyle where Self == AngularGradient {
     ) -> AngularGradient { AngularGradient(AnyGradient(gradient), center, startAngle, endAngle) }
     public static func angularGradient(
         _ gradient: AnyGradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle
-    ) -> AngularGradient { AngularGradient(gradient, center, startAngle, endAngle) }
+    ) -> some ShapeStyle { AngularGradient(gradient, center, startAngle, endAngle) }
     public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle)
         -> AngularGradient
     { AngularGradient(colors: colors, center: center, startAngle: startAngle, endAngle: endAngle) }
@@ -322,7 +322,7 @@ extension ShapeStyle where Self == AngularGradient {
         AngularGradient(gradient: gradient, center: center, angle: angle)
     }
     public static func conicGradient(_ gradient: AnyGradient, center: UnitPoint = .center, angle: Angle = .zero)
-        -> AngularGradient
+        -> some ShapeStyle
     { AngularGradient(gradient, center, angle, angle + .degrees(360)) }
     public static func conicGradient(colors: [Color], center: UnitPoint, angle: Angle = .zero) -> AngularGradient {
         AngularGradient(colors: colors, center: center, angle: angle)

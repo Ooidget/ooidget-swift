@@ -153,7 +153,9 @@ public struct Image: Primitive, Equatable {
         copy.isResizable = true
         return copy
     }
-    public func resizable(capInsets: EdgeInsets, resizingMode: ResizingMode = .stretch) -> Image { resizable() }
+    public func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image {
+        resizable()
+    }
     public enum ResizingMode: Sendable { case tile, stretch }
     public enum Interpolation: Sendable { case none, low, medium, high }
     public func interpolation(_ interpolation: Interpolation) -> Image { self }

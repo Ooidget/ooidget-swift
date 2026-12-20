@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OoidgetAppKit
 
 public struct DismissAction {
@@ -191,6 +192,12 @@ public struct EnvironmentValues {
         get { custom[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
         set { custom[ObjectIdentifier(key)] = newValue }
     }
+    /// An observable object the environment holds.
+    public subscript<T>(objectType: T.Type) -> T? where T: AnyObject, T: Observable {
+        get { observableObjects[ObjectIdentifier(objectType)] as? T }
+        set { observableObjects[ObjectIdentifier(objectType)] = newValue }
+    }
+    var observableObjects: [ObjectIdentifier: AnyObject] = [:]
 }
 
 extension EnvironmentValues {
@@ -260,10 +267,16 @@ enum Place { case plain, form, sidebar, list, toolbar }
     @MainActor final class Slot {
         var values = EnvironmentValues()
     }
-    private let path: KeyPath<EnvironmentValues, Value>
+    private let read: (EnvironmentValues) -> Value
     private let slot = Slot()
 
-    public init(_ path: KeyPath<EnvironmentValues, Value>) { self.path = path }
-    public var wrappedValue: Value { slot.values[keyPath: path] }
+    public init(_ path: KeyPath<EnvironmentValues, Value>) { read = { $0[keyPath: path] } }
+    public init(_ objectType: Value.Type) where Value: AnyObject, Value: Observable {
+        read = { $0[objectType]! }
+    }
+    public init<T>(_ objectType: T.Type) where Value == T?, T: AnyObject, T: Observable {
+        read = { $0[objectType] }
+    }
+    public var wrappedValue: Value { read(slot.values) }
     func link(_ context: Context, name: String) { slot.values = context.environment }
 }

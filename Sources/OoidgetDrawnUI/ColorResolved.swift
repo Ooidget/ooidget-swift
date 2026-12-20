@@ -1,3 +1,4 @@
+import DeveloperToolsSupport
 import Foundation
 import OoidgetCoreGraphics
 
@@ -204,5 +205,27 @@ extension Color {
                 headroom: try container.decodeIfPresent(Float.self, forKey: .headroom))
         }
         enum CodingKeys: String, CodingKey { case red, green, blue, opacity, headroom }
+    }
+    public init(_ cgColor: CGColor) {
+        self.init(cgColor: cgColor)
+    }
+    public init(_ resolved: Color.Resolved) {
+        self.init(
+            red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue),
+            opacity: Double(resolved.opacity))
+    }
+    public init(_ resolved: Color.ResolvedHDR) {
+        self.init(
+            red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue),
+            opacity: Double(resolved.opacity))
+    }
+    public init<T: Hashable & ShapeStyle>(_ color: T) where T.Resolved == Color.Resolved {
+        self = color._color
+    }
+    public init<T: Hashable & ShapeStyle>(_ color: T) where T.Resolved == Color.ResolvedHDR {
+        self = color._color
+    }
+    public init(_ resource: ColorResource) {
+        self.init(resource.name, bundle: resource.bundle)
     }
 }

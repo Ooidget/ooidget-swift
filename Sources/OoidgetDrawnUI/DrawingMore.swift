@@ -91,36 +91,36 @@ extension Shape {
     public func fill(style: FillStyle = FillStyle()) -> some View { fill(ForegroundStyle(), style: style) }
 }
 extension Shape where Self == Capsule {
-    public static func capsule(style: RoundedCornerStyle) -> Capsule { Capsule(style: style) }
+    public static func capsule(style: RoundedCornerStyle) -> Self { Capsule(style: style) }
 }
 extension Shape where Self == RoundedRectangle {
-    public static func rect(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) -> RoundedRectangle {
+    public static func rect(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) -> Self {
         RoundedRectangle(cornerSize: cornerSize, style: style)
     }
 }
 extension Shape where Self == UnevenRoundedRectangle {
     public static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous)
-        -> UnevenRoundedRectangle
+        -> Self
     {
         UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style)
     }
     public static func rect(
         topLeadingRadius: CGFloat = 0, bottomLeadingRadius: CGFloat = 0, bottomTrailingRadius: CGFloat = 0,
         topTrailingRadius: CGFloat = 0, style: RoundedCornerStyle = .continuous
-    ) -> UnevenRoundedRectangle {
+    ) -> Self {
         UnevenRoundedRectangle(
             topLeadingRadius: topLeadingRadius, bottomLeadingRadius: bottomLeadingRadius,
             bottomTrailingRadius: bottomTrailingRadius, topTrailingRadius: topTrailingRadius, style: style)
     }
 }
 extension Shape where Self == ConcentricRectangle {
-    public static func rect(corners: Edge.Corner.Style, isUniform: Bool = true) -> ConcentricRectangle {
+    public static func rect(corners: Edge.Corner.Style, isUniform: Bool = false) -> Self {
         ConcentricRectangle(corners: corners, isUniform: isUniform)
     }
     public static func rect(
         topLeadingCorner: Edge.Corner.Style, topTrailingCorner: Edge.Corner.Style,
         bottomLeadingCorner: Edge.Corner.Style, bottomTrailingCorner: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             topLeadingCorner: topLeadingCorner, topTrailingCorner: topTrailingCorner,
             bottomLeadingCorner: bottomLeadingCorner, bottomTrailingCorner: bottomTrailingCorner)
@@ -128,7 +128,7 @@ extension Shape where Self == ConcentricRectangle {
     public static func rect(
         uniformBottomCorners: Edge.Corner.Style, topLeadingCorner: Edge.Corner.Style,
         topTrailingCorner: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             uniformBottomCorners: uniformBottomCorners, topLeadingCorner: topLeadingCorner,
             topTrailingCorner: topTrailingCorner)
@@ -136,26 +136,26 @@ extension Shape where Self == ConcentricRectangle {
     public static func rect(
         uniformLeadingCorners: Edge.Corner.Style, topTrailingCorner: Edge.Corner.Style,
         bottomTrailingCorner: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             uniformLeadingCorners: uniformLeadingCorners, topTrailingCorner: topTrailingCorner,
             bottomTrailingCorner: bottomTrailingCorner)
     }
     public static func rect(
         uniformLeadingCorners: Edge.Corner.Style, uniformTrailingCorners: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             uniformLeadingCorners: uniformLeadingCorners, uniformTrailingCorners: uniformTrailingCorners)
     }
     public static func rect(
         uniformTopCorners: Edge.Corner.Style, uniformBottomCorners: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(uniformTopCorners: uniformTopCorners, uniformBottomCorners: uniformBottomCorners)
     }
     public static func rect(
         uniformTopCorners: Edge.Corner.Style, bottomLeadingCorner: Edge.Corner.Style,
         bottomTrailingCorner: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             uniformTopCorners: uniformTopCorners, bottomLeadingCorner: bottomLeadingCorner,
             bottomTrailingCorner: bottomTrailingCorner)
@@ -163,7 +163,7 @@ extension Shape where Self == ConcentricRectangle {
     public static func rect(
         uniformTrailingCorners: Edge.Corner.Style, topLeadingCorner: Edge.Corner.Style,
         bottomLeadingCorner: Edge.Corner.Style
-    ) -> ConcentricRectangle {
+    ) -> Self {
         ConcentricRectangle(
             uniformTrailingCorners: uniformTrailingCorners, topLeadingCorner: topLeadingCorner,
             bottomLeadingCorner: bottomLeadingCorner)

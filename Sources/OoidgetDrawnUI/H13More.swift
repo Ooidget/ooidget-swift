@@ -330,7 +330,7 @@ public struct SectionedFetchRequest<SectionIdentifier: Hashable, Result: NSFetch
     public init() {}
     public var wrappedValue: SectionedFetchResults<SectionIdentifier, Result> { SectionedFetchResults() }
     public var projectedValue: Binding<Configuration> { .constant(Configuration()) }
-    public mutating func update() {}
+    public func update() {}
     public init(
         entity: NSEntityDescription, sectionIdentifier: KeyPath<Result, SectionIdentifier>,
         sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil

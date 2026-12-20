@@ -181,6 +181,8 @@ public enum HorizontalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresen
     case leading = 0
     case trailing = 1
     public struct Set: OptionSet, Hashable, Sendable {
+        public typealias Element = HorizontalEdge.Set
+        public typealias ArrayLiteralElement = HorizontalEdge.Set.Element
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }
         public static var leading: Set { .init(rawValue: 1 << 0) }

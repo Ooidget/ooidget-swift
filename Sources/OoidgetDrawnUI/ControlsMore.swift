@@ -234,5 +234,5 @@ extension GlassButtonStyle {
     public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
 }
 extension PrimitiveButtonStyle where Self == GlassButtonStyle {
-    public static func glass(_ glass: Glass) -> GlassButtonStyle { .init() }
+    public static func glass(_ glass: Glass) -> Self { .init() }
 }

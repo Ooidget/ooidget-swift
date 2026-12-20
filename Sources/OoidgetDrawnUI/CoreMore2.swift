@@ -187,43 +187,39 @@ extension Binding where Value: Identifiable {
 extension Binding: @MainActor Identifiable where Value: Identifiable {
     public typealias ID = Value.ID
 }
-extension Binding: @MainActor Sequence, @MainActor Collection, @MainActor MutableCollection,
-    @MainActor BidirectionalCollection,
-    @MainActor RandomAccessCollection
-where
-    Value: MutableCollection, Value: BidirectionalCollection,
-    Value: RandomAccessCollection
-{
+extension Binding: @MainActor Sequence where Value: MutableCollection {
     public typealias Element = Binding<Value.Element>
-    public typealias Index = Value.Index
-    public typealias Indices = Value.Indices
     public typealias Iterator = IndexingIterator<Binding<Value>>
     public typealias SubSequence = Slice<Binding<Value>>
-    public var startIndex: Value.Index { wrappedValue.startIndex }
-    public var endIndex: Value.Index { wrappedValue.endIndex }
+}
+extension Binding: @MainActor Collection where Value: MutableCollection {
+    public typealias Index = Value.Index
+    public typealias Indices = Value.Indices
+    public var startIndex: Binding<Value>.Index { wrappedValue.startIndex }
+    public var endIndex: Binding<Value>.Index { wrappedValue.endIndex }
     public var indices: Value.Indices { wrappedValue.indices }
-    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
-    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
-    public func formIndex(after i: inout Value.Index) { wrappedValue.formIndex(after: &i) }
-    public func formIndex(before i: inout Value.Index) { wrappedValue.formIndex(before: &i) }
-    public subscript(position: Value.Index) -> Binding<Value.Element> {
-        get {
-            let read = self.read
-            let write = self.write
-            return Binding<Value.Element>(
-                get: { read()[position] },
-                set: { newValue in
-                    var whole = read()
-                    whole[position] = newValue
-                    write(whole)
-                })
-        }
-        set {
-            let read = self.read
-            let write = self.write
-            var whole = read()
-            whole[position] = newValue.wrappedValue
-            write(whole)
-        }
+    public func index(after i: Binding<Value>.Index) -> Binding<Value>.Index {
+        wrappedValue.index(after: i)
+    }
+    public func formIndex(after i: inout Binding<Value>.Index) { wrappedValue.formIndex(after: &i) }
+    public subscript(position: Binding<Value>.Index) -> Binding<Value>.Element {
+        let read = self.read
+        let write = self.write
+        return Binding<Value.Element>(
+            get: { read()[position] },
+            set: { newValue in
+                var whole = read()
+                whole[position] = newValue
+                write(whole)
+            })
     }
 }
+extension Binding: @MainActor BidirectionalCollection
+where Value: MutableCollection, Value: BidirectionalCollection {
+    public func index(before i: Binding<Value>.Index) -> Binding<Value>.Index {
+        wrappedValue.index(before: i)
+    }
+    public func formIndex(before i: inout Binding<Value>.Index) { wrappedValue.formIndex(before: &i) }
+}
+extension Binding: @MainActor RandomAccessCollection
+where Value: MutableCollection, Value: RandomAccessCollection {}

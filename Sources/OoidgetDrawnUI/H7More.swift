@@ -95,17 +95,17 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
 }
 extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior {
     public static var viewAligned: ViewAlignedScrollTargetBehavior { .init() }
-    public static func viewAligned(anchor: UnitPoint? = nil) -> ViewAlignedScrollTargetBehavior {
+    public static func viewAligned(anchor: UnitPoint?) -> Self {
         .init(anchor: anchor)
     }
     public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior)
-        -> ViewAlignedScrollTargetBehavior
+        -> Self
     {
         .init(limitBehavior: limitBehavior)
     }
     public static func viewAligned(
-        limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior, anchor: UnitPoint? = nil
-    ) -> ViewAlignedScrollTargetBehavior {
+        limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior, anchor: UnitPoint?
+    ) -> Self {
         .init(limitBehavior: limitBehavior, anchor: anchor)
     }
 }

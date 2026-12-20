@@ -942,13 +942,13 @@ public struct Canvas<Symbols: View>: Primitive {
                                 switch op.kind {
                                 case .fill(let path, let shading, let fill):
                                     let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
-                                    let style = shading.style(rect.size).opacity(op.opacity)
+                                    let style = AnyShapeStyle(shading.style(rect.size).opacity(op.opacity))
                                     canvas.paintPath(
                                         moved, style, stroke: nil, eoFill: fill.isEOFilled, tint: tint,
                                         in: shading.isOfCanvas ? rect : moved.boundingRect)
                                 case .stroke(let path, let shading, let stroke):
                                     let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
-                                    let style = shading.style(rect.size).opacity(op.opacity)
+                                    let style = AnyShapeStyle(shading.style(rect.size).opacity(op.opacity))
                                     canvas.paintPath(
                                         moved, style, stroke: stroke, eoFill: false, tint: tint,
                                         in: shading.isOfCanvas ? rect : moved.boundingRect)

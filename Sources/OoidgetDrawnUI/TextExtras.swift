@@ -122,6 +122,23 @@ extension Text {
     public init<T: ReferenceConvertible>(_ object: T, formatter: Formatter) {
         self.init(verbatim: formatter.string(for: object) ?? "")
     }
+    public init(_ image: Image) {
+        self.init(verbatim: image.symbol)
+    }
+    public init(_ dates: ClosedRange<Date>) {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        self.init(
+            verbatim: "\(formatter.string(from: dates.lowerBound)) – \(formatter.string(from: dates.upperBound))")
+    }
+    public init(_ interval: DateInterval) {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        self.init(
+            verbatim: "\(formatter.string(from: interval.start)) – \(formatter.string(from: interval.end))")
+    }
     public init(_ date: Date, style: Text.DateStyle) {
         switch style.kind {
         case .date:

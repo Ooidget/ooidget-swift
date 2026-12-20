@@ -10,6 +10,16 @@ public struct ImageResource: Hashable, Sendable {
     }
 }
 
+/// A named colour in an app's asset catalog.
+public struct ColorResource: Hashable, Sendable {
+    public var name: String
+    public var bundle: Bundle?
+    public init(name: String, bundle: Bundle? = nil) {
+        self.name = name
+        self.bundle = bundle
+    }
+}
+
 /// A preview of a view.
 public struct Preview {
     public struct ViewTraits {

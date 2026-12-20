@@ -105,9 +105,18 @@ public struct WindowStyle: Sendable {
 }
 public struct WindowResizability: Sendable, Equatable {
     let kind: Int
-    public static let automatic = WindowResizability(kind: 0)
-    public static let contentSize = WindowResizability(kind: 1)
-    public static let contentMinSize = WindowResizability(kind: 2)
+    public static var automatic: WindowResizability {
+        get { WindowResizability(kind: 0) }
+        set {}
+    }
+    public static var contentSize: WindowResizability {
+        get { WindowResizability(kind: 1) }
+        set {}
+    }
+    public static var contentMinSize: WindowResizability {
+        get { WindowResizability(kind: 2) }
+        set {}
+    }
 }
 public struct SceneRestorationBehavior: Sendable {
     public static let automatic = SceneRestorationBehavior()

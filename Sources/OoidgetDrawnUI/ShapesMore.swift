@@ -8,6 +8,8 @@ extension Edge {
         case topTrailing, bottomLeading, bottomTrailing
         public var debugDescription: String { "Edge.Corner(\(rawValue))" }
         public struct Set: OptionSet, Hashable, Sendable, CustomDebugStringConvertible {
+            public typealias Element = Edge.Corner.Set
+            public typealias ArrayLiteralElement = Edge.Corner.Set.Element
             public let rawValue: Int8
             public init(rawValue: Int8) { self.rawValue = rawValue }
             public init(_ corner: Edge.Corner) {

@@ -57,7 +57,7 @@ public struct DragGesture: Gesture {
     private var ends: [@MainActor (Value) -> Void] = []
     private var resets: [@MainActor () -> Void] = []
 
-    public init(minimumDistance: CGFloat = 10) { self.minimumDistance = minimumDistance }
+    init(minimumDistance: CGFloat = 10) { self.minimumDistance = minimumDistance }
 
     /// Writes a gesture state while the drag goes on; it returns to its start when the drag ends.
     public func updating<State>(
@@ -156,7 +156,7 @@ public struct TapGesture: Gesture {
     public var count: Int
     private var ends: [@MainActor () -> Void] = []
     public init(count: Int = 1) { self.count = count }
-    public init(count: Int = 1, inputKinds: GestureInputKinds) { self.count = count }
+    public init(count: Int = 1, inputKinds: GestureInputKinds = .all) { self.count = count }
     public func onEnded(_ action: @escaping @MainActor () -> Void) -> TapGesture {
         var copy = self
         copy.ends.append(action)
@@ -181,13 +181,16 @@ public struct SpatialTapGesture: Gesture {
         self.count = count
         self.coordinateSpace = coordinateSpace
     }
-    public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol) {
+    public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) {
         self.count = count
         self.coordinateSpace = coordinateSpace._coordinateSpace
     }
-    public init(count: Int = 1, coordinateSpace: CoordinateSpace, inputKinds: GestureInputKinds) {
+    public init(
+        count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local,
+        inputKinds: GestureInputKinds = .all
+    ) {
         self.count = count
-        self.coordinateSpace = coordinateSpace
+        self.coordinateSpace = coordinateSpace._coordinateSpace
     }
     public func onEnded(_ action: @escaping @MainActor (Value) -> Void) -> SpatialTapGesture {
         var copy = self
@@ -260,7 +263,7 @@ extension View {
     }
     public func gesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
     /// `mask` says which of the gesture and those around it see the pointer; here the gesture does.
-    public func gesture<G: Gesture>(_ gesture: G, including mask: GestureMask) -> some View {
+    public func gesture<G: Gesture>(_ gesture: G, including mask: GestureMask = .all) -> some View {
         mask == .gesture ? AnyView(gestured(gesture)) : AnyView(self)
     }
     @ViewBuilder public func gesture<G: Gesture>(_ gesture: G, isEnabled: Bool) -> some View {

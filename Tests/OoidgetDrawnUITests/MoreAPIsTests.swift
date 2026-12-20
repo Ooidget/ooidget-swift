@@ -3066,6 +3066,194 @@ private struct ConcatNonModifier {}
         #expect(sample.animatableData == EmptyAnimatableData())
     }
 
+    @Test func mutablePropertiesAndDefaultsWork() throws {
+        var capsule = Capsule()
+        capsule.style = .circular
+        #expect(capsule.style == .circular)
+        var rounded = RoundedRectangle(cornerRadius: 4)
+        rounded.cornerSize = CGSize(width: 9, height: 9)
+        rounded.style = .circular
+        #expect(rounded.cornerSize == CGSize(width: 9, height: 9) && rounded.style == .circular)
+
+        var fill = FillShapeView(
+            shape: Circle(), style: Color.red, fillStyle: FillStyle(), background: EmptyView())
+        fill.shape = Circle()
+        fill.style = Color.blue
+        fill.fillStyle = FillStyle(eoFill: true)
+        fill.background = EmptyView()
+        #expect(fill.fillStyle.isEOFilled)
+
+        var stroke = StrokeShapeView(
+            shape: Circle(), style: Color.red, strokeStyle: StrokeStyle(), isAntialiased: true,
+            background: EmptyView())
+        stroke.shape = Circle()
+        stroke.style = Color.blue
+        stroke.strokeStyle = StrokeStyle(lineWidth: 2)
+        stroke.isAntialiased = false
+        stroke.background = EmptyView()
+        #expect(stroke.strokeStyle.lineWidth == 2 && !stroke.isAntialiased)
+
+        var border = StrokeBorderShapeView(
+            shape: Circle(), style: Color.red, strokeStyle: StrokeStyle(), isAntialiased: true,
+            background: EmptyView())
+        border.shape = Circle()
+        border.style = Color.blue
+        border.strokeStyle = StrokeStyle(lineWidth: 3)
+        border.isAntialiased = false
+        border.background = EmptyView()
+        #expect(border.strokeStyle.lineWidth == 3 && !border.isAntialiased)
+
+        var key = KeyEquivalent("a")
+        key.character = "b"
+        #expect(key.character == "b")
+        var interactions = FocusInteractions.activate
+        interactions.rawValue = 5
+        #expect(interactions.rawValue == 5)
+        WindowResizability.automatic = .contentSize
+        WindowResizability.contentMinSize = .contentSize
+        #expect(WindowResizability.automatic != .contentSize)
+
+        var state = false
+        var transaction = Transaction()
+        let gesture = TapGesture().updating(GestureState<Bool>(wrappedValue: false)) { _, value, _ in
+            value = true
+        }
+        gesture.body((), &state, &transaction)
+        #expect(state)
+
+        _ = Text("Defaults").position()
+        _ = Text("Defaults").onAppear()
+        _ = Text("Defaults").onDisappear()
+        _ = Text("Defaults").onAppear(perform: nil)
+        _ = Image(systemName: "plus").resizable(capInsets: EdgeInsets())
+        _ = Color(red: 1, green: 0, blue: 0)
+        _ = Color(white: 0.5)
+        _ = Color(.sRGBLinear, red: 0.5, green: 0.5, blue: 0.5)
+        _ = Circle().fill()
+        _ = Circle().strokeBorder()
+        _ = Circle().strokeBorder(lineWidth: 2)
+        let scroll = ScrollView { Text("Scrolling") }
+        #expect(scroll.showsIndicators)
+        _ = ContentTransition.numericText()
+        let configuration = EmptyMatchedTransitionSourceConfiguration()
+        _ = configuration.background(.red)
+        _ = configuration.clipShape(RoundedRectangle(cornerRadius: 4))
+        _ = configuration.shadow(radius: 2)
+        _ = Text("Row").contextMenu { (chosen: Set<String>) in Text("\(chosen.count)") }
+        _ = Text("Row").dropDestination { (_: [String], _: CGPoint) in true }
+        _ = Text("Row").gesture(TapGesture())
+        _ = Text("Row").onLongPressGesture(minimumDuration: 1, maximumDistance: 5, perform: {})
+        _ = Text("Row").onTapGesture { (point: CGPoint) in _ = point }
+        _ = Text("Row").onTapGesture(count: 1, coordinateSpace: LocalCoordinateSpace()) { _ in }
+        _ = Text("Row").glassEffect(.regular)
+
+        let _ = TapGesture()
+        let _ = SpatialTapGesture()
+        let _ = SpatialTapGesture(count: 2, coordinateSpace: LocalCoordinateSpace())
+        let _ = SpatialTapGesture(inputKinds: .all)
+        let _ = LongPressGesture(minimumDuration: 1, maximumDistance: 5, inputKinds: .all)
+        let _ = MagnifyGesture(minimumScaleDelta: 0.1, inputKinds: .all)
+        let _ = RotateGesture(minimumAngleDelta: .degrees(2), inputKinds: .all)
+        let _ = DragGesture(minimumDistance: 3)
+        let _ = DragGesture(minimumDistance: 3, coordinateSpace: LocalCoordinateSpace(), inputKinds: .all)
+
+        let _: RoundedRectangle = .rect(cornerRadius: 4)
+        let _: RoundedRectangle = .rect(cornerSize: CGSize(width: 4, height: 4))
+        let _: Capsule = .capsule(style: .circular)
+        let _: UnevenRoundedRectangle = .rect(cornerRadii: RectangleCornerRadii())
+        let _: UnevenRoundedRectangle = .rect(topLeadingRadius: 4)
+        let _: ConcentricRectangle = .rect(corners: .fixed(4))
+        let _: ConcentricRectangle = .rect(
+            topLeadingCorner: .fixed(4), topTrailingCorner: .fixed(4), bottomLeadingCorner: .fixed(4),
+            bottomTrailingCorner: .fixed(4))
+        let _: MoveTransition = .move(edge: .top)
+        let _: OffsetTransition = .offset(CGSize(width: 1, height: 2))
+        let _: ScaleTransition = .scale(0.5, anchor: .center)
+        let _: PushTransition = .push(from: .leading)
+        let _: BlurReplaceTransition = .blurReplace(.init())
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(anchor: .center)
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(limitBehavior: .always)
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(limitBehavior: .always, anchor: .top)
+        let _: NamedCoordinateSpace = .scrollView(axis: .vertical)
+        let _: GlassButtonStyle = .glass(.regular)
+        let gradient = LinearGradient.linearGradient(
+            AnyGradient(Gradient(colors: [.red, .blue])), startPoint: .leading, endPoint: .trailing)
+        _ = AnyShapeStyle(gradient)
+        let _: AnyShapeStyle = AnyShapeStyle(
+            AnyShapeStyle(Color.red).opacity(0.5))
+    }
+
+    @Test func rawValuesBindingsTextColorAndEnvironmentAdditionsWork() throws {
+        let axis = Axis.Set(rawValue: Int8(1))
+        let vertical = VerticalEdge.Set(rawValue: Int8(1))
+        let corner = Edge.Corner.Set(rawValue: Int8(1))
+        let horizontal = HorizontalEdge.Set(rawValue: Int8(1))
+        let suggestions = SearchSuggestionsPlacement.Set(rawValue: 1)
+        let query = ReservedRegion.QueryOptions(rawValue: 1)
+        let orientation = Image.Orientation(rawValue: UInt8(1))
+        let pinned = PinnedScrollableViews(rawValue: UInt32(1))
+        let submit = SubmitTriggers(rawValue: 1)
+        let direct = AccessibilityDirectTouchOptions(rawValue: 1)
+        let _: Axis.Set.RawValue = Int8(2)
+        let _: Axis.Set.ArrayLiteralElement = .horizontal
+        let _: VerticalEdge.Set.ArrayLiteralElement = .top
+        let _: Edge.Corner.Set.ArrayLiteralElement = .topLeading
+        let _: HorizontalEdge.Set.ArrayLiteralElement = .leading
+        let _: SearchSuggestionsPlacement.Set.ArrayLiteralElement = .content
+        let _: ReservedRegion.QueryOptions.RawValue = 2
+        let _: Image.Orientation.RawValue = UInt8(2)
+        let _: PinnedScrollableViews.RawValue = UInt32(2)
+        let _: SubmitTriggers.RawValue = 2
+        let _: AccessibilityDirectTouchOptions.RawValue = 2
+        #expect(
+            axis == .horizontal && vertical == .top && corner == .topLeading && horizontal == .leading
+                && suggestions == .content && query == .all && orientation == .down && pinned == .sectionHeaders
+                && submit == .text && direct == .requiresActivation)
+
+        var number = 1
+        var seen: Transaction?
+        let transactionBinding = Binding(
+            get: { number },
+            set: { value, transaction in
+                number = value
+                seen = transaction
+            })
+        transactionBinding.wrappedValue = 4
+        #expect(number == 4 && seen != nil)
+
+        let start = Date(timeIntervalSince1970: 0)
+        let end = Date(timeIntervalSince1970: 86_400)
+        let rangeText = Text(start...end)
+        let intervalText = Text(DateInterval(start: start, end: end))
+        let imageText = Text(Image(systemName: "star"))
+        #expect(rangeText.string.contains("–") && intervalText.string.contains("–") && imageText.string == "star")
+
+        let cgColor = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+        let fromCG = Color(cgColor)
+        let resolved = Color.Resolved(red: 1, green: 0, blue: 0)
+        let fromResolved = Color(resolved)
+        let hdr = Color.ResolvedHDR(resolved)
+        let fromHDR = Color(hdr)
+        let resourceColor = Color(ColorResource(name: "accent"))
+        let copiedColor = Color(Color.red)
+        #expect(abs(fromCG.resolve(in: EnvironmentValues()).red - 1) < 0.001)
+        #expect(abs(fromResolved.resolve(in: EnvironmentValues()).red - 1) < 0.001)
+        #expect(abs(fromHDR.resolve(in: EnvironmentValues()).red - 1) < 0.001)
+        #expect(resourceColor == Color(ColorResource(name: "accent")))
+        #expect(copiedColor == Color.red)
+
+        var environment = EnvironmentValues()
+        let model = MoreAPIsObservableModel()
+        environment[MoreAPIsObservableModel.self] = model
+        #expect(environment[MoreAPIsObservableModel.self] === model)
+        environment[MoreAPIsObservableModel.self] = nil
+        #expect(environment[MoreAPIsObservableModel.self] == nil)
+        let optionalEnvironment = Environment<MoreAPIsObservableModel?>(MoreAPIsObservableModel.self)
+        #expect(optionalEnvironment.wrappedValue == nil)
+        _ = Environment<MoreAPIsObservableModel>(MoreAPIsObservableModel.self)
+        #expect(WindowResizability.contentSize != WindowResizability.contentMinSize)
+    }
+
 }
 
 private struct MacroStateView: View {

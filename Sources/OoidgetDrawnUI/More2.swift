@@ -1,5 +1,6 @@
 public import Foundation
 import OoidgetAppKit
+import OoidgetCoreGraphics
 
 // More of SwiftUI's initializers and modifiers that the app writes in other forms.
 
@@ -11,14 +12,13 @@ extension Menu where Label == Text {
 
 extension Color {
     public enum RGBColorSpace: Sendable { case sRGB, sRGBLinear, displayP3 }
-    public init(_ space: RGBColorSpace, red: Double, green: Double, blue: Double, opacity: Double = 1) {
-        self.init(red: red, green: green, blue: blue, opacity: opacity)
+    public init(
+        _ space: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1
+    ) {
+        self.init(_RGBA(red, green, blue, opacity))
     }
-    public init(_ space: RGBColorSpace, white: Double, opacity: Double = 1) {
-        self.init(red: white, green: white, blue: white, opacity: opacity)
-    }
-    public init(white: Double, opacity: Double = 1) {
-        self.init(red: white, green: white, blue: white, opacity: opacity)
+    public init(_ space: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) {
+        self.init(_RGBA(white, white, white, opacity))
     }
 }
 

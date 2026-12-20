@@ -206,7 +206,7 @@ extension View {
     ) -> some View { self }
     @_disfavoredOverload public func onLongPressGesture(
         minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10,
-        inputKinds: GestureInputKinds, perform action: @escaping () -> Void,
+        inputKinds: GestureInputKinds = .all, perform action: @escaping () -> Void,
         onPressingChanged: ((Bool) -> Void)? = nil
     ) -> some View { self }
     public func onLongPressGesture(
@@ -225,16 +225,26 @@ extension View {
         self
     }
     public func onPencilSqueeze(perform action: @escaping (PencilSqueezeGesturePhase) -> Void) -> some View { self }
+    @_disfavoredOverload public func onTapGesture(
+        count: Int = 1, coordinateSpace: CoordinateSpace = .local, perform action: @escaping (CGPoint) -> Void
+    ) -> some View {
+        gesture(SpatialTapGesture(count: count, coordinateSpace: coordinateSpace).onEnded { action($0.location) })
+    }
     public func onTapGesture(
-        count: Int = 1, coordinateSpace: CoordinateSpace, perform action: @escaping (CGPoint) -> Void
-    ) -> some View { self }
-    public func onTapGesture<T: CoordinateSpaceProtocol>(
-        count: Int = 1, coordinateSpace: T, perform action: @escaping (CGPoint) -> Void
-    ) -> some View { self }
-    public func onTapGesture<T: CoordinateSpaceProtocol>(
-        count: Int = 1, coordinateSpace: T, inputKinds: GestureInputKinds = .all,
+        count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local,
         perform action: @escaping (CGPoint) -> Void
-    ) -> some View { self }
+    ) -> some View {
+        gesture(SpatialTapGesture(count: count, coordinateSpace: coordinateSpace).onEnded { action($0.location) })
+    }
+    public func onTapGesture(
+        count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local,
+        inputKinds: GestureInputKinds = .all, perform action: @escaping (CGPoint) -> Void
+    ) -> some View {
+        gesture(
+            SpatialTapGesture(count: count, coordinateSpace: coordinateSpace, inputKinds: inputKinds).onEnded {
+                action($0.location)
+            })
+    }
     public func pointerStyle(_ style: PointerStyle?) -> some View { self }
     public func pointerVisibility(_ visibility: Visibility) -> some View { self }
     public func prefersDefaultFocus(_ isPreferred: Bool = true, in namespace: Namespace.ID) -> some View { self }

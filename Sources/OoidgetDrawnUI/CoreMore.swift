@@ -8,6 +8,8 @@ public enum HorizontalDirection: Int8, CaseIterable, Codable, Equatable, Hashabl
     case leading = 0
     case trailing = 1
     public struct Set: OptionSet, Hashable, Sendable {
+        public typealias Element = HorizontalDirection.Set
+        public typealias ArrayLiteralElement = HorizontalDirection.Set.Element
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }
         public static var leading: Set { .init(rawValue: 1 << 0) }
@@ -21,6 +23,8 @@ public enum VerticalDirection: Int8, CaseIterable, Codable, Equatable, Hashable,
     case down = 0
     case up = 1
     public struct Set: OptionSet, Hashable, Sendable {
+        public typealias Element = VerticalDirection.Set
+        public typealias ArrayLiteralElement = VerticalDirection.Set.Element
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }
         public static var down: Set { .init(rawValue: 1 << 0) }
@@ -34,6 +38,8 @@ public enum FrameResizeDirection: Int8, CaseIterable, Equatable, Hashable, RawRe
     case inward = 0
     case outward = 1
     public struct Set: OptionSet, Hashable, Sendable {
+        public typealias Element = FrameResizeDirection.Set
+        public typealias ArrayLiteralElement = FrameResizeDirection.Set.Element
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }
         public static var inward: Set { .init(rawValue: 1 << 0) }
@@ -190,9 +196,12 @@ public struct LocalCoordinateSpace: CoordinateSpaceProtocol, Sendable {
 }
 extension CoordinateSpaceProtocol {
     public var coordinateSpace: CoordinateSpace { _coordinateSpace }
+}
+extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace {
     public static var global: GlobalCoordinateSpace { GlobalCoordinateSpace() }
+}
+extension CoordinateSpaceProtocol where Self == LocalCoordinateSpace {
     public static var local: LocalCoordinateSpace { LocalCoordinateSpace() }
-    public static var scrollView: NamedCoordinateSpace { .scrollView }
 }
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
     public static var scrollView: NamedCoordinateSpace { .scrollView }
@@ -247,8 +256,8 @@ public struct ReservedRegion: Equatable, Hashable, Identifiable, Sendable, Custo
         public var customMirror: Mirror { Mirror(self, children: [:]) }
     }
     public struct QueryOptions: OptionSet, Hashable, Sendable {
-        public let rawValue: UInt
-        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
         public static var all: QueryOptions { .init(rawValue: 1 << 0) }
     }
     public var id = ID()

@@ -289,14 +289,15 @@ extension GraphicsContext.Shading {
 }
 
 extension DragGesture {
-    public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) {
+    @_disfavoredOverload public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace = .local) {
         self.init(minimumDistance: minimumDistance)
     }
     public init(minimumDistance: CGFloat = 10, inputKinds: GestureInputKinds) {
         self.init(minimumDistance: minimumDistance)
     }
-    public init<T: CoordinateSpaceProtocol>(
-        minimumDistance: CGFloat = 10, coordinateSpace: T, inputKinds: GestureInputKinds = .all
+    public init(
+        minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local,
+        inputKinds: GestureInputKinds = .all
     ) {
         self.init(minimumDistance: minimumDistance)
     }
@@ -323,7 +324,7 @@ extension View {
 
 /// What a focusable view does with the focus.
 public struct FocusInteractions: OptionSet, Sendable {
-    public let rawValue: Int
+    public var rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     /// It is pressed, as a button is.
     public static let activate = FocusInteractions(rawValue: 1)
