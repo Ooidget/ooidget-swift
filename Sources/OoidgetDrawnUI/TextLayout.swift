@@ -1,6 +1,9 @@
 import Foundation
 import OoidgetAppKit
 
+/// A line under or through text, as a top-level name (the API surface Apple's SwiftUI module exposes).
+public typealias LineStyle = Text.LineStyle
+
 /// An attribute an app gives words of its own, kept on a run of text.
 public protocol TextAttribute: Hashable {}
 
