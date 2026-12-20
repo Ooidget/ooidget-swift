@@ -139,18 +139,11 @@ public struct AnyView: Primitive {
 }
 
 /// One view for each element, each keeping its state by the element's id.
-public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>: Primitive {
+@MainActor public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     let id: (Data.Element) -> ID
     public var content: (Data.Element) -> Content
-
-    public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content)
-    {
-        self.data = data
-        self.id = { $0[keyPath: id] }
-        self.content = content
-    }
-    init(_ data: Data, id: @escaping (Data.Element) -> ID, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+    init(data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content) {
         self.data = data
         self.id = id
         self.content = content
@@ -167,7 +160,23 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
         else { return context }
         return context.with { $0.leastWeight = isSelected(AnyHashable(id)) ? 600 : nil }
     }
+}
 
+extension ForEach: View where Content: View {
+    public var body: Never { fatalError("ForEach is drawn by the adapter and has no body") }
+}
+extension ForEach: Primitive where Content: View {
+    public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content)
+    {
+        self.data = data
+        self.id = { $0[keyPath: id] }
+        self.content = content
+    }
+    init(_ data: Data, id: @escaping (Data.Element) -> ID, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.id = id
+        self.content = content
+    }
     func nodes(_ context: Context) -> [Node] {
         let inMenu = context.environment.collectsItems
         let graph = context.graph
@@ -214,15 +223,56 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content: View>
     }
 }
 
-extension ForEach where Data == Range<Int>, ID == Int {
+extension ForEach where Data == Range<Int>, ID == Int, Content: View {
     /// A view for each number of a range that does not change.
     public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) {
         self.init(data, id: \.self, content: content)
     }
 }
 
-extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID {
+extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content: View {
     public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) {
         self.init(data, id: \.id, content: content)
+    }
+}
+
+extension ForEach: TableRowContent where Content: TableRowContent {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableRowBody = Never
+    public var _rowValue: Content.TableRowValue? { _allRowValues.first }
+    public var _allRowValues: [Content.TableRowValue] { data.flatMap { content($0)._allRowValues } }
+}
+extension ForEach: DynamicTableRowContent where Content: TableRowContent {}
+extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content == TableRow<Data.Element> {
+    public init(_ data: Data) {
+        self.data = data
+        self.id = { $0.id }
+        self.content = { TableRow($0) }
+    }
+}
+extension ForEach {
+    public init<C, R>(
+        _ data: Binding<C>, editActions: EditActions<C>,
+        @ViewBuilder content: @escaping (Binding<C.Element>) -> R
+    )
+    where
+        Data == IndexedIdentifierCollection<C, ID>, ID == C.Element.ID, Content == EditableCollectionContent<R, C>,
+        C: MutableCollection, C: RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable, R: View
+    {
+        self.data = IndexedIdentifierCollection(data.wrappedValue, id: { $0.id })
+        self.id = { $0.id }
+        self.content = { _ in EditableCollectionContent<R, C>() }
+    }
+    public init<C, R>(
+        _ data: Binding<C>, id: KeyPath<C.Element, ID>, editActions: EditActions<C>,
+        @ViewBuilder content: @escaping (Binding<C.Element>) -> R
+    )
+    where
+        Data == IndexedIdentifierCollection<C, ID>, Content == EditableCollectionContent<R, C>,
+        C: MutableCollection, C: RandomAccessCollection, C.Index: Hashable, R: View
+    {
+        self.data = IndexedIdentifierCollection(data.wrappedValue, id: { $0[keyPath: id] })
+        self.id = { $0.id }
+        self.content = { _ in EditableCollectionContent<R, C>() }
     }
 }

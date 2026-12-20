@@ -29,7 +29,7 @@ extension ListStyle where Self == InsetListStyle {
     }
 }
 
-extension ForEach where Data == ForEachSectionCollection<Content>, ID == SectionConfiguration.ID {
+extension ForEach where Data == ForEachSectionCollection<Content>, ID == SectionConfiguration.ID, Content: View {
     public init<T: View>(sections: T, content: @escaping (SectionConfiguration) -> Content) {
         self.init(ForEachSectionCollection<Content>(), id: \.id, content: content)
     }
@@ -42,7 +42,7 @@ extension Group {
         self.init(content: { GroupSectionsOfContent<T, U>() })
     }
 }
-extension Section {
+extension Section where Parent: View, Content: View, Footer: View {
     public func collapsible(_ isCollapsible: Bool) -> some View { self }
 }
 extension TableRowContent {

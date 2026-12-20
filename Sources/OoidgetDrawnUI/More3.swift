@@ -150,7 +150,7 @@ extension DynamicViewContent {
     public func reorderable() -> some DynamicViewContent<Data> { self }
     public func reorderable<T: Hashable & Sendable>(collectionID: T) -> some DynamicViewContent<Data> { self }
 }
-extension ForEach {
+extension ForEach where Content: View {
     /// Rows that can be dragged to other places among these, in a list.
     public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent {
         MovableRows(content: self, count: data.count, action: action)
@@ -171,7 +171,7 @@ struct MovableRows<Content: View>: Primitive, DynamicViewContent {
         }
     }
 }
-extension ForEach: DynamicViewContent {}
+extension ForEach: DynamicViewContent where Content: View {}
 
 extension View {
     public func zIndex(_ value: Double) -> some View { environment(changing: { _ in }) }

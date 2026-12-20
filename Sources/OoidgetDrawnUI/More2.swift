@@ -84,7 +84,7 @@ public struct _Expanding<Inner: View>: View {
         if isExpanded.wrappedValue { inner }
     }
 }
-extension Section {
+@MainActor extension Section where Parent: View, Content: View, Footer: View {
     public init<H: View, C: View>(
         isExpanded: Binding<Bool>, @ViewBuilder content: () -> C, @ViewBuilder header: () -> H
     ) where Parent == _DisclosureHeader<H>, Content == _Expanding<C>, Footer == EmptyView {

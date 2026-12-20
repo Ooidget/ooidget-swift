@@ -99,7 +99,7 @@ extension EnvironmentObject.Wrapper {
             set: { _ in })
     }
 }
-extension ForEach where Data == ForEachSubviewCollection<Content>, ID == Subview.ID {
+extension ForEach where Data == ForEachSubviewCollection<Content>, ID == Subview.ID, Content: View {
     public init<T: View>(_ subviews: T, content: @escaping (Subview) -> Content) {
         self.init(ForEachSubviewCollection<Content>(), id: \.id, content: content)
     }
@@ -152,7 +152,7 @@ extension LayoutSubview {
 extension LimitedAvailabilityConfiguration {
     public typealias Body = Never
 }
-extension ModifiedContent: DynamicViewContent where Content: DynamicViewContent {
+extension ModifiedContent: DynamicViewContent where Content: DynamicViewContent, Modifier: ViewModifier {
     public typealias Data = Content.Data
     public var data: Content.Data { content.data }
 }

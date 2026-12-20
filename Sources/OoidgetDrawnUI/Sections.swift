@@ -38,12 +38,21 @@ final class SectionNode: Node {
     }
 }
 
-public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
+@MainActor public struct Section<Parent, Content, Footer> {
     let header: Parent
     let content: Content
     let footer: Footer
     var isExpandable = false
-
+    init(header: Parent, content: Content, footer: Footer) {
+        self.header = header
+        self.content = content
+        self.footer = footer
+    }
+}
+extension Section: View where Parent: View, Content: View, Footer: View {
+    public var body: Never { fatalError("Section is drawn by the adapter and has no body") }
+}
+extension Section: Primitive where Parent: View, Content: View, Footer: View {
     public init(
         @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer
     ) {
@@ -85,17 +94,17 @@ public struct Section<Parent: View, Content: View, Footer: View>: Primitive {
     }
 }
 
-extension Section where Parent == EmptyView, Footer == EmptyView {
+extension Section where Parent == EmptyView, Content: View, Footer == EmptyView {
     public init(@ViewBuilder content: () -> Content) {
         self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
     }
 }
-extension Section where Parent == Text, Footer == EmptyView {
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
         self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
     }
 }
-extension Section where Footer == EmptyView {
+extension Section where Parent: View, Content: View, Footer == EmptyView {
     public init(@ViewBuilder header: () -> Parent, @ViewBuilder content: () -> Content) {
         self.init(content: content, header: header, footer: { EmptyView() })
     }
@@ -123,26 +132,38 @@ extension Section where Footer == EmptyView {
         isExpandable = true
     }
 }
-extension Section where Parent == EmptyView {
+extension Section where Parent == EmptyView, Content: View, Footer: View {
     public init(@ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content) {
         self.init(content: content, header: { EmptyView() }, footer: footer)
     }
 }
-extension Section {
+extension Section where Parent: View, Content: View, Footer: View {
     public init(
         @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content
     ) {
         self.init(content: content, header: header, footer: footer)
     }
 }
-extension Section where Footer == EmptyView {
+extension Section where Parent: View, Content: View, Footer == EmptyView {
     public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
         self.init(content: content, header: header, footer: { EmptyView() })
     }
 }
-extension Section where Parent == EmptyView {
+extension Section where Parent == EmptyView, Content: View, Footer: View {
     public init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.init(content: content, header: { EmptyView() }, footer: footer)
+    }
+}
+
+extension Section: TableRowContent
+where Parent: TableRowContent, Content: TableRowContent, Footer: TableRowContent {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableRowBody = Never
+    public var _rowValue: Content.TableRowValue? { _allRowValues.first }
+    public var _allRowValues: [Content.TableRowValue] {
+        let head = header._allRowValues.compactMap { $0 as? Content.TableRowValue }
+        let foot = footer._allRowValues.compactMap { $0 as? Content.TableRowValue }
+        return head + content._allRowValues + foot
     }
 }
 

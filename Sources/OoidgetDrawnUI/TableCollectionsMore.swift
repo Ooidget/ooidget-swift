@@ -135,7 +135,10 @@ public struct ForEachSubviewCollection<T: View>: @MainActor BidirectionalCollect
 public struct OutlineSubgroupChildren: View {
     public var body: Never { fatalError("OutlineSubgroupChildren is drawn by the adapter") }
 }
-public struct EditableCollectionContent<Content: View>: View {
+public struct EditableCollectionContent<Content, Data> {
+    public init() {}
+}
+extension EditableCollectionContent: View where Content: View {
     public var body: some View { EmptyView() }
 }
 public struct GroupSectionsOfContent<Content: View, Label: View>: View {
@@ -151,6 +154,30 @@ public struct EquatableView<Content: View & Equatable>: View {
 @MainActor public protocol DynamicTableRowContent: TableRowContent {
     associatedtype Data
     var data: Data { get }
+}
+@MainActor public protocol _TableRowContentModifier {
+    associatedtype Body: _TableRowContentModifier
+    var body: Body { get }
+}
+extension Never: _TableRowContentModifier {}
+extension DynamicTableRowContent {
+    public func onInsert(
+        of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void
+    ) -> ModifiedContent<Self, OnInsertTableRowModifier> {
+        ModifiedContent(content: self, modifier: OnInsertTableRowModifier())
+    }
+}
+extension ModifiedContent: TableRowContent where Content: TableRowContent, Modifier: _TableRowContentModifier {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableRowBody = Never
+    public var tableRowBody: Never { fatalError("Never has no table row body") }
+    public var _rowValue: Content.TableRowValue? { content._rowValue }
+    public var _allRowValues: [Content.TableRowValue] { content._allRowValues }
+}
+extension ModifiedContent: DynamicTableRowContent
+where Content: DynamicTableRowContent, Modifier: _TableRowContentModifier {
+    public typealias Data = Content.Data
+    public var data: Content.Data { content.data }
 }
 public struct EmptyTableRowContent<RowValue: Identifiable>: TableRowContent {
     public var _rowValue: RowValue? { nil }
@@ -195,8 +222,9 @@ where Content.TableRowValue == Row {
         self.content = content()
     }
 }
-public struct OnInsertTableRowModifier {
-    public var body: some View { EmptyView() }
+@MainActor public struct OnInsertTableRowModifier: _TableRowContentModifier {
+    public var body: some _TableRowContentModifier { fatalError("OnInsertTableRowModifier has no body") }
+    public init() {}
 }
 
 public struct SliderTickContentForEach<Data: RandomAccessCollection, ID: Hashable, Content: SliderTickContent>:

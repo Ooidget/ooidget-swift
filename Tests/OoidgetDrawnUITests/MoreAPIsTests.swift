@@ -217,7 +217,79 @@ private struct FormattedField: View {
         #expect(transition.configuration == BlurReplaceTransition.Configuration())
         #expect(AnyTransition.blurReplace == .opacity)
     }
+
+    @Test func modifierConcatAndTableRowContentDeclarationsWork() throws {
+        struct Row: Identifiable {
+            let id: Int
+            let name: String
+        }
+        let first = Row(id: 1, name: "One")
+        let second = Row(id: 2, name: "Two")
+
+        let chained = ConcatFirstModifier().concat(ConcatSecondModifier())
+        let _: ModifiedContent<ConcatFirstModifier, ConcatSecondModifier> = chained
+        let _: any ViewModifier = chained
+        let driven = try Driven(Text("Chained").modifier(chained), size: CGSize(width: 120, height: 40))
+        #expect(driven.texts.contains("Chained"))
+        let loose = ConcatFirstModifier().concat(ConcatNonModifier())
+        let _: ModifiedContent<ConcatFirstModifier, ConcatNonModifier> = loose
+
+        let modifiedRow = ModifiedContent(content: TableRow(first), modifier: OnInsertTableRowModifier())
+        let _: any TableRowContent = modifiedRow
+        #expect(modifiedRow._rowValue?.id == 1)
+        #expect(modifiedRow._allRowValues.map(\.id) == [1])
+        let _: any _TableRowContentModifier = OnInsertTableRowModifier()
+        let _ = OnInsertTableRowModifier.Body.self
+
+        let rows = ForEach([first, second])
+        #expect(rows._rowValue?.id == 1)
+        #expect(rows._allRowValues.map(\.id) == [1, 2])
+        let _: any TableRowContent = rows
+        let _: any DynamicTableRowContent = rows
+        let inserted = rows.onInsert(of: [UTType.plainText]) { _, _ in }
+        let _: ModifiedContent<ForEach<[Row], Int, TableRow<Row>>, OnInsertTableRowModifier> = inserted
+        #expect(inserted.data.count == 2 && inserted._allRowValues.map(\.id) == [1, 2])
+
+        var items = [first, second]
+        let itemsBinding = Binding(get: { items }, set: { items = $0 })
+        let editable = ForEach(itemsBinding, editActions: .all) { binding in
+            Text("\(binding.wrappedValue.id)")
+        }
+        #expect(editable.data.count == 2)
+        let _: IndexedIdentifierCollection<[Row], Int> = editable.data
+        let _: EditableCollectionContent<Text, [Row]>.Type = EditableCollectionContent<Text, [Row]>.self
+        let _: any View = editable
+        let editableByID = ForEach(itemsBinding, id: \.id, editActions: .all) { binding in
+            Text("\(binding.wrappedValue.id)")
+        }
+        #expect(editableByID.data.count == 2)
+        let _: IndexedIdentifierCollection<[Row], Int> = editableByID.data
+
+        let groupColumn = Group<TableColumn<Row, Never, Text, Text>> {
+            TableColumn("Name", value: \Row.name)
+        }
+        #expect(groupColumn._columns.count == 1)
+        let _: any TableColumnContent<Row, Never> = groupColumn
+        let groupRows = Group<TableRow<Row>> {
+            TableRow(first)
+        }
+        #expect(groupRows._rowValue?.id == 1 && groupRows._allRowValues.map(\.id) == [1])
+        let _: any TableRowContent = groupRows
+
+        let section = Section<EmptyTableRowContent<Row>, TableRow<Row>, EmptyTableRowContent<Row>>(
+            header: EmptyTableRowContent(), content: TableRow(first), footer: EmptyTableRowContent())
+        #expect(section._rowValue?.id == 1 && section._allRowValues.map(\.id) == [1])
+        let _: any TableRowContent = section
+    }
 }
+
+@MainActor private struct ConcatFirstModifier: ViewModifier {
+    func body(content: Content) -> some View { content }
+}
+@MainActor private struct ConcatSecondModifier: ViewModifier {
+    func body(content: Content) -> some View { content }
+}
+private struct ConcatNonModifier {}
 
 @MainActor private struct TryPreview {
     static func tryContext() { () }
@@ -1260,7 +1332,7 @@ private struct FormattedField: View {
         let viewRows = ForEachSubviewCollection<Text>()
         #expect(viewRows.count == 0)
         _ = OutlineSubgroupChildren()
-        _ = EditableCollectionContent<Text>()
+        _ = EditableCollectionContent<Text, Never>()
         _ = GroupSectionsOfContent<Text, Text>()
         let equatable = EquatableView(content: Text("Equal"))
         _ = equatable

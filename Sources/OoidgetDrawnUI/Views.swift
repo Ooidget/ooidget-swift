@@ -68,10 +68,36 @@ public struct ZStack<Content: View>: Primitive {
 }
 
 /// Views as one, to a modifier or a builder; their container lays them out.
-public struct Group<Content: View>: Primitive {
+@MainActor public struct Group<Content> {
     let content: Content
+    private init(_content: Content) { self.content = _content }
+}
+extension Group: View where Content: View {
+    public var body: Never { fatalError("Group is drawn by the adapter and has no body") }
+}
+extension Group: Primitive where Content: View {
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     func nodes(_ context: Context) -> [Node] { context.child("group").resolve(content) }
+}
+extension Group: TableColumnContent where Content: TableColumnContent {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableColumnSortComparator = Content.TableColumnSortComparator
+    public typealias TableColumnBody = Never
+    public var _columns: [_TableColumn<Content.TableRowValue>] { content._columns }
+    public init<RowValue, Sort>(@TableColumnBuilder<RowValue, Sort> content: () -> Content)
+    where Content.TableRowValue == RowValue, Content.TableColumnSortComparator == Sort {
+        self.init(_content: content())
+    }
+}
+extension Group: TableRowContent where Content: TableRowContent {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableRowBody = Never
+    public var _rowValue: Content.TableRowValue? { content._rowValue }
+    public var _allRowValues: [Content.TableRowValue] { content._allRowValues }
+    public init<RowValue>(@TableRowBuilder<RowValue> content: () -> Content)
+    where Content.TableRowValue == RowValue {
+        self.init(_content: content())
+    }
 }
 
 public struct Spacer: Primitive {

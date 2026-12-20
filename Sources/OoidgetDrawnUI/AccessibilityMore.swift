@@ -227,19 +227,31 @@ public struct AccessibilityAttachmentModifier: ViewModifier, Sendable {
 }
 
 /// A view with a modifier applied to its content.
-public struct ModifiedContent<Content: View, Modifier: ViewModifier>: View {
+public struct ModifiedContent<Content, Modifier> {
     public var content: Content
     public var modifier: Modifier
     public init(content: Content, modifier: Modifier) {
         self.content = content
         self.modifier = modifier
     }
+}
+extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
     public var body: some View {
         if modifier is AccessibilityAttachmentModifier {
             AnyView(content)
         } else {
             content.modifier(modifier)
         }
+    }
+}
+extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier {
+    public func body(content base: _ViewModifier_Content<Self>) -> some View {
+        base.modifier(self.content).modifier(self.modifier)
+    }
+}
+extension ViewModifier {
+    public func concat<T>(_ modifier: T) -> ModifiedContent<Self, T> {
+        ModifiedContent(content: self, modifier: modifier)
     }
 }
 
