@@ -157,6 +157,13 @@ extension Group {
         _ = transform(SubviewsCollection())
         self.init(content: { GroupElementsOfContent<T, U>() })
     }
+    public init<T: View, U: View>(
+        subviews view: T, @ViewBuilder transform: @escaping (SubviewsCollection) -> U
+    ) where Content == GroupElementsOfContent<T, U> {
+        _ = view
+        _ = transform(SubviewsCollection())
+        self.init(content: { GroupElementsOfContent<T, U>() })
+    }
 }
 public struct _IgnoredByLayoutEffect<Content: GeometryEffect>: GeometryEffect {
     public typealias AnimatableData = Content.AnimatableData

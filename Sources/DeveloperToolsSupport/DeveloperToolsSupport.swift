@@ -9,3 +9,16 @@ public struct ImageResource: Hashable, Sendable {
         self.bundle = bundle
     }
 }
+
+/// A preview of a view.
+public struct Preview {
+    public struct ViewTraits {
+        public init() {}
+    }
+    public init() {}
+}
+
+/// A trait of a preview.
+public struct PreviewTrait<T> {
+    public init() {}
+}

@@ -210,6 +210,62 @@ extension SliderTickBuilder {
     where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V {
         CombinedSliderTickContent<V>()
     }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4) -> some SliderTickContent<V>
+    where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V {
+        CombinedSliderTickContent<V>()
+    }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent, C5: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5) -> some SliderTickContent<V>
+    where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V {
+        CombinedSliderTickContent<V>()
+    }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent, C5: SliderTickContent, C6: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> some SliderTickContent<V>
+    where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V, C6.Value == V {
+        CombinedSliderTickContent<V>()
+    }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent, C5: SliderTickContent, C6: SliderTickContent, C7: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7)
+        -> some SliderTickContent<V>
+    where
+        C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V,
+        C6.Value == V, C7.Value == V
+    {
+        CombinedSliderTickContent<V>()
+    }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent, C5: SliderTickContent, C6: SliderTickContent, C7: SliderTickContent,
+        C8: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8)
+        -> some SliderTickContent<V>
+    where
+        C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V,
+        C6.Value == V, C7.Value == V, C8.Value == V
+    {
+        CombinedSliderTickContent<V>()
+    }
+    public static func buildBlock<
+        C0: SliderTickContent, C1: SliderTickContent, C2: SliderTickContent, C3: SliderTickContent,
+        C4: SliderTickContent, C5: SliderTickContent, C6: SliderTickContent, C7: SliderTickContent,
+        C8: SliderTickContent, C9: SliderTickContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9)
+        -> some SliderTickContent<V>
+    where
+        C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V,
+        C6.Value == V, C7.Value == V, C8.Value == V, C9.Value == V
+    {
+        CombinedSliderTickContent<V>()
+    }
     public static func buildIf<T: SliderTickContent>(_ content: T?) -> some SliderTickContent<T.Value>
     where T.Value == V {
         CombinedSliderTickContent<V>()

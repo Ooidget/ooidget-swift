@@ -2471,6 +2471,207 @@ private struct FormattedField: View {
         #expect(empty.isEmpty)
     }
 
+    @Test func h6h8h2h4h1h3RemainingDeclarationsWork() throws {
+        // H6: TabViewCustomization section order by id.
+        var customization = TabViewCustomization()
+        #expect(customization[sectionID: "main"] == nil)
+        var section = customization[section: "main"]
+        section.order = ["one", "two"]
+        customization[section: "main"] = section
+        #expect(customization[sectionID: "main"] == ["one", "two"])
+
+        // H8: TimelineSchedule.Mode and transaction(value:).
+        let schedule = PeriodicTimelineSchedule(from: Date(), by: 1)
+        let scheduleMode: PeriodicTimelineSchedule.Mode = .normal
+        #expect(scheduleMode == .normal)
+        _ = schedule.entries(from: Date(), mode: scheduleMode)
+        let transactionView = Text("Transaction").transaction(value: 1) { transaction in
+            transaction.animation = .default
+        }
+        let _: any View = transactionView
+
+        // H2: shape view initializers, legacy stroke overloads and Group(subviews:transform:).
+        let fillView = FillShapeView(
+            shape: Rectangle(), style: Color.red, fillStyle: FillStyle(eoFill: true), background: EmptyView())
+        #expect(fillView.fillStyle.isEOFilled)
+        let strokeView = StrokeShapeView(
+            shape: Rectangle(), style: Color.red, strokeStyle: StrokeStyle(lineWidth: 2), isAntialiased: false,
+            background: EmptyView())
+        #expect(strokeView.strokeStyle.lineWidth == 2 && !strokeView.isAntialiased)
+        let _: any View = Rectangle().stroke(.red)
+        let _: any View = Rectangle().stroke(.red, lineWidth: 2)
+        let _: any View = Rectangle().stroke(.red, style: StrokeStyle(lineWidth: 3, dash: [2, 2]))
+        let grouped = Group(subviews: Text("One")) { subviews in
+            Text("Count \(subviews.count)")
+        }
+        let _: any View = grouped
+
+        // H4: stroke border initializer, tint shape style, pull-down button and slider tick builder arities.
+        let borderView = StrokeBorderShapeView(
+            shape: Capsule(), style: Color.blue, strokeStyle: StrokeStyle(lineWidth: 3), isAntialiased: true,
+            background: EmptyView())
+        #expect(borderView.strokeStyle.lineWidth == 3)
+        _ = TintShapeStyle()
+        let pullDown = PullDownButton(LocalizedStringKey("Menu")) { Text("Item") }
+        let pullDownString = PullDownButton("Menu" as String) { Text("Item") }
+        let pullDownLabel = PullDownButton(label: Text("Label")) { Text("Item") }
+        let _: PullDownButton<Text, Text> = pullDownLabel
+        let _: any View = pullDown
+        let _: any View = pullDownString
+        let five = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5))
+        #expect(five.body.isEmpty)
+        let six = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5),
+            SliderTick(0.6))
+        #expect(six.body.isEmpty)
+        let seven = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5),
+            SliderTick(0.6), SliderTick(0.7))
+        #expect(seven.body.isEmpty)
+        let eight = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5),
+            SliderTick(0.6), SliderTick(0.7), SliderTick(0.8))
+        #expect(eight.body.isEmpty)
+        let nine = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5),
+            SliderTick(0.6), SliderTick(0.7), SliderTick(0.8), SliderTick(0.9))
+        #expect(nine.body.isEmpty)
+        let ten = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.1), SliderTick(0.2), SliderTick(0.3), SliderTick(0.4), SliderTick(0.5),
+            SliderTick(0.6), SliderTick(0.7), SliderTick(0.8), SliderTick(0.9), SliderTick(1.0))
+        #expect(ten.body.isEmpty)
+
+        // H1: optional conformances, ForEach(subviews:), NSHostingView.responds(to:) and previews.
+        let optionalTab: SampleTab? = SampleTab()
+        let _: any TabContent<Int> = optionalTab
+        let tabValue: Optional<SampleTab>.TabValue = 7
+        #expect(tabValue == 7)
+        var installed = false
+        let optionalGesture: CountingGesture? = CountingGesture(install: { installed = true })
+        let gesture: any OoidgetDrawnUI.Gesture = optionalGesture
+        gesture._install(GestureTarget(), GestureMemory())
+        #expect(installed)
+        let noGesture: CountingGesture? = nil
+        let noneGesture: any OoidgetDrawnUI.Gesture = noGesture
+        noneGesture._install(GestureTarget(), GestureMemory())
+        #expect(installed)
+        let optionalTick: SliderTick<Double>? = SliderTick(0.25)
+        #expect(Array(optionalTick.body).map(\.value) == [0.25])
+        let noTick: SliderTick<Double>? = nil
+        #expect(noTick.body.isEmpty)
+        let tickCollection: Optional<SliderTick<Double>>.TicksCollection = optionalTick.body
+        #expect(tickCollection.count == 1)
+        let optionalDefinition: AttributedTextFormatting.EmptyDefinition<AttributeScopes.SwiftUIAttributes>? = nil
+        let definition: any AttributedTextFormattingDefinition<AttributeScopes.SwiftUIAttributes> = optionalDefinition
+        _ = definition.body
+        let subviewsForEach: ForEach<ForEachSubviewCollection<Text>, Subview.ID, Text> = ForEach(
+            subviews: VStack {
+                Text("One")
+                Text("Two")
+            }
+        ) { _ in
+            Text("Row")
+        }
+        #expect(subviewsForEach.data.isEmpty)
+        let _ = try Driven(Text("Host"), size: CGSize(width: 100, height: 50))
+        let hosting = NSHostingView(rootView: Text("Responds"))
+        let noSelector: Selector? = nil
+        #expect(!hosting.responds(to: noSelector))
+        #expect(!hosting.responds(to: Selector("copy:")))
+        let plainPreview = Preview("Plain") { Text("Preview") }
+        let argumentPreview = Preview("Arguments", arguments: [1, 2]) { value in
+            Text("\(value)")
+        }
+        let trait: PreviewTrait<Preview.ViewTraits> = PreviewTrait<Preview.ViewTraits>.modifier(PreviewStyle())
+        let traitPreview = Preview("Trait", traits: trait) { Text("Trait") }
+        let _: Preview = plainPreview
+        let _: Preview = argumentPreview
+        let _: Preview = traitPreview
+        let _ = PreviewTrait<Preview.ViewTraits>()
+
+        // H3: underline styles and attributed string selection/transform APIs.
+        let underlineStyles: [NSUnderlineStyle] = [
+            .single, .thick, .double, .patternDot, .patternDash, .patternDashDot, .patternDashDotDot,
+        ]
+        for underlineStyle in underlineStyles {
+            let lineStyle = try #require(Text.LineStyle(nsUnderlineStyle: underlineStyle))
+            #expect(NSUnderlineStyle(lineStyle) == underlineStyle)
+        }
+        #expect(NSUnderlineStyle.single.contains(.single))
+        #expect(Text.LineStyle(nsUnderlineStyle: .byWord) == nil)
+        let transferable = AttributedTextFormatting.Transferable(
+            text: AttributedString("Transferred"), in: EnvironmentValues())
+        let _: any Transferable = transferable
+        let _: any TransferRepresentation = AttributedTextFormatting.Transferable.transferRepresentation
+        let restored = try AttributedString(transferable: transferable, in: EnvironmentValues())
+        #expect(String(restored.characters) == "Transferred")
+        var selected = AttributedString("Hello world")
+        let prefix = selected.startIndex..<selected.index(selected.startIndex, offsetByCharacters: 5)
+        let selection = AttributedTextSelection(range: prefix)
+        #expect(String(selected[selection].characters) == "Hello")
+        let insertion = AttributedTextSelection(insertionPoint: selected.startIndex)
+        #expect(selected[insertion].characters.count == 0)
+        var replacement = AttributedString("Hello world")
+        var replaceSelection = AttributedTextSelection(
+            range: replacement.startIndex..<replacement.index(replacement.startIndex, offsetByCharacters: 5))
+        replacement.replaceSelection(&replaceSelection, with: AttributedString("Hi"))
+        #expect(String(replacement.characters) == "Hi world")
+        var characterReplacement = AttributedString("Hello")
+        var characterSelection = AttributedTextSelection(
+            range: characterReplacement
+                .startIndex..<characterReplacement.index(characterReplacement.startIndex, offsetByCharacters: 2))
+        characterReplacement.replaceSelection(&characterSelection, withCharacters: ["H", "i"])
+        #expect(String(characterReplacement.characters) == "Hillo")
+        var insertionReplacement = AttributedString("Hello")
+        var insertionSelection = AttributedTextSelection(insertionPoint: insertionReplacement.endIndex)
+        insertionReplacement.replaceSelection(&insertionSelection, with: AttributedString("!"))
+        #expect(String(insertionReplacement.characters) == "Hello!")
+        var transformed = AttributedString("Hello")
+        var transformSelection = AttributedTextSelection(range: transformed.startIndex..<transformed.endIndex)
+        try transformed.transform(updating: &transformSelection) { text in
+            guard !text.characters.isEmpty else { throw SelectionFailure.empty }
+            text.append(AttributedString("!"))
+        }
+        #expect(String(transformed.characters) == "Hello!")
+        var attributed = AttributedString("Hello")
+        let full = attributed.startIndex..<attributed.endIndex
+        attributed[full][SelectionAttribute.self] = 1
+        var attributeSelection = AttributedTextSelection(range: full)
+        try attributed.transformAttributes(in: &attributeSelection) { container in
+            let next = (container[SelectionAttribute.self] ?? 0) + 1
+            guard next == 2 else { throw SelectionFailure.empty }
+            container[SelectionAttribute.self] = next
+        }
+        #expect(attributed[full][SelectionAttribute.self] == 2)
+        var caret = AttributedString("Hi")
+        var caretSelection = AttributedTextSelection(insertionPoint: caret.endIndex)
+        try caret.transformAttributes(in: &caretSelection) { container in
+            guard container[SelectionAttribute.self] == nil else { throw SelectionFailure.empty }
+            container[SelectionAttribute.self] = 5
+        }
+        #expect(caretSelection.typingAttributes(in: caret)[SelectionAttribute.self] == 5)
+    }
+
+}
+
+private enum SelectionFailure: Error { case empty }
+
+private struct SelectionAttribute: AttributedStringKey {
+    typealias Value = Int
+    static let name = "OoidgetTestSelectionAttribute"
+}
+
+@MainActor private struct SampleTab: TabContent {
+    typealias TabValue = Int
+    var body: some View { EmptyView() }
+}
+
+@MainActor private struct CountingGesture: OoidgetDrawnUI.Gesture {
+    typealias Value = Int
+    typealias Body = Never
+    let install: @MainActor () -> Void
+    func _install(_ target: GestureTarget, _ memory: GestureMemory) { install() }
 }
 
 private struct DragTransfer: Transferable {}

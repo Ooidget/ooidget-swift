@@ -1,4 +1,5 @@
 import Combine
+import DeveloperToolsSupport
 import Foundation
 import Observation
 import OoidgetAppKit
@@ -100,6 +101,10 @@ extension EnvironmentObject.Wrapper {
 }
 extension ForEach where Data == ForEachSubviewCollection<Content>, ID == Subview.ID {
     public init<T: View>(_ subviews: T, content: @escaping (Subview) -> Content) {
+        self.init(ForEachSubviewCollection<Content>(), id: \.id, content: content)
+    }
+    public init<T: View>(subviews view: T, @ViewBuilder content: @escaping (Subview) -> Content) {
+        _ = view
         self.init(ForEachSubviewCollection<Content>(), id: \.id, content: content)
     }
 }
@@ -219,5 +224,26 @@ extension View {
         _ action: @escaping () async -> Void
     ) -> some View {
         taskWithID(id: id, priority: priority) { await action() }
+    }
+}
+
+extension Preview {
+    @MainActor public init(
+        _ name: String? = nil, traits: PreviewTrait<Preview.ViewTraits>...,
+        body: @escaping @MainActor () -> any View
+    ) {
+        self.init()
+    }
+    @MainActor public init<T>(
+        _ name: String? = nil, traits: PreviewTrait<Preview.ViewTraits>...,
+        arguments: [T], body: @escaping @MainActor (T) -> any View
+    ) {
+        self.init()
+    }
+}
+extension PreviewTrait where T == Preview.ViewTraits {
+    @MainActor public static func modifier<M: PreviewModifier>(_ modifier: M) -> PreviewTrait<T> {
+        _ = modifier
+        return PreviewTrait<T>()
     }
 }

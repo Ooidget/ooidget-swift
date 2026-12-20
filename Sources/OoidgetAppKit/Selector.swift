@@ -31,7 +31,7 @@ public struct Selector: Hashable, Sendable, CustomStringConvertible, Expressible
     (object as? SelectorDispatching)?._perform(selector, with: argument) ?? false
 }
 
-@MainActor extension NSObject {
+@MainActor extension NSObjectProtocol where Self: NSObject {
     /// Whether the object has a method of that name (one of its `@objc` methods). AppKit's standard actions are not
     /// counted: Swift cannot tell whether a class overrides one (`NSResponder._standardAction`).
     public func responds(to selector: Selector?) -> Bool {

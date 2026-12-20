@@ -150,6 +150,11 @@ import OoidgetKit
         }
     }
 
+    open func responds(to aSelector: Selector!) -> Bool {
+        guard let aSelector else { return false }
+        return (self as? SelectorDispatching)?._responds(to: aSelector) ?? false
+    }
+
     open override func _shows(_ subview: NSView, at point: CGPoint) -> Bool {
         host.nativeView(at: convert(point, from: nil)) === subview
     }

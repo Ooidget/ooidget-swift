@@ -205,6 +205,7 @@ extension ShapeStyle where Self == HierarchicalShapeStyle {
 }
 
 public struct TintShapeStyle: ShapeStyle {
+    public init() {}
     public var _color: Color { Color(.tint) }
 }
 extension ShapeStyle where Self == TintShapeStyle {

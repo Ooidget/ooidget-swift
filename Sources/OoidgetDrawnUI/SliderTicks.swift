@@ -65,6 +65,12 @@ public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: SliderTickConte
 }
 
 extension SliderTick: Hashable where V: Hashable {}
+extension Optional: SliderTickContent where Wrapped: SliderTickContent {
+    public typealias Value = Wrapped.Value
+    public typealias TicksCollection = [SliderTick<Wrapped.Value>]
+    public typealias Body = [SliderTick<Wrapped.Value>]
+    public var body: [SliderTick<Wrapped.Value>] { self.map { Array($0.body) } ?? [] }
+}
 extension SliderTickContent where Body == [SliderTick<Value>] {
     public var body: [SliderTick<Value>] { [SliderTick<Value>]() }
 }

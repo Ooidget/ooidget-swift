@@ -1,7 +1,9 @@
+import CoreTransferable
 import Foundation
 
 /// Formatting definitions an app gives attributed text.
 public enum AttributedTextFormatting {}
+public struct _AttributedTextTransferRepresentation: TransferRepresentation { public init() {} }
 
 /// A definition of formatting attributes for a scope of attributed text.
 public protocol AttributedTextFormattingDefinition<Scope> {
@@ -13,6 +15,16 @@ extension AttributedTextFormattingDefinition {
     public func constrain(_ container: inout AttributeContainer) {}
     public func constrain(_ string: inout AttributedString) {}
     public typealias ValueConstraint = AttributedTextFormatting.ValueConstraint
+}
+extension Optional: AttributedTextFormattingDefinition where Wrapped: AttributedTextFormattingDefinition {
+    public typealias Scope = Wrapped.Scope
+    public var body: some AttributedTextFormattingDefinition<Wrapped.Scope> {
+        if let wrapped = self {
+            return AttributedTextFormatting.AnyDefinition<Wrapped.Scope>(wrapped)
+        }
+        return AttributedTextFormatting.AnyDefinition<Wrapped.Scope>(
+            AttributedTextFormatting.EmptyDefinition<Wrapped.Scope>())
+    }
 }
 
 /// A constraint on the values of one attribute.
@@ -26,6 +38,19 @@ extension AttributedTextValueConstraint {
 }
 
 extension AttributedTextFormatting {
+    /// A transferable representation of an attributed string interpreted in an environment.
+    public struct Transferable: CoreTransferable.Transferable, Sendable {
+        let text: AttributedString
+        public init(text: AttributedString, in environment: EnvironmentValues) {
+            _ = environment
+            self.text = text
+        }
+        public typealias Representation = _AttributedTextTransferRepresentation
+        public static var transferRepresentation: some CoreTransferable.TransferRepresentation {
+            _AttributedTextTransferRepresentation()
+        }
+    }
+
     /// A type-erased formatting definition for a scope.
     public struct AnyDefinition<Scope: AttributeScope>: AttributedTextFormattingDefinition {
         public typealias Body = AnyDefinition<Scope>
@@ -167,5 +192,12 @@ extension AttributedTextFormatting {
             hasher.combine(String(describing: defaultValue))
             hasher.combine(String(describing: values))
         }
+    }
+}
+
+extension AttributedString {
+    public init(transferable: AttributedTextFormatting.Transferable, in environment: EnvironmentValues) throws {
+        _ = environment
+        self = transferable.text
     }
 }

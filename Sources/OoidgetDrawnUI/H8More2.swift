@@ -220,7 +220,9 @@ extension View {
     ) -> some View {
         content(PlaceholderContentView<Self>())
     }
-    public func transaction<T: Equatable>(_ value: T, _ body: @escaping (inout Transaction) -> Void) -> some View {
+    public func transaction<T: Equatable>(
+        value: T, _ body: @escaping (inout Transaction) -> Void
+    ) -> some View {
         self
     }
 }

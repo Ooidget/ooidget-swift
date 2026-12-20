@@ -9,6 +9,9 @@ import OoidgetAppKit
 extension Tab: TabContent {
     public typealias TabValue = Value
 }
+extension Optional: TabContent where Wrapped: TabContent {
+    public typealias TabValue = Wrapped.TabValue
+}
 
 /// Any tab content, as the tab view keeps it.
 public struct AnyTabContent<TabValue: Hashable>: Primitive, TabContent {

@@ -22,6 +22,13 @@ extension Never: Gesture {
     public typealias Value = Never
     public func _install(_ target: GestureTarget, _ memory: GestureMemory) {}
 }
+extension Optional: Gesture where Wrapped: Gesture {
+    public typealias Value = Wrapped.Value
+    public typealias Body = Never
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {
+        self?._install(target, memory)
+    }
+}
 
 /// What a gesture keeps from one frame to the next (the views are made again each frame).
 @MainActor public final class GestureMemory {

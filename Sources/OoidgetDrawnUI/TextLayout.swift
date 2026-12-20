@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetAppKit
 
 /// An attribute an app gives words of its own, kept on a run of text.
 public protocol TextAttribute: Hashable {}
@@ -193,6 +194,36 @@ extension Text {
         public static var defaultValue: [AnchoredLayout] { [] }
         public static func reduce(value: inout [AnchoredLayout], nextValue: () -> [AnchoredLayout]) {
             value += nextValue()
+        }
+    }
+}
+
+extension Text.LineStyle {
+    public init?(nsUnderlineStyle: NSUnderlineStyle) {
+        switch nsUnderlineStyle {
+        case .single: self = .single
+        case .thick: self = .init(pattern: Text.LineStyle.Pattern(kind: 6), color: nil)
+        case .double: self = .init(pattern: Text.LineStyle.Pattern(kind: 5), color: nil)
+        case .patternDot: self = .init(pattern: .dot, color: nil)
+        case .patternDash: self = .init(pattern: .dash, color: nil)
+        case .patternDashDot: self = .init(pattern: .dashDot, color: nil)
+        case .patternDashDotDot: self = .init(pattern: .dashDotDot, color: nil)
+        default: return nil
+        }
+    }
+}
+
+extension NSUnderlineStyle {
+    public init(_ lineStyle: Text.LineStyle) {
+        switch lineStyle.pattern.kind {
+        case 0: self = .single
+        case 1: self = .patternDot
+        case 2: self = .patternDash
+        case 3: self = .patternDashDot
+        case 4: self = .patternDashDotDot
+        case 5: self = .double
+        case 6: self = .thick
+        default: self = []
         }
     }
 }

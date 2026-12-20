@@ -393,6 +393,7 @@ public struct TabViewCustomization: Codable, Equatable {
         get { sections[id] ?? SectionCustomization() }
         set { sections[id] = newValue }
     }
+    public subscript(sectionID id: String) -> [String]? { sections[id]?.order }
     public mutating func resetSectionOrder(for id: String) { sections[id]?.order = nil }
     public mutating func resetSectionOrder() { for key in sections.keys { sections[key]?.order = nil } }
     public mutating func resetVisibility() {

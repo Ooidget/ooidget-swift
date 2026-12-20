@@ -5,8 +5,8 @@ public enum TimelineScheduleMode: Sendable { case normal, lowFrequency }
 
 /// A clock for a timeline view's content: which dates it is drawn for.
 public protocol TimelineSchedule {
+    typealias Mode = TimelineScheduleMode
     associatedtype Entries: Sequence where Entries.Element == Date
-    associatedtype Mode = TimelineScheduleMode
     func entries(from startDate: Date, mode: Mode) -> Entries
 }
 

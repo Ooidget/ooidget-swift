@@ -136,6 +136,12 @@ public struct FillShapeView<Content: Shape, Style: ShapeStyle, Background: View>
     public let style: Style
     public let fillStyle: FillStyle
     public let background: Background
+    public init(shape: Content, style: Style, fillStyle: FillStyle, background: Background) {
+        self.shape = shape
+        self.style = style
+        self.fillStyle = fillStyle
+        self.background = background
+    }
     func nodes(_ context: Context) -> [Node] {
         PaintedShape(shape, style: AnyShapeStyle(style), eoFill: fillStyle.isEOFilled).over(background, context)
     }
@@ -147,6 +153,15 @@ public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: Vie
     public let strokeStyle: StrokeStyle
     public let isAntialiased: Bool
     public let background: Background
+    public init(
+        shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background
+    ) {
+        self.shape = shape
+        self.style = style
+        self.strokeStyle = strokeStyle
+        self.isAntialiased = isAntialiased
+        self.background = background
+    }
     func nodes(_ context: Context) -> [Node] {
         PaintedShape(shape, style: AnyShapeStyle(style), stroke: strokeStyle).over(background, context)
     }
@@ -159,6 +174,15 @@ public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle,
     public let strokeStyle: StrokeStyle
     public let isAntialiased: Bool
     public let background: Background
+    public init(
+        shape: Content, style: Style, strokeStyle: StrokeStyle, isAntialiased: Bool, background: Background
+    ) {
+        self.shape = shape
+        self.style = style
+        self.strokeStyle = strokeStyle
+        self.isAntialiased = isAntialiased
+        self.background = background
+    }
     func nodes(_ context: Context) -> [Node] {
         PaintedShape(shape, style: AnyShapeStyle(style), stroke: strokeStyle, inset: true).over(background, context)
     }
@@ -218,6 +242,12 @@ extension Shape {
     {
         StrokeShapeView(
             shape: self, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: EmptyView())
+    }
+    @_disfavoredOverload public func stroke<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1) -> some View {
+        stroke(content, lineWidth: lineWidth, antialiased: true)
+    }
+    @_disfavoredOverload public func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle) -> some View {
+        stroke(content, style: style, antialiased: true)
     }
     public func stroke(style strokeStyle: StrokeStyle) -> some View {
         PaintedShape(self, style: nil, stroke: strokeStyle)

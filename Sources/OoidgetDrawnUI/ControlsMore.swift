@@ -111,6 +111,27 @@ extension MenuButton where Label == Text {
     }
 }
 
+@MainActor public struct _PullDownButton<Label: View, Content: View>: View {
+    let label: Label
+    let content: Content
+    public init(label: Label, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+    public var body: some View {
+        Menu(content: { content }, label: { label })
+    }
+}
+extension _PullDownButton where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(label: Text(titleKey), content: content)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(label: Text(title), content: content)
+    }
+}
+public typealias PullDownButton = _PullDownButton
+
 public struct HelpLink: View {
     public init(action: @escaping () -> Void) {}
     public init(anchor: NSHelpManager.AnchorName) {}
