@@ -106,7 +106,10 @@ extension Section where Parent == EmptyView {
     }
 }
 
-public protocol FormStyle { var _grouped: Bool { get } }
+public protocol FormStyle {
+    typealias Configuration = FormStyleConfiguration
+    var _grouped: Bool { get }
+}
 public struct GroupedFormStyle: FormStyle {
     public init() {}
     public var _grouped: Bool { true }

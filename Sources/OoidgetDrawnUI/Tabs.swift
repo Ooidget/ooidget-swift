@@ -1,6 +1,95 @@
 public import Foundation
 import OoidgetAppKit
 
+/// A tab or a group of tabs, as a tab view's content is written.
+@MainActor @preconcurrency public protocol TabContent<TabValue>: View {
+    associatedtype TabValue: Hashable
+}
+
+extension Tab: TabContent {
+    public typealias TabValue = Value
+}
+
+/// Any tab content, as the tab view keeps it.
+public struct AnyTabContent<TabValue: Hashable>: Primitive, TabContent {
+    let views: [AnyView]
+    public init<C: TabContent>(_ content: C) where C.TabValue == TabValue { views = [AnyView(content)] }
+    init(views: [AnyView]) { self.views = views }
+    func nodes(_ context: Context) -> [Node] {
+        views.enumerated().flatMap { context.child("\($0.offset)").resolve($0.element) }
+    }
+}
+
+/// Builds the tabs and groups of tabs of a tab view from the views written in it.
+@MainActor @resultBuilder public struct TabContentBuilder<TabValue: Hashable> {
+    public struct Content<C: TabContent>: View where C.TabValue == TabValue {
+        let content: C
+        public init(_ content: C) { self.content = content }
+        public var body: some View { content }
+    }
+    public static func buildExpression<C: TabContent>(_ content: C) -> AnyTabContent<TabValue>
+    where C.TabValue == TabValue {
+        AnyTabContent(content)
+    }
+    public static func buildOptional(_ component: AnyTabContent<TabValue>?) -> AnyTabContent<TabValue> {
+        component ?? AnyTabContent<TabValue>(views: [])
+    }
+    public static func buildEither<T: TabContent>(first: T) -> AnyTabContent<TabValue> where T.TabValue == TabValue {
+        AnyTabContent(first)
+    }
+    public static func buildEither<T: TabContent>(second: T) -> AnyTabContent<TabValue> where T.TabValue == TabValue {
+        AnyTabContent(second)
+    }
+    public static func buildLimitedAvailability(_ component: AnyTabContent<TabValue>) -> AnyTabContent<TabValue> {
+        component
+    }
+    public static func buildArray(_ components: [AnyTabContent<TabValue>]) -> AnyTabContent<TabValue> {
+        AnyTabContent(views: components.flatMap(\.views))
+    }
+    public static func buildBlock(_ c0: AnyTabContent<TabValue>) -> AnyTabContent<TabValue> {
+        AnyTabContent(views: [c0].flatMap(\.views))
+    }
+    public static func buildBlock(_ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>) -> AnyTabContent<
+        TabValue
+    > { AnyTabContent(views: [c0, c1].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
+        _ c6: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
+        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
+        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>, _ c8: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7, c8].flatMap(\.views)) }
+    public static func buildBlock(
+        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
+        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
+        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>, _ c8: AnyTabContent<TabValue>,
+        _ c9: AnyTabContent<TabValue>
+    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9].flatMap(\.views)) }
+}
+
 /// A tab's place in its tab view, where the system treats it in a way of its own.
 public struct TabRole: Hashable, Sendable {
     let value: Int
@@ -437,6 +526,22 @@ public struct TabView<SelectionValue: Hashable, Content: View>: Primitive {
             TabsNode(
                 strip: MovedNode(strip, context.placing), shown: tabs.isEmpty ? nil : tabs[shown].node, context.placing)
         ]
+    }
+}
+
+extension TabView {
+    /// Tabs and groups of tabs, each with the selection's own value.
+    public init<C: TabContent>(
+        selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C
+    ) where Content == TabContentBuilder<SelectionValue>.Content<C>, C.TabValue == SelectionValue {
+        self.init(selection: selection) { TabContentBuilder<SelectionValue>.Content(content()) }
+    }
+}
+extension TabView where SelectionValue == Never {
+    /// Tabs that keep the tab view's own choice of which one is shown.
+    public init<C: TabContent>(@TabContentBuilder<Never> content: () -> C)
+    where Content == TabContentBuilder<Never>.Content<C>, C.TabValue == Never {
+        self.init(selection: nil) { TabContentBuilder<Never>.Content(content()) }
     }
 }
 

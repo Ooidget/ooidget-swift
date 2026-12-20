@@ -7,7 +7,10 @@ extension _RGBA {
 }
 
 public enum ToggleKind: Sendable { case automatic, checkbox, button, `switch` }
-public protocol ToggleStyle { var _kind: ToggleKind { get } }
+public protocol ToggleStyle {
+    typealias Configuration = ToggleStyleConfiguration
+    var _kind: ToggleKind { get }
+}
 public struct ButtonToggleStyle: ToggleStyle { public var _kind: ToggleKind { .button } }
 public struct CheckboxToggleStyle: ToggleStyle { public var _kind: ToggleKind { .checkbox } }
 public struct SwitchToggleStyle: ToggleStyle { public var _kind: ToggleKind { .switch } }

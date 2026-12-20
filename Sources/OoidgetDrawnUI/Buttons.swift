@@ -14,7 +14,10 @@ public struct KeyboardShortcut: Sendable, Equatable {
 /// The buttons the system draws.
 public enum ButtonKind: Sendable { case automatic, bordered, prominent, borderless, plain }
 
-public protocol PrimitiveButtonStyle { var _kind: ButtonKind { get } }
+public protocol PrimitiveButtonStyle {
+    typealias Configuration = PrimitiveButtonStyleConfiguration
+    var _kind: ButtonKind { get }
+}
 public struct DefaultButtonStyle: PrimitiveButtonStyle {
     public init() {}
     public var _kind: ButtonKind { .automatic }

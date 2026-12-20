@@ -1,7 +1,10 @@
 import Foundation
 
 public enum MenuStyleKind: Sendable { case automatic, button, borderlessButton }
-public protocol MenuStyle { var _kind: MenuStyleKind { get } }
+public protocol MenuStyle {
+    typealias Configuration = MenuStyleConfiguration
+    var _kind: MenuStyleKind { get }
+}
 public struct ButtonMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .button } }
 public struct BorderlessButtonMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .borderlessButton } }
 public struct DefaultMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .automatic } }

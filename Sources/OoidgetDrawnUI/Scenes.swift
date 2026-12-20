@@ -217,6 +217,31 @@ public struct FileDocumentWriteConfiguration<Wrapper> {
     }
 }
 
+/// A document that is a value: its file is written from the value itself, and read into one.
+public protocol FileDocument {
+    associatedtype Wrapper
+    typealias ReadConfiguration = FileDocumentReadConfiguration<Wrapper>
+    typealias WriteConfiguration = FileDocumentWriteConfiguration<Wrapper>
+    static var readableContentTypes: [UTType] { get }
+    static var writableContentTypes: [UTType] { get }
+    init(configuration: ReadConfiguration) throws
+    func fileWrapper(configuration: WriteConfiguration) throws -> Wrapper
+}
+extension FileDocument {
+    public static var writableContentTypes: [UTType] { readableContentTypes }
+}
+
+/// What a document group's editor is given for a value document: its value, changed through the binding.
+@MainActor public struct FileDocumentConfiguration<Document: FileDocument> {
+    @Binding public var document: Document
+    public var fileURL: URL?
+    public var isEditable = true
+    public init(document: Binding<Document>, fileURL: URL?) {
+        _document = document
+        self.fileURL = fileURL
+    }
+}
+
 /// A document that is one object, kept as the person edits it and saved from a snapshot of it.
 public protocol ReferenceFileDocument: ObservableObject {
     associatedtype Snapshot
@@ -234,91 +259,213 @@ extension ReferenceFileDocument {
     public static var writableContentTypes: [UTType] { readableContentTypes }
 }
 
-/// What a document group's editor is given for the document it shows.
+/// What a document group's editor is given for the object it shows.
 @MainActor public struct ReferenceFileDocumentConfiguration<Document: ReferenceFileDocument> {
     @ObservedObject public var document: Document
     public var fileURL: URL?
+    public var isEditable = true
     public init(document: Document, fileURL: URL?) {
         self.document = document
         self.fileURL = fileURL
     }
-    public var isEditable: Bool { true }
 }
 
 /// Windows each of a document: a new one opens on a new document of the app's making.
 /// A file wrapper the document group can make from a file on disk: the app's own type says how (Foundation's has `init(url:)`).
 public protocol _FileWrapperReadable { static func _read(contentsOf url: URL) throws -> Any }
 
-public struct DocumentGroup<Document: ReferenceFileDocument, Content: View>: Scene {
-    let newDocument: () -> Document
-    let editor: (ReferenceFileDocumentConfiguration<Document>) -> Content
+/// A value document as the session of an object document sees it: each snapshot is the value itself.
+nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObject, ReferenceFileDocument,
+    @unchecked Sendable
+{
+    var document: Document
+    let objectWillChange = ObservableObjectPublisher()
+    typealias Snapshot = Document
+    typealias Wrapper = Document.Wrapper
+    static var readableContentTypes: [UTType] { Document.readableContentTypes }
+    static var writableContentTypes: [UTType] { Document.writableContentTypes }
+    init(_ document: Document) { self.document = document }
+    init(configuration: FileDocumentReadConfiguration<Wrapper>) throws {
+        throw CocoaError(.fileReadUnknown)
+    }
+    func snapshot(contentType: UTType) throws -> Document { document }
+    func fileWrapper(snapshot: Document, configuration: FileDocumentWriteConfiguration<Wrapper>) throws -> Wrapper {
+        try snapshot.fileWrapper(configuration: configuration)
+    }
+}
+
+/// The window of an open document, kept with the open files so that a file opens once.
+@MainActor private func _documentWindow<Document: ReferenceFileDocument>(
+    _ session: DocumentSession<Document>, view: AnyView, url: URL?, document: Document
+) {
+    var key = url.map(_OpenFiles.key)
+    session.mayUse = { _ in false }
+    session.mayUse = { target in _OpenFiles.documents[_OpenFiles.key(target)] == nil }
+    session.moved = { _, new in
+        if let key { _OpenFiles.documents[key] = nil }
+        key = _OpenFiles.key(new)
+        _OpenFiles.documents[_OpenFiles.key(new)] = document
+    }
+    let opened = _Scenes.openDocumentWindow(
+        title: session.title, view: AnyView(view.documentTitle { session.title }), undo: session.undo,
+        onSave: { session.save() },
+        onClose: {
+            session.close()
+            if let key { _OpenFiles.documents[key] = nil }
+        })
+    if opened, let key { _OpenFiles.documents[key] = document }
+}
+
+@MainActor private func _documentReadable<Document: ReferenceFileDocument>(_ url: URL) throws -> Document {
+    if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
+        guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let kind = Document.readableContentTypes.first ?? .data
+        return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
+    }
+    throw CocoaError(.fileReadUnknown)
+}
+
+/// What a document group does for an object document.
+@MainActor private func _referenceDocumentGroup<Document: ReferenceFileDocument, Content: View>(
+    newDocument: (() -> Document)?, editor: @escaping (ReferenceFileDocumentConfiguration<Document>) -> Content
+) -> @MainActor (inout [_SceneInfo]) -> Void {
+    return { into in
+        @MainActor func show(_ document: Document, url: URL?, untitled: String = "Untitled") {
+            let session = DocumentSession(document: document, url: url, untitled: untitled)
+            let view = AnyView(editor(.init(document: document, fileURL: url)))
+            _documentWindow(session, view: view, url: url, document: document)
+        }
+        if let newDocument { _Desktop.newDocument = { show(newDocument(), url: nil) } }
+        _Desktop.documentsArePackages =
+            !Document.readableContentTypes.isEmpty
+            && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
+        _Desktop.duplicateDocument = { url, _, name in
+            let document = try _documentReadable(url) as Document
+            let copied = name ?? url.deletingPathExtension().lastPathComponent
+            show(document, url: nil, untitled: "Untitled (\(copied) copy)")
+            return document
+        }
+        _Desktop.openDocument = { url, _, done in
+            if let open = _OpenFiles.documents[_OpenFiles.key(url)] { return done(open, true, nil) }
+            do {
+                let document = try _documentReadable(url) as Document
+                show(document, url: url)
+                done(document, false, nil)
+            } catch { done(nil, false, error) }
+        }
+        if let newDocument {
+            into.append(
+                _SceneInfo(
+                    kind: .document, id: nil, title: "Untitled",
+                    make: { AnyView(editor(ReferenceFileDocumentConfiguration(document: newDocument(), fileURL: nil))) }
+                ))
+        }
+    }
+}
+
+/// What a document group does for a value document.
+@MainActor private func _fileDocumentGroup<Document: FileDocument, Content: View>(
+    newDocument: (() -> Document)?, editor: @escaping (FileDocumentConfiguration<Document>) -> Content
+) -> @MainActor (inout [_SceneInfo]) -> Void {
+    return { into in
+        @MainActor func show(_ document: Document, url: URL?, untitled: String = "Untitled") -> FileDocumentBox<
+            Document
+        > {
+            let box = FileDocumentBox(document)
+            let session = DocumentSession(document: box, url: url, untitled: untitled)
+            let binding = Binding(
+                get: { box.document },
+                set: { value in
+                    box.document = value
+                    box.objectWillChange.send()
+                    session.changed()
+                })
+            let view = AnyView(editor(FileDocumentConfiguration(document: binding, fileURL: url)))
+            _documentWindow(session, view: view, url: url, document: box)
+            return box
+        }
+        if let newDocument { _Desktop.newDocument = { _ = show(newDocument(), url: nil) } }
+        _Desktop.documentsArePackages =
+            !Document.readableContentTypes.isEmpty
+            && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
+        func read(_ url: URL) throws -> Document {
+            guard let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type,
+                let file = try readable._read(contentsOf: url) as? Document.Wrapper
+            else { throw CocoaError(.fileReadUnknown) }
+            let kind = Document.readableContentTypes.first ?? .data
+            return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
+        }
+        _Desktop.duplicateDocument = { url, _, name in
+            let document = try read(url)
+            let copied = name ?? url.deletingPathExtension().lastPathComponent
+            return show(document, url: nil, untitled: "Untitled (\(copied) copy)")
+        }
+        _Desktop.openDocument = { url, _, done in
+            if let open = _OpenFiles.documents[_OpenFiles.key(url)] { return done(open, true, nil) }
+            do {
+                let document = try read(url)
+                let box = show(document, url: url)
+                done(box, false, nil)
+            } catch { done(nil, false, error) }
+        }
+        if let newDocument {
+            into.append(
+                _SceneInfo(
+                    kind: .document, id: nil, title: "Untitled",
+                    make: {
+                        let document = newDocument()
+                        let box = FileDocumentBox(document)
+                        let session = DocumentSession(document: box, url: nil)
+                        let binding = Binding(
+                            get: { box.document },
+                            set: { value in
+                                box.document = value
+                                box.objectWillChange.send()
+                                session.changed()
+                            })
+                        return AnyView(editor(FileDocumentConfiguration(document: binding, fileURL: nil)))
+                    }))
+        }
+    }
+}
+
+/// Windows each of a document: one opens on a new document of the app's making, and files of its readable types open
+/// in one of their own. `FileDocument` is a value written and read whole; `ReferenceFileDocument` an object saved from
+/// a snapshot of itself.
+public struct DocumentGroup<Document, Content: View>: Scene {
+    let describe: @MainActor (inout [_SceneInfo]) -> Void
     public typealias Body = Never
     public var body: Never { return _noBody() }
 
+    init(describe: @escaping @MainActor (inout [_SceneInfo]) -> Void) { self.describe = describe }
+    public func _describe(_ into: inout [_SceneInfo]) { describe(&into) }
+}
+
+extension DocumentGroup where Document: ReferenceFileDocument {
     public init(
         newDocument: @escaping () -> Document,
         @ViewBuilder editor: @escaping (ReferenceFileDocumentConfiguration<Document>) -> Content
     ) {
-        self.newDocument = newDocument
-        self.editor = editor
+        self.init(describe: _referenceDocumentGroup(newDocument: newDocument, editor: editor))
     }
-    public func _describe(_ into: inout [_SceneInfo]) {
-        let (make, editor) = (newDocument, editor)
-        // (the app's New, Open and the gallery's copies make a window each, as a document group does)
-        @MainActor func show(_ document: Document, url: URL?, untitled: String = "Untitled") {
-            let session = DocumentSession(document: document, url: url, untitled: untitled)
-            let view = editor(.init(document: document, fileURL: url))
-            var key = url.map(_OpenFiles.key)
-            session.mayUse = { _OpenFiles.documents[_OpenFiles.key($0)] == nil }
-            session.moved = { _, new in
-                if let key { _OpenFiles.documents[key] = nil }
-                key = _OpenFiles.key(new)
-                _OpenFiles.documents[_OpenFiles.key(new)] = document
-            }
-            let opened = _Scenes.openDocumentWindow(
-                title: session.title, view: AnyView(view.documentTitle { session.title }), undo: session.undo,
-                onSave: { session.save() },
-                onClose: {
-                    session.close()
-                    if let key { _OpenFiles.documents[key] = nil }
-                })
-            if opened, let key { _OpenFiles.documents[key] = document }
-        }
-        _Desktop.newDocument = { show(make(), url: nil) }
-        _Desktop.documentsArePackages =
-            !Document.readableContentTypes.isEmpty
-            && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
-        if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
-            @MainActor func read(_ url: URL) throws -> Document {
-                guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {
-                    throw CocoaError(.fileReadUnknown)
-                }
-                let kind = Document.readableContentTypes.first ?? .data
-                return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
-            }
-            _Desktop.duplicateDocument = { url, _, name in
-                let document = try read(url)
-                // (as AppKit titles such a copy: tango's `tasks/mac/windows/editor.jpg`, a gallery example's)
-                let copied = name ?? url.deletingPathExtension().lastPathComponent
-                show(document, url: nil, untitled: "Untitled (\(copied) copy)")
-                return document
-            }
-            _Desktop.openDocument = { url, _, done in
-                // (a file already open has its one editor: a second would write over it)
-                if let open = _OpenFiles.documents[_OpenFiles.key(url)] { return done(open, true, nil) }
-                do {
-                    let document = try read(url)
-                    show(document, url: url)
-                    done(document, false, nil)
-                } catch { done(nil, false, error) }
-            }
-        }
-        into.append(
-            _SceneInfo(
-                kind: .document, id: nil, title: "Untitled",
-                make: {
-                    AnyView(editor(ReferenceFileDocumentConfiguration(document: make(), fileURL: nil)))
-                }))
+    public init(
+        viewing: Document.Type, @ViewBuilder viewer: @escaping (ReferenceFileDocumentConfiguration<Document>) -> Content
+    ) {
+        self.init(describe: _referenceDocumentGroup(newDocument: nil, editor: viewer))
+    }
+}
+extension DocumentGroup where Document: FileDocument {
+    public init(
+        newDocument: @escaping () -> Document,
+        @ViewBuilder editor: @escaping (FileDocumentConfiguration<Document>) -> Content
+    ) {
+        self.init(describe: _fileDocumentGroup(newDocument: newDocument, editor: editor))
+    }
+    public init(viewing: Document.Type, @ViewBuilder viewer: @escaping (FileDocumentConfiguration<Document>) -> Content)
+    {
+        self.init(describe: _fileDocumentGroup(newDocument: nil, editor: viewer))
     }
 }
 

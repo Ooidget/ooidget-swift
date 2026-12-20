@@ -50,7 +50,7 @@ public protocol _FileWrapperWritable { static func _write(_ wrapper: Any, to url
         undo._onChange = { [weak self] in self?.changed() }
     }
 
-    private func changed() {
+    func changed() {
         unsaved = true
         pending?.cancel()
         let delay = delay
