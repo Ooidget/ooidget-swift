@@ -1524,4 +1524,76 @@ private struct FormattedField: View {
         #expect(driven.texts.contains { $0.hasPrefix("value 0") })
     }
 
+    @Test func navigationLinksToolbarsAndTabsWork() throws {
+        let activeLink = NavigationLink(
+            "Active", destination: Text("Dest"), isActive: .constant(true))
+        let activeLabel = NavigationLink(destination: Text("Dest"), isActive: .constant(false)) {
+            Text("Label")
+        }
+        let tagLink = NavigationLink(
+            LocalizedStringKey("Tag"), destination: Text("Dest"), tag: 1, selection: .constant(nil))
+        let tagLabel = NavigationLink(tag: 2, selection: .constant(nil as Int?)) {
+            Text("Dest")
+        } label: {
+            Text("Label")
+        }
+        _ = (activeLink, activeLabel, tagLink, tagLabel)
+        let toolbarView = Text("Body").toolbar {
+            ToolbarItem(placement: .principal) { Text("One") }
+            ToolbarItem(placement: .principal) { Text("Two") }
+        }
+        let customizable = Text("Body").toolbar {
+            ToolbarTitleMenu { Text("Menu") }
+            ToolbarTitleMenu { Text("Other") }
+        }
+        _ = (toolbarView, customizable)
+        _ = ToolbarItemGroup(placement: .automatic) {
+            Text("Content")
+        } label: {
+            Text("Label")
+        }
+        _ = ToolbarItemPlacement(id: "item")
+        _ = ToolbarTitleMenu<EmptyView>()
+        _ = UnifiedWindowToolbarStyle(showsTitle: true)
+        _ = UnifiedCompactWindowToolbarStyle(showsTitle: false)
+        _ = DefaultToolbarItem(kind: .title, placement: .principal)
+        _ = SearchFieldPlacement.toolbar
+        _ = SearchFieldPlacement.toolbarPrincipal
+        var customization = TabViewCustomization()
+        customization[section: "section"].tabOrder = ["one", "two"]
+        customization[section: "section"].resetTabOrder()
+        customization[sidebarVisibility: "one"] = .visible
+        customization[tab: "one"].sidebarVisibility = .hidden
+        #expect(customization[section: "section"].tabOrder == nil)
+        #expect(customization[sidebarVisibility: "one"] == .visible)
+        let section = TabSection("Section") {
+            Tab("One", value: 1) { Text("One") }
+            Tab("Two", value: 2) { Text("Two") }
+        }
+        #expect(section.content is AnyTabContent<Int>)
+        let sectionHeader = TabSection(
+            content: {
+                Tab("One", value: 1) { Text("One") }
+            },
+            header: {
+                Text("Header")
+            })
+        let sectionEmpty = TabSection(content: {
+            Tab("One", value: 1) { Text("One") }
+        })
+        _ = (sectionHeader, sectionEmpty)
+        let optionalTabs = TabContentBuilder<Int>.buildIf(
+            true ? Tab("One", value: 1) { Text("One") } : nil)
+        #expect(optionalTabs != nil)
+        let forEachTabs = ForEach([1, 2], id: \.self) { value in
+            Tab("Tab \(value)", value: value) { Text("\(value)") }
+        }
+        let groupTabs = Group {
+            Tab("Grouped", value: 3) { Text("Grouped") }
+        }
+        let anyForEach: any TabContent<Int> = forEachTabs
+        let anyGroup: any TabContent<Int> = groupTabs
+        _ = (anyForEach, anyGroup)
+    }
+
 }

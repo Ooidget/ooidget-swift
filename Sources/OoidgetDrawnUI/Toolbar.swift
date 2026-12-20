@@ -147,11 +147,6 @@ final class OwnCapsuleNode: Wrapper {}
 @resultBuilder @MainActor public enum ToolbarContentBuilder {
     public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
     public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> Content { content }
-    public static func buildBlock<each Content: ToolbarContent>(_ content: repeat each Content) -> TupleToolbarContent {
-        var parts: [any ToolbarContent] = []
-        for part in repeat each content { parts.append(part) }
-        return TupleToolbarContent(parts: parts)
-    }
     public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> OptionalToolbarContent<Content> {
         OptionalToolbarContent(content: content)
     }
