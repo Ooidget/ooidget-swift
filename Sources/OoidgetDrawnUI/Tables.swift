@@ -3,6 +3,11 @@ import OoidgetAppKit
 
 // Rows of columns under a header (tango tasks/linux/oracle, `h5_table_*`), and trees of rows.
 
+/// Linux Foundation's comparator initializers require a sendable key path; Apple's public API does not.
+func _sendableKeyPath<Root, Value>(_ keyPath: KeyPath<Root, Value>) -> any KeyPath<Root, Value> & Sendable {
+    unsafeBitCast(keyPath, to: (any KeyPath<Root, Value> & Sendable).self)
+}
+
 /// A column as its table lays it out, whatever it shows.
 public struct _TableColumn<RowValue: Identifiable> {
     var title: AnyView
@@ -61,35 +66,101 @@ public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content:
     }
 }
 extension TableColumn where Sort == Never, Label == Text {
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping (RowValue) -> Content) {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping (RowValue) -> Content) {
+        column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) })
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(title: AnyView(Text(titleResource)), cell: { AnyView(content($0)) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
         column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(content($0)) })
+    }
+    public init(_ text: Text, @ViewBuilder content: @escaping (RowValue) -> Content) {
+        column = _TableColumn(title: AnyView(text), cell: { AnyView(content($0)) })
     }
 }
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
-    public init<S: StringProtocol, V: Comparable>(
-        _ title: S, value: KeyPath<RowValue, V> & Sendable, @ViewBuilder content: @escaping (RowValue) -> Content
+    public init<V: Comparable>(
+        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, V>,
+        @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
         column = _TableColumn(
-            title: AnyView(Text(title)), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
+            title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) },
+            comparator: KeyPathComparator(_sendableKeyPath(value)))
+    }
+    @_disfavoredOverload public init<V: Comparable>(
+        _ titleResource: LocalizedStringResource, value: KeyPath<RowValue, V>,
+        @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(
+            title: AnyView(Text(titleResource)), cell: { AnyView(content($0)) },
+            comparator: KeyPathComparator(_sendableKeyPath(value)))
+    }
+    @_disfavoredOverload public init<S: StringProtocol, V: Comparable>(
+        _ title: S, value: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(
+            title: AnyView(Text(title)), cell: { AnyView(content($0)) },
+            comparator: KeyPathComparator(_sendableKeyPath(value)))
+    }
+    public init<V: Comparable>(
+        _ text: Text, value: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(
+            title: AnyView(text), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(_sendableKeyPath(value))
+        )
     }
 }
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
-    public init<S: StringProtocol>(
-        _ title: S, value: KeyPath<RowValue, String> & Sendable,
+    public init(
+        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String>,
         comparator: String.StandardComparator = .localizedStandard
     ) {
-        self.init(title, value: value) { Text($0[keyPath: value]) }
+        column = _TableColumn(
+            title: AnyView(Text(titleKey)), cell: { AnyView(Text($0[keyPath: value])) },
+            comparator: KeyPathComparator(_sendableKeyPath(value), comparator: comparator))
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, value: KeyPath<RowValue, String>,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
+        column = _TableColumn(
+            title: AnyView(Text(titleResource)), cell: { AnyView(Text($0[keyPath: value])) },
+            comparator: KeyPathComparator(_sendableKeyPath(value), comparator: comparator))
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, value: KeyPath<RowValue, String>,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
+        column = _TableColumn(
+            title: AnyView(Text(title)), cell: { AnyView(Text($0[keyPath: value])) },
+            comparator: KeyPathComparator(_sendableKeyPath(value), comparator: comparator))
+    }
+    public init(
+        _ text: Text, value: KeyPath<RowValue, String>,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
+        column = _TableColumn(
+            title: AnyView(text), cell: { AnyView(Text($0[keyPath: value])) },
+            comparator: KeyPathComparator(_sendableKeyPath(value), comparator: comparator))
     }
 }
 extension TableColumn where Sort == Never, Content == Text, Label == Text {
-    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable) {
+    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String>) {
         column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(Text($0[keyPath: value])) })
     }
-    public init(_ title: Text, value: KeyPath<RowValue, String> & Sendable) {
-        column = _TableColumn(title: AnyView(title), cell: { AnyView(Text($0[keyPath: value])) })
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, value: KeyPath<RowValue, String>) {
+        column = _TableColumn(title: AnyView(Text(titleResource)), cell: { AnyView(Text($0[keyPath: value])) })
     }
-    public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String> & Sendable) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String>) {
         column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(Text($0[keyPath: value])) })
+    }
+    public init(_ text: Text, value: KeyPath<RowValue, String>) {
+        column = _TableColumn(title: AnyView(text), cell: { AnyView(Text($0[keyPath: value])) })
     }
 }
 

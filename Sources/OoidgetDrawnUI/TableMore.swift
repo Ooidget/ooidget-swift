@@ -1,16 +1,9 @@
 import Foundation
 import OoidgetAppKit
 
-extension TableColumn where Label == Text {
+extension TableColumn {
+    @available(*, deprecated, message: "Please pass one or more parameters to modify a column's width.")
     public func width() -> TableColumn { self }
-}
-extension TableColumn where Sort == Never, Label == Text {
-    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping (RowValue) -> Content) {
-        column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) })
-    }
-    public init(_ title: Text, @ViewBuilder content: @escaping (RowValue) -> Content) {
-        column = _TableColumn(title: AnyView(title), cell: { AnyView(content($0)) })
-    }
 }
 extension TableColumn where Sort: SortComparator, RowValue == Sort.Compared, Label == Text {
     public init(
@@ -19,45 +12,21 @@ extension TableColumn where Sort: SortComparator, RowValue == Sort.Compared, Lab
     ) {
         column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) })
     }
-    public init(
-        _ title: Text, sortUsing comparator: Sort, @ViewBuilder content: @escaping (RowValue) -> Content
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, sortUsing comparator: Sort,
+        @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
-        column = _TableColumn(title: AnyView(title), cell: { AnyView(content($0)) })
+        column = _TableColumn(title: AnyView(Text(titleResource)), cell: { AnyView(content($0)) })
     }
-    public init<S: StringProtocol>(
+    @_disfavoredOverload public init<S: StringProtocol>(
         _ title: S, sortUsing comparator: Sort, @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
         column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(content($0)) })
     }
-}
-extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
-    public init<V: Comparable>(
-        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, V> & Sendable,
-        @ViewBuilder content: @escaping (RowValue) -> Content
-    ) {
-        column = _TableColumn(
-            title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
-    }
-    public init<V: Comparable>(
-        _ title: Text, value: KeyPath<RowValue, V> & Sendable,
-        @ViewBuilder content: @escaping (RowValue) -> Content
-    ) {
-        column = _TableColumn(
-            title: AnyView(title), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
-    }
-}
-extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
     public init(
-        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable,
-        comparator: String.StandardComparator = .localizedStandard
+        _ text: Text, sortUsing comparator: Sort, @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
-        self.init(titleKey, value: value) { Text($0[keyPath: value]) }
-    }
-    public init(
-        _ title: Text, value: KeyPath<RowValue, String> & Sendable,
-        comparator: String.StandardComparator = .localizedStandard
-    ) {
-        self.init(title, value: value) { Text($0[keyPath: value]) }
+        column = _TableColumn(title: AnyView(text), cell: { AnyView(content($0)) })
     }
 }
 

@@ -3254,6 +3254,78 @@ private struct ConcatNonModifier {}
         #expect(WindowResizability.contentSize != WindowResizability.contentMinSize)
     }
 
+    @Test func tableColumnConcreteAndComparatorOverloadsWork() {
+        let row = SortableRow(id: 1, name: "One", flag: true, count: 2)
+        let resource = LocalizedStringResource("Name")
+        let title: String = "Name"
+
+        let keyPathColumn: TableColumn<SortableRow, KeyPathComparator<SortableRow>, Text, Text> = TableColumn(
+            "Name", value: \SortableRow.name
+        ) { Text($0.name) }
+        let keyPathTextColumn: TableColumn<SortableRow, KeyPathComparator<SortableRow>, Text, Text> = TableColumn(
+            "Name", value: \SortableRow.name)
+        let keyPathComparatorColumn: TableColumn<SortableRow, KeyPathComparator<SortableRow>, Text, Text> =
+            TableColumn("Name", value: \SortableRow.name, comparator: String.StandardComparator.localizedStandard)
+        let keyPathComparatorContent: TableColumn<SortableRow, KeyPathComparator<SortableRow>, Text, Text> =
+            TableColumn(
+                resource, value: \SortableRow.name, comparator: String.StandardComparator.localizedStandard
+            ) { Text($0.name) }
+        let keyPathCountColumn: TableColumn<SortableRow, KeyPathComparator<SortableRow>, Text, Text> = TableColumn(
+            "Count", value: \SortableRow.count
+        ) { Text("\($0.count)") }
+
+        let sortDescriptorColumn: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            "Name", value: \SortableRow.name
+        ) { Text($0.name) }
+        let sortDescriptorTextColumn: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            resource, value: \SortableRow.name
+        ) { Text($0.name) }
+        let sortDescriptorStringTitle: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            title, value: \SortableRow.name
+        ) { Text($0.name) }
+        let sortDescriptorBool: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            Text("Flag"), value: \SortableRow.flag
+        ) { Text($0.flag ? "yes" : "no") }
+        let sortDescriptorBoolOptional: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            LocalizedStringKey("Flag"), value: \SortableRow.flagOptional
+        ) { Text($0.flagOptional == nil ? "" : "yes") }
+        let sortDescriptorCount: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            "Count", value: \SortableRow.count
+        ) { Text("\($0.count)") }
+        let sortDescriptorOptionalCount: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> =
+            TableColumn(
+                "Count", value: \SortableRow.countOptional
+            ) { Text("\($0.countOptional ?? 0)") }
+        let sortDescriptorMaybeName: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            "Maybe", value: \SortableRow.maybeName
+        ) { Text($0.maybeName ?? "") }
+        let sortDescriptorNameOnly: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> = TableColumn(
+            "Name", value: \SortableRow.name, comparator: String.StandardComparator.localizedStandard)
+        let sortDescriptorResourceNameOnly: TableColumn<SortableRow, SortDescriptor<SortableRow>, Text, Text> =
+            TableColumn(resource, value: \SortableRow.name, comparator: .localizedStandard)
+
+        struct PlainRow: Identifiable {
+            let id: Int
+            let name: String
+        }
+        let plainResource: TableColumn<PlainRow, Never, Text, Text> = TableColumn(resource) { Text($0.name) }
+        let plainValueResource: TableColumn<PlainRow, Never, Text, Text> = TableColumn(resource, value: \PlainRow.name)
+        let plainSortUsing: TableColumn<PlainRow, KeyPathComparator<PlainRow>, Text, Text> = TableColumn(
+            resource, sortUsing: KeyPathComparator(\PlainRow.name)
+        ) { Text($0.name) }
+
+        #expect(keyPathColumn._columns.count == 1 && keyPathTextColumn._columns.count == 1)
+        #expect(keyPathComparatorColumn._columns.count == 1 && keyPathComparatorContent._columns.count == 1)
+        #expect(keyPathCountColumn._columns.count == 1 && sortDescriptorColumn._columns.count == 1)
+        #expect(sortDescriptorTextColumn._columns.count == 1 && sortDescriptorStringTitle._columns.count == 1)
+        #expect(sortDescriptorBool._columns.count == 1 && sortDescriptorBoolOptional._columns.count == 1)
+        #expect(sortDescriptorCount._columns.count == 1 && sortDescriptorOptionalCount._columns.count == 1)
+        #expect(sortDescriptorMaybeName._columns.count == 1 && sortDescriptorNameOnly._columns.count == 1)
+        #expect(sortDescriptorResourceNameOnly._columns.count == 1 && plainResource._columns.count == 1)
+        #expect(plainValueResource._columns.count == 1 && plainSortUsing._columns.count == 1)
+        #expect(row.name == "One" && row.id == 1)
+    }
+
 }
 
 private struct MacroStateView: View {
@@ -3288,6 +3360,29 @@ private struct DragTransfer: Transferable {}
 
 private struct DragItem: Transferable, Identifiable, Hashable {
     let id: Int
+}
+
+private final class SortableRow: NSObject, Identifiable {
+    let id: Int
+    let name: String
+    let flag: Bool
+    let flagOptional: Bool?
+    let count: Int
+    let countOptional: Int?
+    let maybeName: String?
+
+    init(
+        id: Int, name: String, flag: Bool, flagOptional: Bool? = nil, count: Int, countOptional: Int? = nil,
+        maybeName: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.flag = flag
+        self.flagOptional = flagOptional
+        self.count = count
+        self.countOptional = countOptional
+        self.maybeName = maybeName
+    }
 }
 
 @MainActor private final class AdaptorDelegate: NSObject, NSApplicationDelegate, ObservableObject {
