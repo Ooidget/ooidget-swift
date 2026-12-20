@@ -2,6 +2,7 @@ import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
 import OoidgetKit
+import OoidgetUTType
 import Testing
 
 @testable import OoidgetDrawnUI
@@ -70,6 +71,8 @@ private struct SecureForm: View {
 }
 
 private struct TestTransactionKey: TransactionKey { static var defaultValue: Int { 3 } }
+
+private struct DocumentSheetSample: View { var body: some View { EmptyView() } }
 
 private struct EmptyDropDelegate: DropDelegate {}
 
@@ -1056,6 +1059,63 @@ private struct FormattedField: View {
             Text("Input").pointerStyle(.default).onTapGesture(count: 1, coordinateSpace: .local) { _ in },
             size: CGSize(width: 120, height: 40))
         #expect(driven.texts.contains("Input"))
+    }
+
+    @Test func sceneMenuWindowAndCommandDeclarationsWork() throws {
+        let _: AutomaticMenuBarExtraStyle = .automatic
+        let _: PullDownMenuBarExtraStyle = .menu
+        let _: WindowMenuBarExtraStyle = .window
+        let extra = MenuBarExtra("Extra", systemImage: "star") { Text("Item") }
+        _ = extra
+        let inserted = MenuBarExtra("Extra", systemImage: "star", isInserted: .constant(true)) { Text("Item") }
+        _ = inserted
+        let extraLabel = MenuBarExtra(isInserted: .constant(false), content: { Text("Item") }, label: { Text("Label") })
+        _ = extraLabel
+        let scene = WindowGroup { Text("Window") }.commandsRemoved()
+            .defaultAppStorage(.standard).handlesExternalEvents(matching: ["id"])
+            .menuBarExtraStyle(.menu).windowIdealSize(.maximum).windowLevel(.floating)
+            .windowManagerRole(.principal).windowIdealPlacement { _, _ in WindowPlacement(x: 1, y: 2) }
+            .defaultWindowPlacement { _, _ in WindowPlacement() }
+            .backgroundTask(.urlSession, action: { _ in })
+        _ = scene
+        let _: BackgroundTask<String, Void> = .urlSession
+        let _: BackgroundTask<Void, Void> = .urlSession("id")
+        let _: BackgroundTask<String, Void> = .urlSession(matching: { _ in true })
+        let windowAction = OpenWindowAction { _ in }
+        try? windowAction(id: "win", sharingBehavior: OpenWindowAction.SharingBehavior())
+        windowAction(value: 1)
+        let dismiss = DismissWindowAction { _ in }
+        dismiss(value: 1)
+        dismiss(id: "win", value: 1)
+        let urlAction = OpenURLAction { _ in .handled }
+        urlAction(URL(string: "https://example.org")!) { _ in }
+        urlAction(URL(string: "https://example.org")!, prefersInApp: true)
+        _ = CommandGroup(after: .appInfo) { Button("After") {} }
+        _ = CommandGroup(before: .appInfo) { Button("Before") {} }
+        _ = CommandGroup(replacing: .appInfo) { Button("Replacing") {} }
+        struct Doc: FileDocument {
+            typealias Wrapper = FileWrapper
+            static var readableContentTypes: [UTType] { [] }
+            init(configuration: ReadConfiguration) throws {}
+            func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { fatalError() }
+        }
+        _ = NewDocumentButton("New", for: Doc.self)
+        _ = WindowDragGesture()
+        let _: WindowDragGesture.Value = WindowDragGesture.Value()
+        let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 10, height: 10)).beginSheet { Text("Sheet") }
+        NSWindow(contentRect: CGRect(x: 0, y: 0, width: 10, height: 10)).endSheet(sheet)
+        let view = Text("Window").allowsWindowActivationEvents()
+            .allowsWindowActivationEvents(true)
+            .handlesExternalEvents(preferring: ["a"], allowing: ["b"])
+            .onCommand(Selector("test:"), perform: nil).onCopyCommand { [] }.onCutCommand { [] }
+            .onMoveCommand { _ in }.onOpenURL { _ in }.onOpenURL(prefersInApp: true)
+            .onPasteCommand(of: ["public.text"]) { _ in }
+            .windowDismissBehavior(.automatic).windowFullScreenBehavior(.automatic)
+            .windowMinimizeBehavior(.automatic).windowResizeAnchor(.center).windowResizeBehavior(.automatic)
+            .presentedWindowStyle(.automatic)
+        _ = view
+        let driven = try Driven(Text("Scene").allowsWindowActivationEvents(), size: CGSize(width: 120, height: 40))
+        #expect(driven.texts.contains("Scene"))
     }
 
 }

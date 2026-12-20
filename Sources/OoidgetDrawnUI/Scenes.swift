@@ -546,14 +546,14 @@ public struct CommandGroup<Content: View>: Commands {
     let content: Content
     public typealias Body = Never
     public var body: Never { return _noBody() }
-    public init(replacing placement: CommandGroupPlacement, @ViewBuilder content: () -> Content) {
-        (self.placement, edge, self.content) = (placement, "replacing", content())
+    public init(replacing placement: CommandGroupPlacement, @ViewBuilder addition: () -> Content) {
+        (self.placement, edge, self.content) = (placement, "replacing", addition())
     }
-    public init(before placement: CommandGroupPlacement, @ViewBuilder content: () -> Content) {
-        (self.placement, edge, self.content) = (placement, "before", content())
+    public init(before placement: CommandGroupPlacement, @ViewBuilder addition: () -> Content) {
+        (self.placement, edge, self.content) = (placement, "before", addition())
     }
-    public init(after placement: CommandGroupPlacement, @ViewBuilder content: () -> Content) {
-        (self.placement, edge, self.content) = (placement, "after", content())
+    public init(after placement: CommandGroupPlacement, @ViewBuilder addition: () -> Content) {
+        (self.placement, edge, self.content) = (placement, "after", addition())
     }
     public func _menus(_ into: inout [_CommandMenu]) {
         into.append(_CommandMenu(title: nil, placement: placement, edge: edge, items: AnyView(content)))

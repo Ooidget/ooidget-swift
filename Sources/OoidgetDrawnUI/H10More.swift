@@ -1,0 +1,239 @@
+import Combine
+import Foundation
+import Observation
+import OoidgetAppKit
+import OoidgetCoreGraphics
+import OoidgetUTType
+
+public struct PresentedWindowContent<Value, Content: View>: View {
+    let content: Content
+    public var body: some View { content }
+}
+
+public struct BackgroundTask<Input, Output> {
+    let kind: Int
+    public static var urlSession: BackgroundTask<String, Void> { .init(kind: 0) }
+    public static func urlSession(_ identifier: String) -> BackgroundTask<Void, Void> { .init(kind: 1) }
+    public static func urlSession(matching predicate: @escaping (String) -> Bool) -> BackgroundTask<String, Void> {
+        .init(kind: 2)
+    }
+}
+
+public protocol MenuBarExtraStyle {}
+public struct AutomaticMenuBarExtraStyle: MenuBarExtraStyle { public init() {} }
+public struct PullDownMenuBarExtraStyle: MenuBarExtraStyle { public init() {} }
+public struct WindowMenuBarExtraStyle: MenuBarExtraStyle { public init() {} }
+extension MenuBarExtraStyle where Self == AutomaticMenuBarExtraStyle {
+    public static var automatic: AutomaticMenuBarExtraStyle { .init() }
+}
+extension MenuBarExtraStyle where Self == PullDownMenuBarExtraStyle {
+    public static var menu: PullDownMenuBarExtraStyle { .init() }
+}
+extension MenuBarExtraStyle where Self == WindowMenuBarExtraStyle {
+    public static var window: WindowMenuBarExtraStyle { .init() }
+}
+
+public struct WindowDragGesture: Gesture {
+    public struct Value: Equatable { public init() {} }
+    public init() {}
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {}
+}
+
+extension WindowGroup {
+    @_disfavoredOverload public init(_ titleKey: LocalizedStringKey, @ViewBuilder makeContent: () -> Content) {
+        self.init(String(describing: titleKey), content: makeContent)
+    }
+    @_disfavoredOverload public init(_ title: Text, @ViewBuilder makeContent: () -> Content) {
+        self.init(title.string, content: makeContent)
+    }
+    public init<S: StringProtocol>(_ title: S, @ViewBuilder makeContent: () -> Content) {
+        self.init(String(title), content: makeContent)
+    }
+    @_disfavoredOverload public init(@ViewBuilder makeContent: () -> Content) { self.init(content: makeContent) }
+    @_disfavoredOverload public init(id: String, @ViewBuilder makeContent: () -> Content) {
+        self.init("", id: id, content: makeContent)
+    }
+    @_disfavoredOverload public init(
+        _ titleKey: LocalizedStringKey, id: String, @ViewBuilder makeContent: () -> Content
+    ) {
+        self.init(String(describing: titleKey), id: id, content: makeContent)
+    }
+    @_disfavoredOverload public init(_ title: Text, id: String, @ViewBuilder makeContent: () -> Content) {
+        self.init(title.string, id: id, content: makeContent)
+    }
+    public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder makeContent: () -> Content) {
+        self.init(String(title), id: id, content: makeContent)
+    }
+}
+
+extension MenuBarExtra where Label == OoidgetDrawnUI.Label<Text, Image> {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, isInserted: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    public init<S: StringProtocol>(
+        _ title: S, systemImage: String, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, image: String, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, image: image) }
+    }
+    public init<S: StringProtocol>(
+        _ title: S, image: String, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, image: image) }
+    }
+}
+extension MenuBarExtra {
+    public init(
+        isInserted: Binding<Bool>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
+    ) {
+        self.init(content: content, label: label)
+    }
+}
+
+extension Scene {
+    public func backgroundTask<T, U>(_ task: BackgroundTask<T, U>, action: @escaping (T) async -> U) -> some Scene {
+        self
+    }
+    public func commandsRemoved() -> some Scene { self }
+    public func commandsReplaced<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { self }
+    public func defaultAppStorage(_ storage: UserDefaults) -> some Scene { self }
+    public func defaultWindowPlacement(
+        _ placement: @escaping (WindowLayoutRoot, WindowPlacementContext) -> WindowPlacement
+    ) -> some Scene { self }
+    public func handlesExternalEvents(matching events: Set<String>) -> some Scene { self }
+    public func immersionStyle(selection: Binding<any ImmersionStyle>, in styles: any ImmersionStyle...) -> some Scene {
+        self
+    }
+    public func menuBarExtraStyle<S: MenuBarExtraStyle>(_ style: S) -> some Scene { self }
+    public func windowIdealPlacement(
+        _ placement: @escaping (WindowLayoutRoot, WindowPlacementContext) -> WindowPlacement
+    ) -> some Scene { self }
+    public func windowIdealSize(_ size: WindowIdealSize) -> some Scene { self }
+    public func windowLevel(_ level: WindowLevel) -> some Scene { self }
+    public func windowManagerRole(_ role: WindowManagerRole) -> some Scene { self }
+}
+
+extension OpenWindowAction {
+    public struct SharingBehavior: Sendable {
+        public init() {}
+    }
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(value: T) {}
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(id: String, value: T) {}
+    @MainActor public func callAsFunction(id: String, sharingBehavior: SharingBehavior) throws {}
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(
+        value: T, sharingBehavior: SharingBehavior
+    ) throws {}
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(
+        id: String, value: T, sharingBehavior: SharingBehavior
+    ) throws {}
+}
+extension DismissWindowAction {
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(value: T) {}
+    @MainActor public func callAsFunction<T: Decodable & Encodable & Hashable>(id: String, value: T) {}
+}
+extension OpenURLAction {
+    @MainActor public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) {
+        callAsFunction(url)
+        completion(true)
+    }
+    @MainActor public func callAsFunction(_ url: URL, prefersInApp: Bool) { callAsFunction(url) }
+}
+
+extension NewDocumentButton where Label == Text {
+    public init<T: FileDocument>(
+        _ titleKey: LocalizedStringKey, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(titleKey)
+    }
+    public init<T: ReferenceFileDocument>(
+        _ titleKey: LocalizedStringKey, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(titleKey)
+    }
+    public init<T: FileDocument>(
+        _ title: Text? = nil, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = title ?? Text("New Document")
+    }
+    public init<T: ReferenceFileDocument>(
+        _ title: Text? = nil, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = title ?? Text("New Document")
+    }
+    public init<S: StringProtocol, T: FileDocument>(
+        _ title: S, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(title)
+    }
+    public init<S: StringProtocol, T: ReferenceFileDocument>(
+        _ title: S, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(title)
+    }
+}
+
+extension NSWindow {
+    @MainActor public final class HostingSheetRepresentation<Content: View> {
+        init() {}
+    }
+    @MainActor public func beginSheet<Content: View>(
+        content: @escaping () -> Content, completionHandler: (() -> Void)? = nil
+    ) -> HostingSheetRepresentation<Content> {
+        HostingSheetRepresentation()
+    }
+    @MainActor public func endSheet<Content: View>(_ sheet: HostingSheetRepresentation<Content>) {}
+}
+
+extension View {
+    public func allowsWindowActivationEvents() -> some View { self }
+    public func allowsWindowActivationEvents(_ allows: Bool?) -> some View { self }
+    public func focusedSceneObject<T: ObservableObject>(_ object: T) -> some View { self }
+    public func focusedSceneObject<T: ObservableObject>(_ object: T?) -> some View { self }
+    public func focusedSceneValue<T: AnyObject & Observable>(_ value: T?) -> some View { self }
+    public func handlesExternalEvents(preferring preferred: Set<String>, allowing allowed: Set<String>) -> some View {
+        self
+    }
+    public func onCommand(_ selector: Selector, perform action: (() -> Void)?) -> some View { self }
+    public func onCopyCommand(perform action: (() -> [NSItemProvider])?) -> some View { self }
+    public func onCutCommand(perform action: (() -> [NSItemProvider])?) -> some View { self }
+    public func onMoveCommand(perform action: ((MoveCommandDirection) -> Void)?) -> some View { self }
+    public func onOpenURL(perform action: @escaping (URL) -> Void) -> some View { self }
+    public func onOpenURL(prefersInApp: Bool) -> some View { self }
+    public func onPasteCommand(
+        of types: [String], perform action: @escaping ([NSItemProvider]) -> Void
+    ) -> some View { self }
+    public func onPasteCommand(
+        of types: [UTType], perform action: @escaping ([NSItemProvider]) -> Void
+    ) -> some View { self }
+    public func onPasteCommand<T>(
+        of types: [String], validator: @escaping ([NSItemProvider]) -> T?, perform action: @escaping (T) -> Void
+    ) -> some View { self }
+    public func onPasteCommand<T>(
+        of types: [UTType], validator: @escaping ([NSItemProvider]) -> T?, perform action: @escaping (T) -> Void
+    ) -> some View { self }
+    public func presentedWindowStyle(_ style: WindowStyle) -> some View { self }
+    public func windowDismissBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
+    public func windowFullScreenBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
+    public func windowMinimizeBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
+    public func windowResizeAnchor(_ anchor: UnitPoint?) -> some View { self }
+    public func windowResizeBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
+}
