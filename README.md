@@ -378,6 +378,8 @@ the host has it.
 - **`21-blended-groups`**: draw commands for a picture put onto what is under it by a blend mode (`pushGroup`, `popGroup`),
   which a mask is made of too, and three paints: a gradient in an ellipse, one that sweeps round a point, and pixels (a
   mesh gradient's). Mode 255 is no group: what is in it is drawn straight.
+- **`22-clear-within-clip`**: a frame of which only a part is drawn again on the graphics card is cleared only there. In a
+  window with the app's own title bar, which is cleared before each frame, the rest of it turned black.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 
