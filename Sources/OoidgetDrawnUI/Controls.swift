@@ -404,6 +404,15 @@ public struct TextEditor: NSViewRepresentable {
 
 /// What a canvas's renderer draws with: shapes filled and lined in a colour or style, in the canvas's own space.
 @MainActor public struct GraphicsContext {
+    /// What a gradient may do besides run straight from its start to its end.
+    public struct GradientOptions: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        /// Blend the colours as light rather than in the gradient's own space.
+        public static let linearColor = GradientOptions(rawValue: 1 << 0)
+        /// (accepted; has no effect on what is drawn here)
+        public static let mirror = GradientOptions(rawValue: 1 << 1)
+    }
     public struct Shading: Sendable {
         /// The style over a canvas of a size.
         let style: @Sendable (CGSize) -> AnyShapeStyle
@@ -416,12 +425,21 @@ public struct TextEditor: NSViewRepresentable {
         }
     }
     var ops: [(Path, Shading, StrokeStyle?, FillStyle)] = []
+    private var transform = CGAffineTransform.identity
+
+    /// Turns what is drawn after this by `angle` about the canvas's origin (its top left).
+    public mutating func rotate(by angle: Angle) {
+        let (c, s) = (cos(angle.radians), sin(angle.radians))
+        let turn = CGAffineTransform(a: c, b: s, c: -s, d: c, tx: 0, ty: 0)
+        transform = turn.concatenating(transform)
+    }
+    private func placed(_ path: Path) -> Path { path.applying(transform) }
 
     public mutating func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
-        ops.append((path, shading, nil, style))
+        ops.append((placed(path), shading, nil, style))
     }
     public mutating func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
-        ops.append((path, shading, style, FillStyle()))
+        ops.append((placed(path), shading, style, FillStyle()))
     }
     public mutating func stroke(_ path: Path, with shading: Shading, lineWidth: CGFloat = 1) {
         stroke(path, with: shading, style: StrokeStyle(lineWidth: lineWidth))

@@ -149,6 +149,13 @@ extension View {
     /// Accepted: symbols are drawn in one colour.
     public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(changing: { _ in }) }
     public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { environment(changing: { _ in }) }
+    public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool) -> some View {
+        environment(changing: { _ in })
+    }
+    public func accessibilityValue(_ value: Text, isEnabled: Bool) -> some View { environment(changing: { _ in }) }
+    public func accessibilityValue(_ value: LocalizedStringKey, isEnabled: Bool) -> some View {
+        environment(changing: { _ in })
+    }
     /// Accepted: a list or a field leaves on Escape by its own rules.
     public func onExitCommand(perform action: (@MainActor () -> Void)?) -> some View { environment(changing: { _ in }) }
 

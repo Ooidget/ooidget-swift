@@ -28,6 +28,17 @@ public struct NavigationSplitViewVisibility: Sendable, Equatable {
     public static let detailOnly = NavigationSplitViewVisibility(name: "detailOnly")
 }
 
+extension NavigationSplitViewVisibility: Decodable {
+    public init(from decoder: Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        guard let found = [Self.automatic, .all, .doubleColumn, .detailOnly].first(where: { $0.name == name }) else {
+            throw DecodingError.dataCorruptedError(
+                in: try decoder.singleValueContainer(), debugDescription: "unknown visibility \(name)")
+        }
+        self = found
+    }
+}
+
 extension NavigationSplitView {
     public init(
         columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar,

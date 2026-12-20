@@ -219,6 +219,11 @@ extension ShapeStyle where Self == Material {
 
 /// A text style: size, weight and design; the sizes are those of the Mac's text styles.
 public struct Font: Hashable, Sendable {
+    /// Where and how a font is resolved into the face it is drawn in.
+    public struct Context: Equatable, Hashable, Sendable, CustomDebugStringConvertible {
+        init() {}
+        public var debugDescription: String { "Font.Context" }
+    }
     public struct Weight: Hashable, Sendable {
         let value: Int
         public static let ultraLight = Weight(value: 100)

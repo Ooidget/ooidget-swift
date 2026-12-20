@@ -337,14 +337,24 @@ final class MatchedNode: Wrapper {
     }
 }
 
+/// What of a view `matchedGeometryEffect` carries from the source to the others.
+public struct MatchedGeometryProperties: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let position = MatchedGeometryProperties(rawValue: 1 << 0)
+    public static let size = MatchedGeometryProperties(rawValue: 1 << 1)
+    public static let frame: MatchedGeometryProperties = [.position, .size]
+}
+
 extension View {
     public func transition(_ transition: AnyTransition) -> some View {
         Transitioned(content: self, transition: transition)
     }
 
-    public func matchedGeometryEffect<ID: Hashable>(id: ID, in namespace: Namespace.ID, isSource: Bool = true)
-        -> some View
-    {
+    public func matchedGeometryEffect<ID: Hashable>(
+        id: ID, in namespace: Namespace.ID, properties: MatchedGeometryProperties = .frame,
+        anchor: UnitPoint = .center, isSource: Bool = true
+    ) -> some View {
         let name = "\(namespace.value) \(String(reflecting: id))"
         return wrapped { node, context in
             let matched = MatchedNode(node, name: name, isSource: isSource, context: context)

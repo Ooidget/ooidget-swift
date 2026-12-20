@@ -19,6 +19,11 @@ extension View {
     public func containerBackground<S: ShapeStyle>(_ style: S, for placement: ContainerBackgroundPlacement)
         -> some View
     { environment(changing: { _ in }) }
+    public func containerBackground<V: View>(
+        for placement: ContainerBackgroundPlacement, alignment: Alignment = .center, @ViewBuilder content: () -> V
+    ) -> some View {
+        background(alignment: alignment, content: content)
+    }
     /// What the view draws, blurred as one picture. The radius is the Gaussian's standard deviation, as measured on the
     /// Mac (tango tasks/mac/glass-probe/radius.py).
     public func blur(radius: CGFloat, opaque: Bool = false) -> some View {
@@ -140,13 +145,20 @@ extension GraphicsContext.Shading {
     }
     // (the Mac blends these two in the colours' own numbers, not as it does a view's gradients: pictures of it, tango
     //  tasks/linux/oracle, `h2_gradient_canvas_*`)
-    public static func linearGradient(_ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint)
-        -> GraphicsContext.Shading
-    {
+    public static func linearGradient(
+        _ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
         let gradient = gradient.colorSpace(.device)
         return GraphicsContext.Shading(
             style: { AnyShapeStyle(LinearGradient(gradient, share(startPoint, $0), share(endPoint, $0))) },
             isOfCanvas: true)
+    }
+    public static func linearGradient(
+        _ gradient: AnyGradient, startPoint: CGPoint, endPoint: CGPoint,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        linearGradient(Gradient(stops: gradient.stops), startPoint: startPoint, endPoint: endPoint, options: options)
     }
     public static func radialGradient(_ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
         -> GraphicsContext.Shading

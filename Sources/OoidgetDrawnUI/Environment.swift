@@ -68,6 +68,7 @@ public struct EnvironmentValues {
     public var minimumScaleFactor: CGFloat = 1
     public var truncationMode = Text.TruncationMode.tail
     public var controlSize = ControlSize.regular
+    public var fontResolutionContext = Font.Context()
     var textAlignment = TextAlignment.leading
     var foreground: AnyShapeStyle?
     /// Set where `.animation(_:value:)` or `.transaction` say how what is under changes.

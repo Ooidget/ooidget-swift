@@ -137,16 +137,60 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 
 extension SceneStorage where Value: _AppStorageValue {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
+extension SceneStorage where Value == Bool {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == Int {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == Double {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == String {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == URL {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == Data {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
+extension SceneStorage where Value == Date {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+}
 extension SceneStorage where Value: RawRepresentable, Value.RawValue == String {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
 extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
+    public init(wrappedValue: Value, _ key: String) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
