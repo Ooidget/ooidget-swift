@@ -650,4 +650,45 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Toolbar"))
     }
 
+    @Test func bindingsReorderAlertsAndNavigationSplitViewsWork() throws {
+        let optional: Binding<Int?> = .constant(3)
+        #expect(Binding<Int>(optional).wrappedValue == 3)
+        #expect(Binding<AnyHashable>(.constant("x")).wrappedValue == AnyHashable("x"))
+        #expect(Binding<Int?>(.constant(4)).wrappedValue == 4)
+        #expect(optional.transaction(Transaction()).wrappedValue == 3)
+        #expect(optional.animation().wrappedValue == 3)
+        let difference = ReorderDifference<Int, ReorderableSingleCollectionIdentifier>(
+            sources: [1, 2],
+            destination: .init(position: .before(3)))
+        #expect(
+            difference.sources == [1, 2]
+                && difference.destination.collectionID == ReorderableSingleCollectionIdentifier())
+        let _ = PreviewLayout.fixed(width: 10, height: 20)
+        _ = TaskExecutor()
+        let alert = Alert(title: Text("Title"), message: Text("Message"), dismissButton: .cancel())
+        _ = alert
+        _ = Alert(
+            title: Text("Title"), primaryButton: .default(Text("OK")), secondaryButton: .destructive(Text("Delete")))
+        let _ = AlertScene("Title", isPresented: .constant(false)) { Button("OK") {} }
+        let scene = WindowGroup { Text("Scene") }.dialogIcon(nil).dialogSeverity(.critical)
+            .dialogSuppressionToggle(isSuppressed: .constant(false)).windowToolbarLabelStyle(fixed: .automatic)
+            .windowToolbarStyle(.expanded)
+        _ = scene
+        let split = NavigationSplitView(preferredCompactColumn: .constant(.sidebar)) {
+            Text("Sidebar")
+        } detail: {
+            Text("Detail")
+        }
+        _ = split
+        _ = Text("Core").flipsForRightToLeftLayoutDirection(true)
+        _ = Text("Core").frame()
+        _ = Text("Core").onInteractiveResizeChange { _ in }
+        _ = Text("Core").previewInterfaceOrientation(.portrait).previewLayout(.device)
+        _ = Text("Core").renameAction {}
+        _ = Text("Core").splitArrangementFixedLayoutSize().splitArrangementLayoutRatio(0.5)
+        _ = Text("Core").splitArrangementLayoutSize(minWidth: 10).tag(1)
+        let driven = try Driven(Text("Async").task(id: 1) {}, size: CGSize(width: 100, height: 40))
+        #expect(driven.texts.contains("Async"))
+    }
+
 }

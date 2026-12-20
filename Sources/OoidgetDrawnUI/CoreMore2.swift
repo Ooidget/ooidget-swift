@@ -1,0 +1,125 @@
+import Combine
+import Foundation
+import Observation
+
+/// Where a reorder moves its items.
+public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable>: Equatable, Hashable {
+    public struct Destination: Equatable, Hashable {
+        public enum Position: Equatable, Hashable {
+            case before(ItemID)
+            case after(ItemID)
+        }
+        public var position: Position
+        public var collectionID: CollectionID
+        public init(position: Position, collectionID: CollectionID) {
+            self.position = position
+            self.collectionID = collectionID
+        }
+        public init(position: Position) where CollectionID == ReorderableSingleCollectionIdentifier {
+            self.position = position
+            collectionID = ReorderableSingleCollectionIdentifier()
+        }
+    }
+    public var sources: [ItemID]
+    public var destination: Destination
+    public init(sources: [ItemID], destination: Destination) {
+        self.sources = sources
+        self.destination = destination
+    }
+}
+
+/// The collection a reorder happens in when it is the only one.
+public struct ReorderableSingleCollectionIdentifier: Equatable, Hashable, Sendable {
+    public init() {}
+}
+
+/// How a preview is laid out.
+public struct PreviewLayout: Sendable {
+    public static var device: PreviewLayout { .init() }
+    public static var sizeThatFits: PreviewLayout { .init() }
+    public static func fixed(width: CGFloat, height: CGFloat) -> PreviewLayout { .init() }
+    public init() {}
+}
+
+/// Where an asynchronous task runs.
+public struct TaskExecutor: Sendable {
+    public init() {}
+}
+
+extension View {
+    public func anchorPreference<T: PreferenceKey, U>(
+        key: T.Type = T.self, value: Anchor<U>.Source, transform: @escaping (Anchor<U>) -> T.Value
+    ) -> some View { self }
+    public func containerValue<T>(_ keyPath: WritableKeyPath<ContainerValues, T>, _ value: T) -> some View { self }
+    public func environmentObject<T: ObservableObject>(_ object: T) -> some View { self }
+    public func environment<T: AnyObject & Observable>(_ object: T?) -> some View { self }
+    public func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View { self }
+    public func frame() -> some View { self }
+    public func onInteractiveResizeChange(_ action: @escaping (Bool) -> Void) -> some View { self }
+    public func onPreferenceChange<T: PreferenceKey>(
+        _ key: T.Type = T.self, perform action: @escaping (T.Value) -> Void
+    ) -> some View where T.Value: Equatable { self }
+    public func preference<T: PreferenceKey>(key: T.Type = T.self, value: T.Value) -> some View { self }
+    public func previewInterfaceOrientation(_ orientation: InterfaceOrientation) -> some View { self }
+    public func previewLayout(_ layout: PreviewLayout) -> some View { self }
+    public func renameAction(_ binding: FocusState<Bool>.Binding) -> some View { self }
+    public func renameAction(_ action: @escaping () -> Void) -> some View { self }
+    public func reorderContainer<T: Identifiable, U: Hashable>(
+        for type: T.Type, in collectionID: U.Type, isEnabled: Bool = true,
+        move: @escaping (ReorderDifference<T.ID, U>) -> Void
+    ) -> some View { self }
+    public func reorderContainer<T: Identifiable>(
+        for type: T.Type, isEnabled: Bool = true,
+        move: @escaping (ReorderDifference<T.ID, ReorderableSingleCollectionIdentifier>) -> Void
+    ) -> some View { self }
+    public func reorderContainer<T: Identifiable, U: Hashable, V: Hashable>(
+        for type: T.Type, itemID: KeyPath<T, U>, in collectionID: V.Type, isEnabled: Bool = true,
+        move: @escaping (ReorderDifference<U, V>) -> Void
+    ) -> some View { self }
+    public func reorderContainer<T: Identifiable, U: Hashable>(
+        for type: T.Type, itemID: KeyPath<T, U>, isEnabled: Bool = true,
+        move: @escaping (ReorderDifference<U, ReorderableSingleCollectionIdentifier>) -> Void
+    ) -> some View { self }
+    public func splitArrangementFixedLayoutSize(horizontal: Bool = true, vertical: Bool = true) -> some View { self }
+    public func splitArrangementLayoutRatio(_ ratio: CGFloat?) -> some View { self }
+    public func splitArrangementLayoutRatio(
+        minHorizontal: CGFloat? = nil, idealHorizontal: CGFloat? = nil, maxHorizontal: CGFloat? = nil,
+        minVertical: CGFloat? = nil, idealVertical: CGFloat? = nil, maxVertical: CGFloat? = nil
+    ) -> some View { self }
+    public func splitArrangementLayoutSize(
+        minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil,
+        minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil
+    ) -> some View { self }
+    public func tag<T: Hashable>(_ tag: T, includeOptional: Bool = true) -> some View { self }
+    public func task(
+        name: String?, executorPreference: TaskExecutor, priority: TaskPriority,
+        file: String = #fileID, line: Int = #line, action: @escaping () async -> Void
+    ) -> some View { self }
+    public func task(
+        name: String?, priority: TaskPriority, file: String = #fileID, line: Int = #line,
+        _ action: @escaping () async -> Void
+    ) -> some View { self }
+}
+
+extension Binding {
+    public init(_ base: Binding<Value?>) {
+        self.init(get: { base.wrappedValue! }, set: { base.wrappedValue = $0 })
+    }
+    public init<T: Hashable>(_ base: Binding<T>) where Value == AnyHashable {
+        self.init(
+            get: { AnyHashable(base.wrappedValue) }, set: { if let value = $0.base as? T { base.wrappedValue = value } }
+        )
+    }
+    public init<T>(_ base: Binding<T>) where Value == T? {
+        self.init(get: { base.wrappedValue }, set: { if let value = $0 { base.wrappedValue = value } })
+    }
+    public var transaction: Transaction {
+        get { Transaction() }
+        set {}
+    }
+    public func transaction(_ transaction: Transaction) -> Binding<Value> { self }
+    public func animation(_ animation: Animation? = nil) -> Binding<Value> { self }
+}
+extension Binding where Value: Identifiable {
+    public var id: Value.ID { wrappedValue.id }
+}
