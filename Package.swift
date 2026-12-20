@@ -131,10 +131,16 @@ if appleNamedModules {
             dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .target(name: "OoidgetUTType"),
         .target(name: "CoreTransferable"),
+        .target(name: "DeveloperToolsSupport"),
         .target(
             name: "OoidgetDrawnUI",
-            dependencies: ["OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine", "CoreText", "CoreTransferable"]),
-        .target(name: "SwiftUI", dependencies: ["OoidgetDrawnUI", "OoidgetAppKit", "CoreTransferable"]),
+            dependencies: [
+                "OoidgetKit", "OoidgetAppKit", "OoidgetUTType", "Combine", "CoreText", "CoreTransferable",
+                "DeveloperToolsSupport",
+            ]),
+        .target(
+            name: "SwiftUI",
+            dependencies: ["OoidgetDrawnUI", "OoidgetAppKit", "CoreTransferable", "DeveloperToolsSupport"]),
         .target(name: "AppKit", dependencies: ["OoidgetAppKit", "ImageIO", "CoreText"]),
         .target(name: "Security", dependencies: ["OoidgetSecurity"]),
         .target(name: "UniformTypeIdentifiers", dependencies: ["OoidgetUTType"]),

@@ -1,3 +1,4 @@
+import DeveloperToolsSupport
 import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
@@ -1233,6 +1234,38 @@ private struct FormattedField: View {
             size: CGSize(width: 160, height: 50))
         #expect(driven.texts.contains("Share a"))
         _ = CollectionOfOne("one")
+    }
+
+    @Test func pickerAndToggleSourcesAndImagesWork() throws {
+        let bindings = [Binding.constant(true), Binding.constant(false)]
+        let toggle = Toggle(LocalizedStringKey("Toggle"), sources: bindings, isOn: \.self)
+        let toggleLabel = Toggle(sources: bindings, isOn: \.self) { Text("Label") }
+        let toggleImage = Toggle(LocalizedStringKey("Image"), image: ImageResource(name: "star"), isOn: .constant(true))
+        let toggleSystemImage = Toggle("System", systemImage: "star", sources: bindings, isOn: \.self)
+        let toggleImageSources = Toggle(
+            LocalizedStringKey("Image"), image: ImageResource(name: "star"), sources: bindings, isOn: \.self)
+        _ = (toggle, toggleLabel, toggleImage, toggleSystemImage, toggleImageSources)
+        let picker = Picker(LocalizedStringKey("Pick"), selection: .constant(true)) { Text("One") }
+        let pickerCurrent = Picker(LocalizedStringKey("Pick"), selection: .constant(1)) {
+            Text("One")
+        } currentValueLabel: {
+            Text("One")
+        }
+        let pickerSystemImage = Picker(LocalizedStringKey("Pick"), systemImage: "star", selection: .constant(1)) {
+            Text("One")
+        }
+        let pickerImage = Picker(
+            LocalizedStringKey("Pick"), image: ImageResource(name: "star"), selection: .constant(1)
+        ) {
+            Text("One")
+        }
+        let pickerSources = Picker(LocalizedStringKey("Pick"), sources: bindings, selection: \.self) {
+            Text("On")
+        }
+        let pickerLabel = Picker(selection: .constant(1), label: Text("Label")) { Text("One") }
+        _ = (picker, pickerCurrent, pickerSystemImage, pickerImage, pickerSources, pickerLabel)
+        let driven = try Driven(picker.frame(width: 120, height: 40), size: CGSize(width: 140, height: 60))
+        #expect(driven.texts.contains("Pick") || driven.texts.contains("One"))
     }
 
 }
