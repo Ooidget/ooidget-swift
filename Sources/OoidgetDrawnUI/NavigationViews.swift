@@ -79,7 +79,7 @@ extension View {
     }
     public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { self }
     public func searchScopes<T: Hashable, S: View>(
-        _ scope: Binding<T>, activation: SearchScopeActivation, @ViewBuilder scopes: () -> S
+        _ scope: Binding<T>, activation: SearchScopeActivation, @ViewBuilder _ scopes: () -> S
     ) -> some View { self }
     public func searchScopes<T: Hashable, S: View>(
         _ scope: Binding<T>, @ViewBuilder scopes: () -> S

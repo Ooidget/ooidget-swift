@@ -1596,4 +1596,109 @@ private struct FormattedField: View {
         _ = (anyForEach, anyGroup)
     }
 
+    @Test func dialogsSearchableAndFileModifiersWork() throws {
+        struct Failure: LocalizedError { var errorDescription: String? { "Boom" } }
+        let errorAlert = Text("Base").alert(error: .constant(Failure())) {
+            Text("OK")
+        }
+        let errorMessage = Text("Base").alert(error: .constant(Failure())) { error in
+            Text(error.localizedDescription)
+        } message: { error in
+            Text(error.localizedDescription)
+        }
+        let presenting = Text("Base").alert(LocalizedStringKey("Title"), isPresented: .constant(true), presenting: 1) {
+            value in
+            Text("Action \(value)")
+        } message: { value in
+            Text("Message \(value)")
+        }
+        struct AlertItem: Identifiable { let id: Int }
+        let item = Text("Base").alert(LocalizedStringKey("Title"), item: .constant(AlertItem(id: 1))) { value in
+            Text("Item \(value)")
+        }
+        let legacy = Text("Base").alert(isPresented: .constant(false)) {
+            Alert(title: Text("Legacy"))
+        }
+        let legacyItem = Text("Base").alert(item: .constant(AlertItem(id: 1))) { _ in
+            Alert(title: Text("Legacy Item"))
+        }
+        let dialog = Text("Base").confirmationDialog(
+            LocalizedStringKey("Delete"), isPresented: .constant(true), titleVisibility: .visible
+        ) {
+            Button("Delete") {}
+        } message: {
+            Text("Sure?")
+        }
+        let dialogPresenting = Text("Base").confirmationDialog(
+            LocalizedStringKey("Delete"), isPresented: .constant(true), titleVisibility: .visible, presenting: 1
+        ) { _ in
+            Button("Delete") {}
+        } message: { _ in
+            Text("Sure?")
+        }
+        let dialogItem = Text("Base").confirmationDialog(
+            LocalizedStringKey("Delete"), item: .constant(1), titleVisibility: .visible
+        ) { _ in
+            Button("Delete") {}
+        }
+        _ = (
+            errorAlert, errorMessage, presenting, item, legacy, legacyItem, dialog, dialogPresenting, dialogItem
+        )
+        let search = Text("Base").searchable(
+            text: .constant(""), isPresented: .constant(true), placement: .automatic, prompt: LocalizedStringKey("Find")
+        )
+        let suggestions = Text("Base").searchable(
+            text: .constant(""), placement: .automatic, prompt: Text("Find")
+        ) {
+            Text("Suggestion")
+        }
+        struct Token: Identifiable { let id: String }
+        let tokens = Text("Base").searchable(
+            text: .constant(""), tokens: .constant([Token(id: "one")]), placement: .automatic,
+            prompt: LocalizedStringKey("Find")
+        ) { token in
+            Text(token.id)
+        }
+        let editableTokens = Text("Base").searchable(
+            text: .constant(""), editableTokens: .constant([Token(id: "one")]), placement: .automatic,
+            prompt: Text("Find")
+        ) { token in
+            Text(token.wrappedValue.id)
+        }
+        let suggested = Text("Base").searchable(
+            text: .constant(""), tokens: .constant([Token(id: "one")]), suggestedTokens: .constant([Token(id: "two")]),
+            placement: .automatic, prompt: "Find"
+        ) { token in
+            Text(token.id)
+        }
+        let scoped = Text("Base").searchScopes(.constant(1), activation: .automatic) {
+            Text("Scope")
+        }
+        _ = (search, suggestions, tokens, editableTokens, suggested, scoped)
+        struct Doc: FileDocument {
+            typealias Wrapper = Data
+            static var readableContentTypes: [UTType] { [.plainText] }
+            init(configuration: FileDocumentReadConfiguration<Data>) throws {}
+            func fileWrapper(configuration: FileDocumentWriteConfiguration<Data>) throws -> Data { Data() }
+        }
+        let files = Text("Base")
+            .fileExporter(isPresented: .constant(false), document: nil as Doc?, contentType: .plainText) { _ in }
+            .fileImporter(isPresented: .constant(false), allowedContentTypes: [.plainText]) { _ in }
+            .fileMover(isPresented: .constant(false), file: nil) { _ in }
+            .fileExporterFilenameLabel(LocalizedStringKey("Name"))
+            .fileDialogURLEnabled(#Predicate<URL> { $0.scheme == "https" })
+            .navigationDocument(URL(string: "https://example.org")!)
+            .navigationDocument("text", preview: SharePreview("Title"))
+            .pasteDestination(for: String.self) { _ in }
+            .dropDestination(for: String.self) { _, _ in }
+            .exportableToServices { ["text"] }
+        _ = files
+        let toolbar = Text("Base").contentToolbar(for: .automatic) {
+            ToolbarItem(placement: .principal) { Text("Item") }
+        }
+        _ = toolbar
+        let drivenDialog = try Driven(dialog, size: CGSize(width: 240, height: 160))
+        #expect(drivenDialog.texts.contains("Delete") || drivenDialog.texts.contains("Sure?"))
+    }
+
 }
