@@ -81,7 +81,7 @@ public struct ScrollTargetBehaviorPropertiesContext {
     }
 }
 /// A curve of animation progress over a unit interval.
-public struct UnitCurve: Equatable, Sendable {
+public struct UnitCurve: Equatable, Hashable, Sendable {
     let value: Int
     public static var linear: UnitCurve { .init(value: 0) }
     public static var easeIn: UnitCurve { .init(value: 1) }

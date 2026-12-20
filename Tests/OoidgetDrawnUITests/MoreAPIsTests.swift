@@ -68,6 +68,8 @@ private struct SecureForm: View {
     }
 }
 
+private struct TestTransactionKey: TransactionKey { static var defaultValue: Int { 3 } }
+
 private struct Weight: TextAttribute { let value: Int }
 
 @MainActor private struct PreviewStyle: PreviewModifier {
@@ -856,4 +858,66 @@ private struct FormattedField: View {
         #expect(!encoded.isEmpty)
     }
 
+    @Test func animationAndTransitionTypesWork() throws {
+        #expect(
+            UnitCurve.easeInOut != .linear
+                && UnitCurve.bezier(startControlPoint: .leading, endControlPoint: .trailing) != .easeIn)
+        #expect(AnimationCompletionCriteria.removed != .logicallyComplete)
+        #expect(TransitionProperties(hasMotion: true).hasMotion)
+        _ = Animation.smooth(duration: 0.3, extraBounce: 0.1)
+        _ = Animation.snappy(duration: 0.3, extraBounce: 0.1)
+        _ = Animation.bouncy(duration: 0.3, extraBounce: 0.1)
+        _ = Animation.interactiveSpring(duration: 0.2, extraBounce: 0.1, blendDuration: 0.1)
+        _ = Animation.interactiveSpring(response: 0.3, dampingFraction: 0.8, blendDuration: 0.1)
+        _ = Animation.interpolatingSpring(duration: 0.3, bounce: 0.2, initialVelocity: 0.1)
+        _ = Animation.interpolatingSpring(Spring(duration: 0.5, bounce: 0.2), initialVelocity: 0.1)
+        _ = Animation.interpolatingSpring(mass: 1, stiffness: 100, damping: 10, initialVelocity: 0)
+        _ = Animation.timingCurve(.easeInOut, duration: 0.3).logicallyComplete(after: 0.2)
+        let _: Animation = .interpolatingSpring
+        #expect(Animation.smooth.description == "Animation")
+        let _: ContentTransition = .identity
+        let _: ContentTransition = .interpolate
+        let _: ContentTransition = .opacity
+        _ = ContentTransition.numericText(countsDown: true)
+        _ = ContentTransition.numericText(value: 1)
+        #expect(ContentTransition.opacity == .identity)
+        let _: UnitCurve = .circularEaseIn
+        let _: UnitCurve = .circularEaseOut
+        let _: UnitCurve = .circularEaseInOut
+        let _: UnitCurve = .easeInEaseOut
+        #expect(UnitCurve.easeIn.inverse == .easeIn)
+
+        var transaction = Transaction()
+        transaction.addAnimationCompletion(criteria: .removed) {}
+        transaction.tracksVelocity = true
+        transaction.isContinuous = true
+        transaction.scrollPositionUpdatePreservesVelocity = true
+        transaction.scrollTargetAnchor = .center
+        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+        transaction.dismissBehavior = .interactive
+        #expect(transaction.tracksVelocity && transaction.isContinuous)
+        #expect(transaction[TestTransactionKey.self] == 3)
+
+        let _: IdentityTransition = .identity
+        let _: OpacityTransition = .opacity
+        let _: SlideTransition = .slide
+        let _: MoveTransition = .move(edge: .top)
+        let _: OffsetTransition = .offset(x: 1, y: 2)
+        let _: ScaleTransition = .scale(0.5)
+        let _: ScaleTransition = .scale(0.5, anchor: .top)
+        let _: PushTransition = .push(from: .leading)
+        let _: BlurReplaceTransition = .blurReplace()
+        let asymmetric = AsymmetricTransition(insertion: IdentityTransition(), removal: OpacityTransition())
+        _ = asymmetric.body(
+            content: PlaceholderContentView<AsymmetricTransition<IdentityTransition, OpacityTransition>>(),
+            phase: .identity)
+        _ = IdentityTransition().animation(.linear)
+        _ = OpacityTransition().combined(with: IdentityTransition())
+        _ = AnyTransition(OpacityTransition()).animation(.linear)
+        _ = AnyTransition.modifier(active: EmptyModifier(), identity: EmptyModifier())
+        _ = AnyTransition.offset(CGSize(width: 1, height: 2))
+        _ = AnyTransition.push(from: .top)
+        let driven = try Driven(Text("Curve").transition(.opacity), size: CGSize(width: 100, height: 40))
+        #expect(driven.texts.contains("Curve"))
+    }
 }

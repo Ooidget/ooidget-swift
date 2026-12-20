@@ -95,11 +95,19 @@ extension Context {
 }
 
 /// What a change is made with.
-public struct Transaction: Sendable {
+public struct Transaction: @unchecked Sendable {
     public var animation: Animation?
     public var disablesAnimations = false
+    public var dismissBehavior: DismissBehavior?
+    public var isContinuous = false
+    public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior?
+    public var scrollPositionUpdatePreservesVelocity = false
+    public var scrollTargetAnchor: UnitPoint?
+    public var tracksVelocity = false
+    var custom: [ObjectIdentifier: Any] = [:]
     public init() {}
     public init(animation: Animation?) { self.animation = animation }
+    public init(_ transaction: Transaction) { self = transaction }
 
     var effective: Animation? { disablesAnimations ? nil : animation }
 }

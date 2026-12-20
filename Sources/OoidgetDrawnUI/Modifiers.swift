@@ -604,7 +604,9 @@ public struct ContentTransition: Sendable {
     public struct SymbolEffect: Sendable {
         public static let replace = SymbolEffect()
     }
+    public init() {}
     public static func numericText() -> ContentTransition { ContentTransition() }
+    public static func numericText(countsDown: Bool) -> ContentTransition { ContentTransition() }
     public static func symbolEffect(_ effect: SymbolEffect) -> ContentTransition { ContentTransition() }
 }
 
