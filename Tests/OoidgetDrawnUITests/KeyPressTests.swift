@@ -44,6 +44,19 @@ private struct FocusedByAButton: View {
     }
 }
 
+private struct Phased: View {
+    let phases: KeyPress.Phases
+    let heard: () -> Void
+    @State private var text = ""
+    var body: some View {
+        TextField("Name", text: $text)
+            .onKeyPress(characters: .letters, phases: phases) { _ in
+                heard()
+                return .handled
+            }
+    }
+}
+
 @MainActor struct KeyPressTests {
     @Test func charactersThatAreHandledAreNotTyped() throws {
         var heard: [String] = []
@@ -66,4 +79,19 @@ private struct FocusedByAButton: View {
         shown.host.handle(.char(text: "d", modifiers: .init()))
         #expect(shown.texts.contains("Is abcd"))
     }
+    @Test func aKeyPressToldOnlyOfTheKeyGoingUpIsNotHandledOnTheWayDown() throws {
+        var up = 0
+        let lifted = try Driven(Phased(phases: [.up]) { up += 1 })
+        let field = try #require(lifted.frame.elements.first).frame
+        lifted.host.click(CGPoint(x: field.midX, y: field.midY))
+        lifted.host.handle(.char(text: "a", modifiers: .init()))
+        #expect(lifted.frame.texts.contains("a") && up == 0)
+        var down = 0
+        let pressed = try Driven(Phased(phases: [.down]) { down += 1 })
+        let other = try #require(pressed.frame.elements.first).frame
+        pressed.host.click(CGPoint(x: other.midX, y: other.midY))
+        pressed.host.handle(.char(text: "a", modifiers: .init()))
+        #expect(down == 1 && !pressed.frame.texts.contains("a"))
+    }
+
 }

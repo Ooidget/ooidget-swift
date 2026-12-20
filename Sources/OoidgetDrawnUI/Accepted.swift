@@ -77,10 +77,28 @@ public struct EventModifiers: OptionSet, Sendable {
 
 public struct KeyPress: Sendable {
     public enum Result: Sendable { case handled, ignored }
+    public struct Phases: OptionSet, Sendable, CustomDebugStringConvertible {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let down = Phases(rawValue: 1 << 0)
+        public static let `repeat` = Phases(rawValue: 1 << 1)
+        public static let up = Phases(rawValue: 1 << 2)
+        public static let all: Phases = [.down, .repeat, .up]
+        public var debugDescription: String {
+            var parts: [String] = []
+            if contains(.down) { parts.append("down") }
+            if contains(.repeat) { parts.append("repeat") }
+            if contains(.up) { parts.append("up") }
+            return "Phases(\(parts.joined(separator: "|")))"
+        }
+    }
     public let key: KeyEquivalent
     public let modifiers: EventModifiers
     /// What the key types, for `onKeyPress(characters:)`; "" for one asked for by its key.
     public var characters = ""
+    /// Which part of the press: here always the key going down.
+    public var phase = Phases.down
+    public var debugDescription: String { "\(key) \(modifiers)" }
 }
 
 extension View {
@@ -140,32 +158,69 @@ extension View {
     ) -> some View {
         onKeyPress(keys: [key]) { _ in action() }
     }
-    /// The characters of a set, as they are typed: those the action handles go no further. (Modifiers are not told.)
-    public func onKeyPress(
-        characters: CharacterSet, action: @escaping @MainActor (KeyPress) -> KeyPress.Result
+    @ViewBuilder public func onKeyPress(
+        _ key: KeyEquivalent, phases: KeyPress.Phases, action: @escaping @MainActor (KeyPress) -> KeyPress.Result
     ) -> some View {
-        around { node, rect, canvas in
-            let before = canvas.regionCount
-            node.place(rect, &canvas)
-            canvas.handleText(after: before) { text in
-                guard let first = text.first, text.unicodeScalars.allSatisfy(characters.contains) else { return false }
-                return action(KeyPress(key: KeyEquivalent(first), modifiers: [], characters: text)) == .handled
+        onKeyPress(keys: [key], phases: phases, action: action)
+    }
+    /// The characters of a set, as they are typed: those the action handles go no further. (Modifiers are not told; only
+    /// the key going down is told.)
+    @ViewBuilder public func onKeyPress(
+        characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat],
+        action: @escaping @MainActor (KeyPress) -> KeyPress.Result
+    ) -> some View {
+        if phases.contains(.down) {
+            around { node, rect, canvas in
+                let before = canvas.regionCount
+                node.place(rect, &canvas)
+                canvas.handleText(after: before) { text in
+                    guard let first = text.first, text.unicodeScalars.allSatisfy(characters.contains) else {
+                        return false
+                    }
+                    return action(KeyPress(key: KeyEquivalent(first), modifiers: [], characters: text)) == .handled
+                }
             }
+        } else {
+            self
         }
     }
-    public func onKeyPress(
-        keys: Set<KeyEquivalent>, action: @escaping @MainActor (KeyPress) -> KeyPress.Result
+    @ViewBuilder public func onKeyPress(
+        keys: Set<KeyEquivalent>, phases: KeyPress.Phases = [.down, .repeat],
+        action: @escaping @MainActor (KeyPress) -> KeyPress.Result
     ) -> some View {
-        around { node, rect, canvas in
-            let before = canvas.regionCount
-            node.place(rect, &canvas)
-            canvas.handleKeys(after: before) { code, shift, ctrl in
-                guard keys.contains(KeyEquivalent(code: code)) else { return false }
-                var modifiers: EventModifiers = []
-                if shift { modifiers.insert(.shift) }
-                if ctrl { modifiers.insert(.control) }
-                return action(KeyPress(key: KeyEquivalent(code: code), modifiers: modifiers)) == .handled
+        if phases.contains(.down) {
+            around { node, rect, canvas in
+                let before = canvas.regionCount
+                node.place(rect, &canvas)
+                canvas.handleKeys(after: before) { code, shift, ctrl in
+                    guard keys.contains(KeyEquivalent(code: code)) else { return false }
+                    var modifiers: EventModifiers = []
+                    if shift { modifiers.insert(.shift) }
+                    if ctrl { modifiers.insert(.control) }
+                    return action(KeyPress(key: KeyEquivalent(code: code), modifiers: modifiers)) == .handled
+                }
             }
+        } else {
+            self
+        }
+    }
+    /// Any key while the view has the focus. (Only the key going down is told.)
+    @ViewBuilder public func onKeyPress(
+        phases: KeyPress.Phases = [.down, .repeat], action: @escaping @MainActor (KeyPress) -> KeyPress.Result
+    ) -> some View {
+        if phases.contains(.down) {
+            around { node, rect, canvas in
+                let before = canvas.regionCount
+                node.place(rect, &canvas)
+                canvas.handleKeys(after: before) { code, shift, ctrl in
+                    var modifiers: EventModifiers = []
+                    if shift { modifiers.insert(.shift) }
+                    if ctrl { modifiers.insert(.control) }
+                    return action(KeyPress(key: KeyEquivalent(code: code), modifiers: modifiers)) == .handled
+                }
+            }
+        } else {
+            self
         }
     }
 }
