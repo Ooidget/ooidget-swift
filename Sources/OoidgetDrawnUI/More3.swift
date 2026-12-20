@@ -90,6 +90,11 @@ extension View {
     public func task<ID: Equatable>(
         id: ID, priority: TaskPriority = .userInitiated, _ action: @escaping @MainActor () async -> Void
     ) -> some View {
+        taskWithID(id: id, priority: priority, action: action)
+    }
+    func taskWithID<ID: Equatable>(
+        id: ID, priority: TaskPriority, action: @escaping @MainActor () async -> Void
+    ) -> some View {
         attached("taskID") { context in
             // (a view only measured starts nothing: its task would run on, writing the state of the one shown)
             guard !context.graph.measuring else { return }

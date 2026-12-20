@@ -75,10 +75,10 @@ public struct Group<Content: View>: Primitive {
 }
 
 public struct Spacer: Primitive {
-    let minLength: CGFloat?
-    public init(minLength: CGFloat? = nil) { self.minLength = minLength }
+    var _minLength: CGFloat?
+    public init(minLength: CGFloat? = nil) { _minLength = minLength }
     func nodes(_ context: Context) -> [Node] {
-        [SpacerNode(axis: context.environment.stackAxis, minLength: Double(minLength ?? 8))]
+        [SpacerNode(axis: context.environment.stackAxis, minLength: Double(_minLength ?? 8))]
     }
 }
 

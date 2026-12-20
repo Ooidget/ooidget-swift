@@ -126,7 +126,10 @@ public enum PreviewPlatform: Equatable, Hashable, Sendable { case iOS, macOS, tv
 
 /// A state that is created the first time it is read.
 @propertyWrapper @MainActor public struct LazyState<Value>: DynamicProperty {
-    public enum Storage {}
+    public enum Storage {
+        case thunk(() -> Value)
+        case value(Value)
+    }
     final class Box {
         var thunk: () -> Value
         var cached: Value?

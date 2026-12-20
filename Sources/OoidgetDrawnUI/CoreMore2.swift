@@ -8,6 +8,7 @@ public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable>: Equat
         public enum Position: Equatable, Hashable {
             case before(ItemID)
             case after(ItemID)
+            case end
         }
         public var position: Position
         public var collectionID: CollectionID

@@ -385,8 +385,8 @@ public struct GeometryProxy {
 
 /// A view made of the size it is given, which is all it is offered.
 public struct GeometryReader<Content: View>: Primitive {
-    let content: (GeometryProxy) -> Content
-    public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content }
+    var _content: (GeometryProxy) -> Content
+    public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self._content = content }
     func nodes(_ context: Context) -> [Node] {
         let size: @MainActor (Proposal, TextMeasuring) -> CGSize = { proposal, _ in
             CGSize(
@@ -399,7 +399,7 @@ public struct GeometryReader<Content: View>: Primitive {
                 let outside = graph.makesPlaced
                 graph.makesPlaced = true
                 let node = context.child("geometry").single(
-                    content(GeometryProxy(rect, in: canvas.scrollViews, shift: canvas.shift)))
+                    _content(GeometryProxy(rect, in: canvas.scrollViews, shift: canvas.shift)))
                 node.placeAligned(in: rect, .topLeading, &canvas)
                 graph.makesPlaced = outside
             }

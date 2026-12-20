@@ -2056,6 +2056,56 @@ private struct FormattedField: View {
         _ = Color.red.resolve(in: EnvironmentValues())
     }
 
+    @Test func h1CoreAdditionsWork() throws {
+        _ = Anchor<CGPoint>.Source.unitPoint(.center)
+        _ = AnyView(erasing: Text("Erased"))
+        _ = DebugReplaceableView(erasing: Text("Debug"))
+        let _: Bindable<MoreAPIsObservableModel>.ID = 1
+        var point = CGPoint(x: 1, y: 2)
+        point.animatableData = AnimatablePair(3, 4)
+        #expect(point == CGPoint(x: 3, y: 4))
+        var rect = CGRect(x: 0, y: 0, width: 10, height: 20)
+        rect.animatableData = rect.animatableData
+        #expect(rect.size == CGSize(width: 10, height: 20))
+        #expect(ContentMode.allCases == [.fit, .fill] && Visibility.allCases.count == 3)
+        let namedSpace: NamedCoordinateSpace = .scrollView(axis: .vertical)
+        _ = namedSpace
+        #expect(Edge.Set(Edge.top).contains(.top))
+        #expect(HorizontalDirection.Set(.leading).contains(.leading))
+        #expect(VerticalDirection.Set(.up).contains(.up))
+        #expect(FrameResizeDirection.Set(.outward).contains(.outward))
+        let forEachSubviews = ForEach(Text("Subviews")) { _ in
+            Text("Row")
+        }
+        _ = forEachSubviews
+        #expect(GridItem.Size.fixed(2) == GridItem.Size.fixed(2) && GridItem(.fixed(2)) == GridItem(.fixed(2)))
+        var layout = AnyLayout(HStackLayout())
+        layout.animatableData = EmptyAnimatableData()
+        _ = HStackLayout.self
+        let _: EmptyAnimatableData = HStackLayout.AnimatableData()
+        let geometry = GeometryReader { proxy in Text("\(proxy.size.width)") }
+        var mutableGeometry = geometry
+        mutableGeometry.content = { _ in Text("Changed") }
+        let _ = LayoutSubview.self
+        _ = LazyState<Int>.Storage.value(1)
+        _ = LazyState<Int>.Storage.thunk { 1 }
+        _ = LimitedAvailabilityConfiguration()
+        let modified = ModifiedContent(content: Text("A"), modifier: EmptyModifier())
+        #expect(modified.content == Text("A"))
+        let insets = NSDirectionalEdgeInsets(EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4))
+        #expect(insets.leading == 2)
+        _ = ReorderDifference<Int, Int>.Destination.Position.end
+        #expect(ReservedRegion.QueryOptions.includeInactive.contains(.includeInactive))
+        var spacer = Spacer(minLength: 4)
+        spacer.minLength = 8
+        #expect(spacer.minLength == 8)
+        _ = Subview.ContainerSizingOptions.variable
+        _ = Subview.ContainerSizingOptions.uniform([.horizontal])
+        #expect(VerticalAlignment.center.combineExplicit([1, 3]) == 2)
+        _ = Text("Task").task(id: 1, name: "task") {}
+        _ = Text("Task").task(id: 1, name: "task", executorPreference: TaskExecutor()) {}
+    }
+
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {
