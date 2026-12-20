@@ -161,4 +161,5 @@ final class LineNode: Wrapper {
     }
     override var hasBaseline: Bool { true }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { line }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { line }
 }

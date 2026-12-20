@@ -57,7 +57,7 @@ final class RadioNode: Node {
         canvas.painter.beginItem()
         defer { canvas.painter.endItem() }
         guard on else { return canvas.fill(box, canvas.offFill, radius: circle / 2) }
-        canvas.fill(box, canvas.rgba(.accentColor, tint: environment.tint), radius: circle / 2)
+        canvas.fill(box, canvas.rgba(Color(.tint), tint: environment.tint), radius: circle / 2)
         let dot = environment.controlSize == .mini ? 4.0 : environment.controlSize == .small ? 4.5 : 5
         canvas.fill(box.insetBy(dx: (circle - dot) / 2, dy: (circle - dot) / 2), .white, radius: dot / 2)
     }

@@ -32,6 +32,11 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: P
         var side = context.child("sidebar")
         side.environment.place = .sidebar
         side.environment.inSidebarColumn = true
+        let unknown = Proposal(width: nil, height: nil)
+        let containers = (
+            sidebar: ContainerSize(unknown), middle: ContainerSize(unknown), detail: ContainerSize(unknown)
+        )
+        side.environment.container = containers.sidebar
         // (with no binding of the app's, the toggle keeps the columns that show itself)
         let kept = context.graph.storage(context.path + ".columns", initial: NavigationSplitViewVisibility.automatic)
         let columns = visibility ?? Binding(get: { kept.value }, set: { kept.value = $0 })
@@ -47,6 +52,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: P
         let center = context.child("content").with {
             $0.inSplitView = true
             $0.navigator = navigator
+            $0.container = containers.middle
         }
         // (hidden, not gone: what it keeps is there when it comes back)
         if !showsSidebar { context.graph.keep(under: side.path) }
@@ -56,7 +62,10 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: P
             return (showsSidebar ? side.single(sidebar) : nil, middle)
         }
         // (the detail first: its title is the window's, over one the whole view is given)
-        let own = context.child("detail").with { $0.inSplitView = true }
+        let own = context.child("detail").with {
+            $0.inSplitView = true
+            $0.container = containers.detail
+        }
         var beside: (sidebar: Node?, middle: Node?)
         let main: Node
         if navigator.pushed.isEmpty {
@@ -82,7 +91,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: P
             SplitNode(
                 sidebar: beside.sidebar, content: beside.middle, detail: main,
                 toggle: toggle(columns, shown: showsSidebar, to: hasMiddle ? .doubleColumn : .detailOnly, context),
-                pass: context.pass)
+                pass: context.pass, containers: containers)
         ]
     }
 
@@ -112,7 +121,11 @@ final class SplitNode: Node {
     let detail: Node
     let toggle: Node
     let pass: Pass
-    init(sidebar: Node?, content: Node?, detail: Node, toggle: Node, pass: Pass) {
+    /// How large each column is to what it holds.
+    typealias Containers = (sidebar: ContainerSize, middle: ContainerSize, detail: ContainerSize)
+    private let containers: Containers
+    init(sidebar: Node?, content: Node?, detail: Node, toggle: Node, pass: Pass, containers: Containers) {
+        self.containers = containers
         self.sidebar = sidebar
         self.content = content
         self.detail = detail
@@ -141,6 +154,7 @@ final class SplitNode: Node {
             search.place(CGRect(x: below.minX, y: below.minY, width: below.width, height: height), &canvas)
             below = CGRect(x: below.minX, y: below.minY + height, width: below.width, height: below.height - height)
         }
+        containers.sidebar.become(Proposal(below.size), around: sidebar)
         sidebar.placeAligned(in: below, .top, &canvas)
         return width
     }
@@ -153,17 +167,19 @@ final class SplitNode: Node {
             return min(max(asked.ideal, asked.least), asked.most)
         }
         if let content, let middle {
-            content.placeAligned(
-                in: CGRect(
-                    x: edge, y: Double(rect.minY) + ToolbarBar.height, width: middle,
-                    height: Double(rect.height) - ToolbarBar.height), .center, &canvas)
+            let column = CGRect(
+                x: edge, y: Double(rect.minY) + ToolbarBar.height, width: middle,
+                height: Double(rect.height) - ToolbarBar.height)
+            containers.middle.become(Proposal(column.size), around: content)
+            content.placeAligned(in: column, .center, &canvas)
         }
         // (the divider between the two has a point of its own)
         let x = edge + (middle.map { $0 + 1 } ?? 0)
-        detail.placeAligned(
-            in: CGRect(
-                x: x, y: Double(rect.minY) + ToolbarBar.height, width: Double(rect.maxX) - x,
-                height: Double(rect.height) - ToolbarBar.height), .center, &canvas)
+        let column = CGRect(
+            x: x, y: Double(rect.minY) + ToolbarBar.height, width: Double(rect.maxX) - x,
+            height: Double(rect.height) - ToolbarBar.height)
+        containers.detail.become(Proposal(column.size), around: detail)
+        detail.placeAligned(in: column, .center, &canvas)
         let removed = pass.removedToolbarItems
         ToolbarBar(
             entries: pass.toolbar, toggle: removed.contains(.sidebarToggle) ? nil : toggle,

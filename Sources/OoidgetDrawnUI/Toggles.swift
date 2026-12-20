@@ -146,6 +146,10 @@ final class ToggleNode: Node {
         let inner = label.size(Proposal(size), measure)
         return labelTop(inner, in: size) + label.baseline(inner, measure)
     }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        let inner = label.size(Proposal(size), measure)
+        return labelTop(inner, in: size) + label.line(VerticalAlignment.lastTextBaseline.key, inner, measure)
+    }
     /// How far down the label is: in the middle, but at the top of a larger switch's row in a form.
     private func labelTop(_ label: CGSize, in size: CGSize) -> Double {
         let middle = Double(size.height - label.height) / 2
@@ -160,7 +164,7 @@ final class ToggleNode: Node {
             x: rect.maxX - size.width, y: rect.midY - size.height / 2, width: size.width, height: size.height)
         canvas.fill(
             track,
-            on ? canvas.rgba(.accentColor, tint: environment.tint) : canvas.pick((0x000000, 0.1), (0xffffff, 0.17)),
+            on ? canvas.rgba(Color(.tint), tint: environment.tint) : canvas.pick((0x000000, 0.1), (0xffffff, 0.17)),
             radius: Double(size.height) / 2)
         let knob = CGRect(
             x: on ? track.maxX - knobSize.width - inset : track.minX + inset, y: track.minY + inset,
@@ -177,7 +181,7 @@ final class ToggleNode: Node {
         defer { canvas.painter.endItem() }
         let radius = box * 0.3
         guard on else { return canvas.fill(rect, canvas.offFill, radius: radius, continuous: true) }
-        canvas.fill(rect, canvas.rgba(.accentColor, tint: environment.tint), radius: radius, continuous: true)
+        canvas.fill(rect, canvas.rgba(Color(.tint), tint: environment.tint), radius: radius, continuous: true)
         let (x, y, unit) = (Double(rect.minX), Double(rect.minY), box / 16)
         canvas.painter.stroke(
             ListPath([
@@ -217,7 +221,7 @@ final class ToggleNode: Node {
             canvas.fill(
                 rect,
                 on
-                    ? canvas.rgba(.accentColor, tint: environment.tint)
+                    ? canvas.rgba(Color(.tint), tint: environment.tint)
                     : canvas.borderedFill,
                 radius: environment.controlSize.corner(Double(rect.height)), continuous: true)
             label.placeAligned(in: rect, .center, &canvas)

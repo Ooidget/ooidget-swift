@@ -34,32 +34,6 @@ public struct Edge: Sendable, Equatable {
     }
 }
 
-public enum HorizontalAlignment: Sendable { case leading, center, trailing }
-public enum VerticalAlignment: Sendable { case top, center, bottom, firstTextBaseline }
-
-public struct Alignment: Sendable {
-    public var horizontal: HorizontalAlignment
-    public var vertical: VerticalAlignment
-    public init(horizontal: HorizontalAlignment, vertical: VerticalAlignment) {
-        self.horizontal = horizontal
-        self.vertical = vertical
-    }
-    public static let center = Alignment(horizontal: .center, vertical: .center)
-    public static let leading = Alignment(horizontal: .leading, vertical: .center)
-    public static let trailing = Alignment(horizontal: .trailing, vertical: .center)
-    public static let top = Alignment(horizontal: .center, vertical: .top)
-    public static let bottom = Alignment(horizontal: .center, vertical: .bottom)
-    public static let topLeading = Alignment(horizontal: .leading, vertical: .top)
-
-    /// Where in the free space a part goes: 0 at the start, 1 at the end.
-    var unit: (x: Double, y: Double) {
-        (
-            horizontal == .leading ? 0 : horizontal == .trailing ? 1 : 0.5,
-            vertical == .top ? 0 : vertical == .bottom ? 1 : 0.5
-        )
-    }
-}
-
 public struct UnitPoint: Sendable {
     public var x, y: Double
     public init() { self.init(x: 0, y: 0) }

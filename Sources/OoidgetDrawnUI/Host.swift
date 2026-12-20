@@ -245,8 +245,10 @@ public struct RenderedFrame {
     /// The size the view takes of a proposed one: within its least and its most, the proposed one.
     func fittingSize(_ proposal: Proposal) -> CGSize {
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        pass.measure = measure
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
+        environment.container = ContainerSize(Proposal(size))
         let pending = graph.afterRender.count
         graph.measuring = true
         defer { graph.measuring = false }
@@ -312,9 +314,11 @@ public struct RenderedFrame {
         defer { passing = false }
         stale = false
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        pass.measure = measure
         pass.focusedBefore = focused
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
+        environment.container = ContainerSize(Proposal(size))
         environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
         var canvas = PaintCanvas(
             measure: measure, appearance: isDark ? ._dark : ._light, interaction: interaction, size: size)

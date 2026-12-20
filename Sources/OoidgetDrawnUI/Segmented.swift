@@ -6,6 +6,8 @@ import OoidgetAppKit
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public init() {} }
 public struct SegmentedPickerStyle: PickerStyle { public init() {} }
+/// On a Mac, segments.
+public struct PalettePickerStyle: PickerStyle { public init() {} }
 public struct InlinePickerStyle: PickerStyle { public init() {} }
 public struct MenuPickerStyle: PickerStyle { public init() {} }
 public struct RadioGroupPickerStyle: PickerStyle { public init() {} }
@@ -13,6 +15,7 @@ extension PickerStyle where Self == DefaultPickerStyle { public static var autom
 extension PickerStyle where Self == SegmentedPickerStyle {
     public static var segmented: SegmentedPickerStyle { .init() }
 }
+extension PickerStyle where Self == PalettePickerStyle { public static var palette: PalettePickerStyle { .init() } }
 extension PickerStyle where Self == InlinePickerStyle { public static var inline: InlinePickerStyle { .init() } }
 extension PickerStyle where Self == MenuPickerStyle { public static var menu: MenuPickerStyle { .init() } }
 extension PickerStyle where Self == RadioGroupPickerStyle {
@@ -24,7 +27,7 @@ extension View {
     /// default.
     public func pickerStyle<S: PickerStyle>(_ style: S) -> some View {
         environment(changing: {
-            $0.segmentedPickers = style is SegmentedPickerStyle
+            $0.segmentedPickers = style is SegmentedPickerStyle || style is PalettePickerStyle
             $0.inlinePickers = style is InlinePickerStyle || style is RadioGroupPickerStyle
         })
     }
@@ -149,7 +152,7 @@ final class SegmentedNode: Node {
     private func fills(_ canvas: PaintCanvas) -> (track: _RGBA?, selection: _RGBA) {
         if environment.place == .toolbar { return (nil, canvas.pick((0x000000, 0.083), (0xffffff, 0.1))) }
         if isTabs { return (canvas.pick((0xececec, 1), (0x3a3b3d, 1)), canvas.pick((0xf6f6f6, 1), (0x5b5c5e, 1))) }
-        return (canvas.pick((0x000000, 0.077), (0xffffff, 0.074)), canvas.rgba(.accentColor, tint: environment.tint))
+        return (canvas.pick((0x000000, 0.077), (0xffffff, 0.074)), canvas.rgba(Color(.tint), tint: environment.tint))
     }
 
     /// AppKit's control parts two neighbours with a line while neither is selected: 14 of 24 tall, 180 on the light
@@ -173,7 +176,7 @@ final class SegmentedNode: Node {
         if let track = fill.track { canvas.fill(rect, track, radius: metrics.radius.track) }
         if canvas.interaction.focus == id {
             canvas.border(
-                rect.insetBy(dx: -2, dy: -2), canvas.rgba(Color.accentColor.opacity(0.6), tint: environment.tint),
+                rect.insetBy(dx: -2, dy: -2), canvas.rgba(Color(.tint).opacity(0.6), tint: environment.tint),
                 radius: metrics.radius.track + 2, width: 2)
         }
         if enabled {

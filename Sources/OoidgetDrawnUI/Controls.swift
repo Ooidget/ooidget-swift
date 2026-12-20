@@ -67,7 +67,7 @@ public struct Slider<Label: View>: Primitive {
                 canvas.fill(
                     on,
                     enabled
-                        ? canvas.rgba(.accentColor, tint: environment.tint)
+                        ? canvas.rgba(Color(.tint), tint: environment.tint)
                         : canvas.pick((0x000000, 0.05), (0xffffff, 0.05)),
                     radius: thickness / 2)
                 if marks > 0, Double(track.width) / Double(marks) >= 3 {
@@ -116,6 +116,7 @@ final class SliderNode: Wrapper {
     override var hasBaseline: Bool { true }
     /// The words beside it are level with its middle.
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) / 2 + 6 }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { baseline(size, measure) }
 }
 
 // MARK: Stepper
@@ -404,108 +405,6 @@ extension Canvas where Symbols == EmptyView {
     }
 }
 public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }
-
-// MARK: Layout
-
-/// The size a parent offers a view: a side that is nil is not said.
-public struct ProposedViewSize: Equatable, Sendable {
-    public var width: CGFloat?
-    public var height: CGFloat?
-    public init(width: CGFloat?, height: CGFloat?) {
-        self.width = width
-        self.height = height
-    }
-    public init(_ size: CGSize) { self.init(width: size.width, height: size.height) }
-    public static let zero = ProposedViewSize(width: 0, height: 0)
-    public static let unspecified = ProposedViewSize(width: nil, height: nil)
-    public static let infinity = ProposedViewSize(width: .infinity, height: .infinity)
-    public func replacingUnspecifiedDimensions(by size: CGSize = CGSize(width: 10, height: 10)) -> CGSize {
-        CGSize(width: width ?? size.width, height: height ?? size.height)
-    }
-}
-
-/// One view a layout places.
-@MainActor public struct LayoutSubview {
-    let node: Node
-    let measure: TextMeasuring
-    let box: PlacementBox
-    let index: Int
-    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
-        node.size(Proposal(width: proposal.width.map(Double.init), height: proposal.height.map(Double.init)), measure)
-    }
-    public func place(at position: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) {
-        let size = sizeThatFits(proposal)
-        box.frames[index] = CGRect(
-            x: position.x - CGFloat(anchor.x) * size.width, y: position.y - CGFloat(anchor.y) * size.height,
-            width: size.width, height: size.height)
-    }
-}
-
-@MainActor final class PlacementBox {
-    var frames: [Int: CGRect] = [:]
-}
-
-public struct Subviews: RandomAccessCollection {
-    let items: [LayoutSubview]
-    public var startIndex: Int { 0 }
-    public var endIndex: Int { items.count }
-    public subscript(position: Int) -> LayoutSubview { items[position] }
-}
-
-@MainActor public protocol Layout {
-    associatedtype Cache = Void
-    func makeCache(subviews: Subviews) -> Cache
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache)
-}
-extension Layout where Cache == Void {
-    public func makeCache(subviews: Subviews) -> Cache { () }
-}
-
-extension Layout {
-    /// The layout as a container of the views it is given.
-    public func callAsFunction<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        _LayoutView(layout: self, content: content())
-    }
-}
-
-private struct _LayoutView<L: Layout, Content: View>: Primitive {
-    let layout: L
-    let content: Content
-    func nodes(_ context: Context) -> [Node] { [LayoutNode(layout, context.resolve(content))] }
-}
-
-final class LayoutNode<L: Layout>: Node {
-    let layout: L
-    let parts: [Node]
-    override var children: [Node] { parts }
-    init(_ layout: L, _ parts: [Node]) {
-        self.layout = layout
-        self.parts = parts
-    }
-
-    @MainActor private func subviews(_ measure: TextMeasuring, _ box: PlacementBox) -> Subviews {
-        Subviews(items: parts.enumerated().map { LayoutSubview(node: $1, measure: measure, box: box, index: $0) })
-    }
-    private func proposed(_ proposal: Proposal) -> ProposedViewSize {
-        ProposedViewSize(width: proposal.width.map { CGFloat($0) }, height: proposal.height.map { CGFloat($0) })
-    }
-    override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
-        let all = subviews(measure, PlacementBox())
-        var cache = layout.makeCache(subviews: all)
-        return layout.sizeThatFits(proposal: proposed(proposal), subviews: all, cache: &cache)
-    }
-    override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let box = PlacementBox()
-        let all = subviews(canvas.measure, box)
-        var cache = layout.makeCache(subviews: all)
-        layout.placeSubviews(
-            in: rect, proposal: ProposedViewSize(rect.size), subviews: all, cache: &cache)
-        for (index, part) in parts.enumerated() {
-            if let frame = box.frames[index] { part.place(frame, &canvas) }
-        }
-    }
-}
 
 extension Color {
     /// A colour from hue, saturation and brightness, each from 0 to 1.

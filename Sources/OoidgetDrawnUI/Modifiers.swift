@@ -135,6 +135,16 @@ extension View {
         }
     }
     public func padding(_ length: CGFloat) -> some View { padding(.all, length) }
+    public func padding(_ insets: EdgeInsets) -> some View {
+        wrapped { node, context in
+            @MainActor func shown(_ edge: String, _ length: CGFloat) -> Double {
+                context.mover("padding " + edge).value(Double(length))
+            }
+            return PaddingNode(
+                node, top: shown("top", insets.top), leading: shown("leading", insets.leading),
+                bottom: shown("bottom", insets.bottom), trailing: shown("trailing", insets.trailing))
+        }
+    }
     public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
         wrapped { node, context in
             let fixedWidth = width.map { context.mover("width").value(Double($0)) }
@@ -166,6 +176,20 @@ extension View {
 
     public func background<S: ShapeStyle>(_ style: S) -> some View { background(style, in: Rectangle()) }
     public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T) -> some View {
+        filled(style, in: shape, eoFill: false, above: false)
+    }
+    /// A style over the view, as large as it. (A colour is a view too: said alone it is taken for a style.)
+    public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
+        overlay(style, in: Rectangle())
+    }
+    public func overlay<S: ShapeStyle, T: Shape>(
+        _ style: S, in shape: T, fillStyle: FillStyle = FillStyle()
+    ) -> some View {
+        filled(style, in: shape, eoFill: fillStyle.isEOFilled, above: true)
+    }
+    private func filled<S: ShapeStyle, T: Shape>(
+        _ style: S, in shape: T, eoFill: Bool, above: Bool
+    ) -> some View {
         let style = AnyShapeStyle(style)
         let radius = Double(shape._cornerRadius)
         return wrapped { node, context in
@@ -173,9 +197,8 @@ extension View {
                 node,
                 ShapeNode(
                     shape: shape, radius: radius, style: style.painted(context.environment.foreground), stroke: nil,
-                    inset: false, eoFill: false,
-                    tint: context.environment.tint, mover: context.mover("background")), above: false,
-                alignment: .center)
+                    inset: false, eoFill: eoFill, tint: context.environment.tint,
+                    mover: context.mover(above ? "overlay" : "background")), above: above, alignment: nil)
         }
     }
     public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
@@ -185,9 +208,10 @@ extension View {
             inner.environment.stackAxis = nil
             let parts = inner.resolve(layer)
             return parts.isEmpty
-                ? node : LayeredNode(node, ZStackNode(parts, alignment: alignment), above: true, alignment: alignment)
+                ? node : LayeredNode(node, OoidgetDrawnUI.layer(parts), above: true, alignment: alignment)
         }
     }
+    @_disfavoredOverload
     public func overlay<V: View>(_ layer: V, alignment: Alignment = .center) -> some View {
         overlay(alignment: alignment) { layer }
     }
@@ -223,6 +247,7 @@ extension View {
             }
         }
     }
+    public func offset(_ offset: CGSize) -> some View { self.offset(x: offset.width, y: offset.height) }
     public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View {
         wrapped { node, context in
             let by = context.mover("offset").value([Double(x), Double(y)])
@@ -294,9 +319,9 @@ extension View {
             inner.environment.stackAxis = nil
             // (what is drawn in no style said covers wholly: the label colour, seen through a little, would not)
             if inner.environment.foreground == nil { inner.environment.foreground = AnyShapeStyle(Color.black) }
-            let cover = ZStackNode(inner.resolve(mask), alignment: alignment)
+            let cover = OoidgetDrawnUI.layer(inner.resolve(mask))
             return AroundNode(node) { node, rect, canvas in
-                canvas.masked({ node.place(rect, &$0) }, by: { cover.placeAligned(in: rect, alignment, &$0) })
+                canvas.masked({ node.place(rect, &$0) }, by: { cover.placeAligned(in: rect, alignment, of: node, &$0) })
             }
         }
     }
@@ -319,6 +344,8 @@ extension View {
     public func glassEffect<S: Shape>(_ glass: Glass = .regular, in shape: S) -> some View {
         wrapped { node, context in GlassNode(node, glass: glass, shape: shape, mover: context.placing) }
     }
+    /// Glass in a capsule.
+    public func glassEffect(_ glass: Glass = .regular) -> some View { glassEffect(glass, in: Capsule()) }
     public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
     /// Accepted: no scroll bars are drawn.
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility) -> some View {

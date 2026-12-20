@@ -11,18 +11,44 @@ final class ScrollNode: Wrapper {
     private let mover: Mover
     /// The change in force where the view is: what an offset that moves with it goes by.
     private let animation: Animation?
-    init(id: String, axis: Axis, context: OoidgetDrawnUI.Context, _ content: Node) {
+    /// How large it is to what it holds.
+    private let container: ContainerSize
+    init(id: String, axis: Axis, context: OoidgetDrawnUI.Context, container: ContainerSize? = nil, _ content: Node) {
+        self.container = container ?? ContainerSize(Proposal(width: nil, height: nil))
         self.id = id
         self.axis = axis
         graph = context.graph
         behavior = context.environment.scrolling
         animation = context.animation
         mover = context.placing
-        super.init(content)
+        let margins = behavior.margins
+        super.init(
+            margins == EdgeInsets()
+                ? content
+                : PaddingNode(
+                    content, top: Double(margins.top), leading: Double(margins.leading),
+                    bottom: Double(margins.bottom), trailing: Double(margins.trailing)))
     }
 
+    /// The margins along an axis, before what it shows and after.
+    private func margins(_ axis: Axis) -> (before: Double, after: Double) {
+        let all = behavior.margins
+        return axis == .vertical
+            ? (Double(all.top), Double(all.bottom)) : (Double(all.leading), Double(all.trailing))
+    }
+    private func withoutMargins(_ size: Proposal) -> Proposal {
+        func less(_ length: Double?, _ axis: Axis) -> Double? {
+            length.map { max(0, $0 - margins(axis).before - margins(axis).after) }
+        }
+        return Proposal(width: less(size.width, .horizontal), height: less(size.height, .vertical))
+    }
+
+    // (what it holds is laid out in it, and passes no line on)
+    override var hasGuides: Bool { false }
+
     private func inner(_ size: Proposal, _ measure: TextMeasuring) -> CGSize {
-        content.size(Proposal(axis, along: nil, across: size.across(axis)), measure)
+        container.become(withoutMargins(size), around: content)
+        return content.size(Proposal(axis, along: nil, across: size.across(axis)), measure)
     }
 
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
@@ -43,7 +69,12 @@ final class ScrollNode: Wrapper {
     /// The content, scrolled, in a view `size` large that is shown in `shown`.
     private func show(_ size: CGSize, laidOutIn laid: CGRect, at shown: CGRect, _ canvas: inout PaintCanvas) {
         let rect = CGRect(origin: shown.origin, size: size)
-        let inner = inner(Proposal(rect.size), canvas.measure)
+        // (across, what it was offered when it came to this size: its content may take a share of that)
+        var offered = Proposal(size)
+        if container.isAsked, let across = offer(giving: size, canvas.measure).across(axis), across.isFinite {
+            offered = Proposal(axis, along: size.along(axis), across: across)
+        }
+        let inner = inner(offered, canvas.measure)
         let length = inner.along(axis)
         let furthest = max(0, length - rect.size.along(axis))
         let interaction = canvas.interaction
@@ -79,7 +110,9 @@ final class ScrollNode: Wrapper {
             }
         }
         canvas.scrollViews.append(
-            EnclosingScroll(id: id, axis: axis, viewport: laid, shown: offset, furthest: furthest))
+            EnclosingScroll(
+                id: id, axis: axis, viewport: CGRect(origin: clear(laid.origin), size: clear(laid.size)),
+                shown: offset, furthest: furthest))
         // (the layout's motion is of the layout alone: what the offset moves is not taken for a move of its own)
         let outside = graph.layout.scrolled
         if axis == .vertical { graph.layout.scrolled.y -= offset } else { graph.layout.scrolled.x -= offset }
@@ -88,9 +121,19 @@ final class ScrollNode: Wrapper {
         canvas.scrollViews.removeLast()
         observe(
             ScrollGeometry(
-                contentOffset: axis == .vertical ? CGPoint(x: 0, y: -shift) : CGPoint(x: -shift, y: 0),
-                contentSize: size, contentInsets: EdgeInsets(), containerSize: rect.size),
+                contentOffset: CGPoint(
+                    x: (axis == .vertical ? 0 : -shift) - Double(behavior.margins.leading),
+                    y: (axis == .vertical ? -shift : 0) - Double(behavior.margins.top)),
+                contentSize: clear(size), contentInsets: behavior.margins, containerSize: clear(rect.size)),
             to: observers, moving: offset != stored, &canvas)
+    }
+
+    private func clear(_ size: CGSize) -> CGSize {
+        let room = withoutMargins(Proposal(size))
+        return CGSize(width: room.width ?? 0, height: room.height ?? 0)
+    }
+    private func clear(_ corner: CGPoint) -> CGPoint {
+        CGPoint(x: corner.x + behavior.margins.leading, y: corner.y + behavior.margins.top)
     }
 
     private func along(_ anchor: UnitPoint) -> Double { Double(axis == .vertical ? anchor.y : anchor.x) }
@@ -142,6 +185,7 @@ struct ScrollBehavior {
     var initial: UnitPoint?
     var sizeChanges: UnitPoint?
     var alignment: UnitPoint?
+    var margins = EdgeInsets()
     /// The innermost first, as declared.
     var observers: [ScrollObserver] = []
 }
@@ -289,9 +333,11 @@ public struct ScrollView<Content: View>: Primitive {
         var inner = context.child("scroll")
         inner.environment.stackAxis = axis
         inner.environment.scrolling = ScrollBehavior()
+        let container = ContainerSize(Proposal(width: nil, height: nil))
+        inner.environment.container = container
         let parts = inner.resolve(content)
         let stack = StackNode(axis: axis, spacing: 8, alignment: .center, children: parts)
-        return [ScrollNode(id: context.path, axis: axis, context: context, stack)]
+        return [ScrollNode(id: context.path, axis: axis, context: context, container: container, stack)]
     }
 }
 

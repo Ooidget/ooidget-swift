@@ -272,4 +272,9 @@ final class BadgeNode: Wrapper {
         let inner = inner(Double(size.width), measure)
         return Double(size.height - inner.height) / 2 + content.baseline(inner, measure)
     }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        let inner = inner(Double(size.width), measure)
+        return Double(size.height - inner.height) / 2 + content.lastBaseline(inner, measure)
+    }
+    override var hasGuides: Bool { false }
 }

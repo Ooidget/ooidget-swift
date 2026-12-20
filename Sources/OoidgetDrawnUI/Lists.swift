@@ -61,12 +61,16 @@ public struct List<SelectionValue: Hashable, Content: View>: Primitive {
         inner.environment.place = isSidebar ? .sidebar : .list
         inner.environment.stackAxis = .vertical
         inner.environment.scrolling = ScrollBehavior()
+        let container = ContainerSize(Proposal(width: nil, height: nil))
+        container.inset = metrics.lead + metrics.trail
+        inner.environment.container = container
         inner.environment.isSelectedTag = selection?.isSelected
         inner.environment.elementsTagViews = true
         inner.environment.formColumns = false
         let sections = SectionNode.split(inner.resolve(content))
         let rows = RowsNode(sections: sections, selection: selection, metrics: metrics, context: context)
-        let scroll = ScrollNode(id: context.path + "/scroll", axis: .vertical, context: context, rows)
+        let scroll = ScrollNode(
+            id: context.path + "/scroll", axis: .vertical, context: context, container: container, rows)
         guard metrics.border > 0 else { return [scroll] }
         let placing = context.placing
         return [
@@ -480,7 +484,7 @@ final class RowsNode: Node {
             fillChosen(
                 number, frame,
                 focused
-                    ? canvas.rgba(.accentColor, tint: environment.tint)
+                    ? canvas.rgba(Color(.tint), tint: environment.tint)
                     : canvas.pick((0x000000, metrics.chosen), (0xffffff, 0.12)), &canvas)
         }
         let interaction = canvas.interaction
@@ -621,7 +625,7 @@ final class RowsNode: Node {
             CGRect(
                 x: Double(rect.minX) + metrics.margin, y: y - 1, width: Double(rect.width) - 2 * metrics.margin,
                 height: 2),
-            canvas.rgba(.accentColor, tint: environment.tint), radius: 1)
+            canvas.rgba(Color(.tint), tint: environment.tint), radius: 1)
     }
 }
 

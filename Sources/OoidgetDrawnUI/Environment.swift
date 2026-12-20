@@ -38,6 +38,8 @@ public struct EnvironmentValues {
     }
     public internal(set) var dismissWindow = DismissWindowAction { _ in }
     public internal(set) var appearsActive = true
+    /// (as on a Mac, that of a view in no scene; a scene says otherwise, and none here is told that it is not in use)
+    public var scenePhase = ScenePhase.background
     public var undoManager: UndoManager?
     public var openURL = OpenURLAction { _ in .systemAction }
     public internal(set) var colorScheme = ColorScheme.light
@@ -76,6 +78,9 @@ public struct EnvironmentValues {
     var roundedFields = false
     var plainFields = false
     var iconOnlyLabels = false
+    /// Nil for the default ones.
+    var progressViewStyle: (any ProgressViewStyle)?
+    var gaugeStyle: (any GaugeStyle)?
     var segmentedPickers = false
     /// A picker's options are all shown: radio buttons, and in a menu items of it, not of a submenu.
     var inlinePickers = false
@@ -102,6 +107,8 @@ public struct EnvironmentValues {
     var stackAxis: Axis?
     /// What the scroll view around here is to do beside scrolling; what is inside it starts with nothing.
     var scrolling = ScrollBehavior()
+    /// The size `containerRelativeFrame` goes by.
+    var container: ContainerSize?
     var place = Place.plain
     /// Within a form, whatever the view is in there.
     var inForm = false

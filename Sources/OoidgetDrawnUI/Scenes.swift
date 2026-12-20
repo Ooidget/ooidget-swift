@@ -582,6 +582,7 @@ extension App {
         .environment(changing: {
             $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
             $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+            $0.scenePhase = .active
             $0.undoManager = undo
         })
         do {
@@ -602,6 +603,7 @@ extension App {
             .environment(changing: {
                 $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
                 $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+                $0.scenePhase = .active
             })
         if scene.contentSized {
             // (the scene's size, as far as the content takes it)

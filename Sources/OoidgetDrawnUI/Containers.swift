@@ -124,11 +124,16 @@ final class DisclosureHeaderNode: Wrapper {
         content.placeAligned(in: room, .leading, &canvas)
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
-        if isRow { return content.baseline(size, measure) }
-        let inner = CGSize(
-            width: max(0, Double(size.width) - Self.lead - Self.padding), height: Double(size.height) - 2 * Self.padding
-        )
-        return Self.padding + content.baseline(inner, measure)
+        isRow ? content.baseline(size, measure) : Self.padding + content.baseline(inner(size), measure)
+    }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        isRow ? content.lastBaseline(size, measure) : Self.padding + content.lastBaseline(inner(size), measure)
+    }
+    override var hasGuides: Bool { isRow && content.hasGuides }
+    private func inner(_ size: CGSize) -> CGSize {
+        CGSize(
+            width: max(0, Double(size.width) - Self.lead - Self.padding),
+            height: Double(size.height) - 2 * Self.padding)
     }
     override func spacing(_ edge: Edge) -> [EdgeSpacing] { isRow ? content.spacing(edge) : [.standard] }
 }
@@ -211,6 +216,16 @@ final class FitNode: Node {
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         chosen(Proposal(width: Double(rect.width), height: Double(rect.height)), canvas.measure)?
             .place(rect, &canvas)
+    }
+    override func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? {
+        chosen(Proposal(size), measure)?.said(key, size, measure)
+    }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        chosen(Proposal(size), measure)?.firstBaseline(size, measure) ?? Double(size.height)
+    }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        chosen(Proposal(size), measure)?.line(VerticalAlignment.lastTextBaseline.key, size, measure)
+            ?? Double(size.height)
     }
 }
 

@@ -23,6 +23,9 @@ public struct BorderedButtonStyle: PrimitiveButtonStyle { public var _kind: Butt
 public struct BorderedProminentButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .prominent } }
 public struct BorderlessButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .borderless } }
 public struct PlainButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .plain } }
+extension PrimitiveButtonStyle where Self == DefaultButtonStyle {
+    public static var automatic: DefaultButtonStyle { .init() }
+}
 extension PrimitiveButtonStyle where Self == BorderedButtonStyle {
     public static var bordered: BorderedButtonStyle { .init() }
 }
@@ -236,6 +239,16 @@ final class ButtonNode: Node {
         let inner = label.size(Proposal(size), measure)
         return (Double(size.height - inner.height) / 2) + label.baseline(inner, measure)
     }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        let inner = label.size(Proposal(size), measure)
+        return Double(size.height - inner.height) / 2
+            + label.line(VerticalAlignment.lastTextBaseline.key, inner, measure)
+    }
+    /// Its label's, which is in its middle.
+    override func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? {
+        let inner = label.size(Proposal(size), measure)
+        return label.said(key, inner, measure).map { $0 + (size.along(key.axis) - inner.along(key.axis)) / 2 }
+    }
 
     private func drawChrome(_ rect: CGRect, prominent: Bool, hovered: Bool, pressed: Bool, _ canvas: inout PaintCanvas)
     {
@@ -254,7 +267,7 @@ final class ButtonNode: Node {
                 canvas.fill(outline.rect, color, radius: outline.radius, continuous: outline.continuous)
             }
             if prominent {
-                fill(canvas.rgba(.accentColor, tint: environment.tint))
+                fill(canvas.rgba(Color(.tint), tint: environment.tint))
             } else {
                 // (flat, as macOS 27 draws it)
                 fill(canvas.borderedFill)

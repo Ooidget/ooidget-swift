@@ -25,6 +25,9 @@ extension CGSize {
 /// A node of the laid-out tree: it answers a proposal with a size, then draws itself where it is put.
 @MainActor class Node {
     private var sizes: [(Proposal, CGSize)] = []
+    /// What `said` and `line` found.
+    final var knownGuides: [(key: GuideKey, size: CGSize, at: Double?)] = []
+    final var knownLines: [(key: GuideKey, size: CGSize, at: Double)] = []
     /// Nil for nearly every node. A wrapper has what it wraps says.
     var traits: Traits?
 
@@ -37,6 +40,14 @@ extension CGSize {
         return size
     }
     func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { .zero }
+    /// The sizes found hold no more, here or in what the node holds: what they went by beside the offer changed.
+    final func forgetSizes() {
+        (sizes, knownGuides, knownLines) = ([], [], [])
+        forget()
+        for child in children { child.forgetSizes() }
+    }
+    /// For what else a kind of node keeps that goes by the sizes in it.
+    func forget() {}
     /// What to share a node's `size` from as it is placed: the size itself, or, where offered that it would be
     /// another (something in it takes what it is offered though it needs less, as a lazy grid), the offer it was
     /// that size for. SwiftUI places with the offer.
@@ -49,6 +60,19 @@ extension CGSize {
     /// From the node's top to its first text's baseline, at a size. Ask it of a node that `hasBaseline`; see
     /// `firstBaseline`.
     func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) }
+    /// The same to its last text's last: that of the first where there is no more to it than one line.
+    func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { baseline(size, measure) }
+    /// Where a line of the node is at a size, if an `alignmentGuide` in it says. Ask `line` or `said`,
+    /// which remember it (and first `hasGuides`).
+    func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? { nil }
+    /// Whether anything in the node may say where a line of it is.
+    var hasGuides: Bool {
+        if let seen = seenGuides { return seen }
+        let found = children.contains { $0.hasGuides }
+        seenGuides = found
+        return found
+    }
+    private var seenGuides: Bool?
     /// Whether text, or something drawn like it, is in the node: a view with none has its bottom for a baseline.
     var hasBaseline: Bool {
         if let seen = seenBaseline { return seen }
@@ -100,6 +124,12 @@ class Wrapper: Node {
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize { content.size(proposal, measure) }
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { content.place(rect, &canvas) }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { content.baseline(size, measure) }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        content.lastBaseline(size, measure)
+    }
+    override func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? {
+        content.said(key, size, measure)
+    }
     override func spacing(_ edge: Edge) -> [EdgeSpacing] { content.spacing(edge) }
     override var priority: Double { content.priority }
     override var children: [Node] { [content] }

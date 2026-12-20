@@ -82,8 +82,8 @@ final class LazyGridNode: Node {
     /// The one it grows along.
     let axis: Axis
     let items: [GridItem]
-    /// Between lines, headers and footers.
-    let spacing: Double
+    /// Between lines, headers and footers: nil for what their views ask of one another.
+    let spacing: Double?
     /// Of the tracks in the grid, of a header or footer, and of a view in a track whose item says nothing.
     let alignment: Alignment
     let pinned: PinnedScrollableViews
@@ -92,7 +92,7 @@ final class LazyGridNode: Node {
     override var children: [Node] { parts }
 
     init(
-        axis: Axis, items: [GridItem], spacing: Double, alignment: Alignment, pinned: PinnedScrollableViews = [],
+        axis: Axis, items: [GridItem], spacing: Double?, alignment: Alignment, pinned: PinnedScrollableViews = [],
         parts: [Node], mover: Mover? = nil
     ) {
         self.axis = axis
@@ -119,6 +119,9 @@ final class LazyGridNode: Node {
         var end = 0.0
         var scrollRequests: [Int] = []
     }
+
+    /// The room between its lines where none was said, by how many views a line has.
+    private var lineGaps: [Int: [Double]] = [:]
 
     /// The content as sections: the views between two sections make one with neither header nor footer.
     private let sections: [SectionNode]
@@ -158,10 +161,20 @@ final class LazyGridNode: Node {
     private func runs(_ tracks: [GridTrack], across: Double, _ measure: TextMeasuring) -> (runs: [Run], length: Double)
     {
         var at = 0.0
-        var placed = false
+        var last: [Node] = []
+        let known = spacing == nil ? lineGaps[tracks.count] : nil
+        var gaps: [Double] = []
         func block(_ nodes: [Node], offered: [Double]) -> Block {
-            if placed { at += spacing }
-            placed = true
+            if !last.isEmpty {
+                let gap =
+                    spacing ?? known?[gaps.count]
+                    ?? EdgeSpacing.distance(
+                        last.flatMap { $0.spacing(.along(axis, after: true)) },
+                        nodes.flatMap { $0.spacing(.along(axis, after: false)) })
+                gaps.append(gap)
+                at += gap
+            }
+            last = nodes
             let length = zip(nodes, offered).reduce(0.0) {
                 max($0, $1.0.size(Proposal(axis, along: nil, across: $1.1), measure).along(axis))
             }
@@ -180,6 +193,7 @@ final class LazyGridNode: Node {
             run.end = at
             return run
         }
+        if spacing == nil { lineGaps[tracks.count] = gaps }
         return (runs, at)
     }
 
@@ -272,7 +286,7 @@ public struct LazyVGrid<Content: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         [
             LazyGridNode(
-                axis: .vertical, items: columns, spacing: spacing.map { Double($0) } ?? defaultSpacing,
+                axis: .vertical, items: columns, spacing: spacing.map { Double($0) },
                 alignment: Alignment(horizontal: alignment, vertical: .center), pinned: pinned,
                 parts: context.with {
                     $0.stackAxis = .vertical
@@ -301,7 +315,7 @@ public struct LazyHGrid<Content: View>: Primitive {
     func nodes(_ context: Context) -> [Node] {
         [
             LazyGridNode(
-                axis: .horizontal, items: rows, spacing: spacing.map { Double($0) } ?? defaultSpacing,
+                axis: .horizontal, items: rows, spacing: spacing.map { Double($0) },
                 alignment: Alignment(horizontal: .center, vertical: alignment), pinned: pinned,
                 parts: context.with {
                     $0.stackAxis = .horizontal
@@ -397,7 +411,7 @@ private struct TrackDemand {
 /// Lengths for `count` tracks in the room there is (nil: each at its ideal). A track is as long as the longest of its
 /// cells asks; tracks that can grow share what the others leave. A cell over several tracks lengthens those no cell
 /// of one track is in, or all of its own.
-private func gridLengths(_ count: Int, room: Double?, spacing: Double, _ demands: [TrackDemand]) -> [Double] {
+private func gridLengths(_ count: Int, room: Double?, gaps: [Double], _ demands: [TrackDemand]) -> [Double] {
     var least = [Double](repeating: 0, count: count)
     var most = [Double](repeating: 0, count: count)
     var held = Set<Int>()
@@ -408,7 +422,7 @@ private func gridLengths(_ count: Int, room: Double?, spacing: Double, _ demands
     }
     var lengths = most
     if let room {
-        var left = room - spacing * Double(max(count - 1, 0))
+        var left = room - gaps.reduce(0, +)
         let bounded = (0..<count).filter { most[$0].isFinite }
             .sorted { most[$0] - least[$0] < most[$1] - least[$1] }
         for (done, index) in bounded.enumerated() {
@@ -427,7 +441,7 @@ private func gridLengths(_ count: Int, room: Double?, spacing: Double, _ demands
         } else {
             needed = demand.length(nil)
         }
-        let have = range.reduce(0) { $0 + lengths[$1] } + spacing * Double(demand.span - 1)
+        let have = range.reduce(0) { $0 + lengths[$1] } + gaps[range.dropLast()].reduce(0, +)
         guard needed > have else { continue }
         let empty = range.filter { !held.contains($0) }
         let grown = empty.isEmpty ? Array(range) : empty
@@ -439,13 +453,13 @@ private func gridLengths(_ count: Int, room: Double?, spacing: Double, _ demands
 /// Rows of cells in columns as wide as their cells ask.
 final class GridNode: Node {
     let rows: [Node]
-    let horizontal: Double
-    let vertical: Double
+    /// Nil for what the cells ask of one another.
+    let horizontal, vertical: Double?
     let alignment: Alignment
     private let mover: Mover?
     override var children: [Node] { rows }
 
-    init(rows: [Node], horizontal: Double, vertical: Double, alignment: Alignment, mover: Mover? = nil) {
+    init(rows: [Node], horizontal: Double?, vertical: Double?, alignment: Alignment, mover: Mover? = nil) {
         self.mover = mover
         self.rows = rows
         self.horizontal = horizontal
@@ -461,10 +475,36 @@ final class GridNode: Node {
         var traits: GridCellTraits
     }
     private struct Metrics {
-        var cells: [Cell]
+        /// Of each row.
+        var cells: [[Cell]]
         var widths: [Double]
         var heights: [Double]
     }
+
+    /// The room between each column and the next, and between each row and the next.
+    private lazy var gaps: (across: [Double], down: [Double]) = {
+        let (cells, columns) = cells()
+        @MainActor func between(_ count: Int, _ said: Double?, _ axis: Axis, _ lies: (Cell) -> Range<Int>) -> [Double] {
+            guard count > 1 else { return [] }
+            if let said { return [Double](repeating: said, count: count - 1) }
+            // (what the cells that end before each line, and those that start after it, ask for)
+            var before: [Int: [EdgeSpacing]] = [:]
+            var after: [Int: [EdgeSpacing]] = [:]
+            for cell in cells {
+                let lies = lies(cell)
+                before[lies.upperBound, default: []] += cell.node.spacing(.along(axis, after: true))
+                after[lies.lowerBound, default: []] += cell.node.spacing(.along(axis, after: false))
+            }
+            return (1..<count).map { line in
+                guard let before = before[line], let after = after[line] else { return defaultSpacing }
+                return EdgeSpacing.distance(before, after)
+            }
+        }
+        return (
+            between(columns, horizontal, .horizontal) { $0.column..<$0.column + $0.span },
+            between(rows.count, vertical, .vertical) { $0.row..<$0.row + 1 }
+        )
+    }()
 
     /// The cells with their places. A view that is not a `GridRow` is a row of its own, across every column.
     private func cells() -> (cells: [Cell], columns: Int) {
@@ -494,26 +534,54 @@ final class GridNode: Node {
                 Double(cell.node.size(Proposal(width: $0, height: $0), measure).width)
             }
         }
-        let widths = gridLengths(columns, room: finite(proposal.width), spacing: horizontal, across)
+        let widths = gridLengths(columns, room: finite(proposal.width), gaps: gaps.across, across)
         let down = cells.filter { !$0.traits.unsized.contains(.vertical) }.map { cell in
             let width = self.width(cell, widths)
             return TrackDemand(start: cell.row, span: 1) {
                 Double(cell.node.size(Proposal(width: width, height: $0), measure).height)
             }
         }
-        let heights = gridLengths(rows.count, room: finite(proposal.height), spacing: vertical, down)
-        return Metrics(cells: cells, widths: widths, heights: heights)
+        var heights = gridLengths(rows.count, room: finite(proposal.height), gaps: gaps.down, down)
+        // (cells on a line of theirs may take more than the highest of them)
+        var byRow = [[Cell]](repeating: [], count: rows.count)
+        for cell in cells { byRow[cell.row].append(cell) }
+        for row in rows.indices {
+            guard let lined = lined(row, byRow[row], widths, heights[row], measure) else { continue }
+            heights[row] = max(heights[row], lined.length)
+        }
+        return Metrics(cells: byRow, widths: widths, heights: heights)
+    }
+
+    /// The cells of a row put on one line, where their sizes alone do not say where it is: those with an anchor of
+    /// their own go by that.
+    private func lined(
+        _ row: Int, _ cells: [Cell], _ widths: [Double], _ height: Double, _ measure: TextMeasuring
+    ) -> (shifts: [Int: Double], length: Double)? {
+        let own = cells.filter { $0.traits.anchor == nil }
+        let key = ((rows[row] as? GridRowNode)?.alignment ?? alignment.vertical).key
+        guard !Node.isPlain(key, own.map(\.node)) else { return nil }
+        let sizes = own.map { $0.node.size(Proposal(width: width($0, widths), height: height), measure) }
+        let (shifts, length) = Node.aligned(own.map(\.node), sizes, on: key, measure)
+        // (a row higher than they take has them where the line is in it: at its top, middle or bottom)
+        let spare = max(0, height - length) * (key.fraction ?? 0)
+        let sized = zip(own, sizes).filter { !$0.0.traits.unsized.contains(.vertical) }
+        return (
+            Dictionary(zip(own.map(\.column), shifts.map { $0 + spare })) { first, _ in first },
+            sized.count == own.count
+                ? length : Node.aligned(sized.map(\.0.node), sized.map(\.1), on: key, measure).length
+        )
     }
 
     private func width(_ cell: Cell, _ widths: [Double]) -> Double {
-        widths[cell.column..<cell.column + cell.span].reduce(0, +) + horizontal * Double(cell.span - 1)
+        let columns = cell.column..<cell.column + cell.span
+        return widths[columns].reduce(0, +) + gaps.across[columns.dropLast()].reduce(0, +)
     }
 
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {
         let metrics = metrics(proposal, measure)
         return CGSize(
-            width: metrics.widths.reduce(0, +) + horizontal * Double(max(metrics.widths.count - 1, 0)),
-            height: metrics.heights.reduce(0, +) + vertical * Double(max(metrics.heights.count - 1, 0)))
+            width: metrics.widths.reduce(0, +) + gaps.across.reduce(0, +),
+            height: metrics.heights.reduce(0, +) + gaps.down.reduce(0, +))
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
@@ -522,23 +590,55 @@ final class GridNode: Node {
     }
 
     private func arrange(_ rect: CGRect, _ canvas: inout PaintCanvas) {
-        let metrics = metrics(offer(giving: rect.size, canvas.measure), canvas.measure)
+        for (node, frame) in frames(in: rect, canvas.measure) { node.place(frame, &canvas) }
+    }
+
+    /// The cells, and where each goes in a grid of this size and place.
+    private func frames(in rect: CGRect, _ measure: TextMeasuring) -> [(Node, CGRect)] {
+        let metrics = metrics(offer(giving: rect.size, measure), measure)
         var columnAlignment: [Int: HorizontalAlignment] = [:]
-        for cell in metrics.cells {
+        for cell in metrics.cells.joined() {
             if let guide = cell.traits.columnAlignment { columnAlignment[cell.column] = guide }
         }
-        for cell in metrics.cells.sorted(by: { $0.row < $1.row }) {
-            let x = metrics.widths[..<cell.column].reduce(0) { $0 + $1 + horizontal }
-            let y = metrics.heights[..<cell.row].reduce(0) { $0 + $1 + vertical }
-            let row = rows[cell.row] as? GridRowNode
-            let aligned = Alignment(
-                horizontal: row == nil ? alignment.horizontal : columnAlignment[cell.column] ?? alignment.horizontal,
-                vertical: row?.alignment ?? alignment.vertical)
-            cell.node.placeAnchored(
-                in: CGRect(
-                    x: Double(rect.minX) + x, y: Double(rect.minY) + y, width: width(cell, metrics.widths),
-                    height: metrics.heights[cell.row]), cell.traits.anchor ?? aligned.unitPoint, &canvas)
+        var y = Double(rect.minY)
+        var frames: [(Node, CGRect)] = []
+        for (index, cells) in metrics.cells.enumerated() {
+            let height = metrics.heights[index]
+            let lines = lined(index, cells, metrics.widths, height, measure)?.shifts
+            let row = rows[index] as? GridRowNode
+            for cell in cells {
+                let aligned = Alignment(
+                    horizontal: row == nil
+                        ? alignment.horizontal : columnAlignment[cell.column] ?? alignment.horizontal,
+                    vertical: row?.alignment ?? alignment.vertical)
+                let x = metrics.widths[..<cell.column].reduce(0, +) + gaps.across[..<cell.column].reduce(0, +)
+                let room = CGRect(
+                    x: Double(rect.minX) + x, y: y, width: width(cell, metrics.widths), height: height)
+                var frame = cell.node.aligned(in: room, aligned, measure)
+                if let anchor = cell.traits.anchor {
+                    frame.origin = CGPoint(
+                        x: Double(room.minX) + Double(room.width - frame.width) * anchor.x,
+                        y: Double(room.minY) + Double(room.height - frame.height) * anchor.y)
+                } else if let shift = lines?[cell.column] {
+                    frame.origin.y = room.minY + CGFloat(shift)
+                }
+                frames.append((cell.node, frame))
+            }
+            y += height + (index < gaps.down.count ? gaps.down[index] : 0)
         }
+        return frames
+    }
+
+    override func guide(_ key: GuideKey, _ size: CGSize, _ measure: TextMeasuring) -> Double? {
+        guard key.fraction == nil else { return nil }
+        let frames = frames(in: CGRect(origin: .zero, size: size), measure)
+        return Node.combined(key, frames.map(\.0), in: frames.map(\.1), measure)
+    }
+    override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        said(VerticalAlignment.firstTextBaseline.key, size, measure) ?? Double(size.height)
+    }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        said(VerticalAlignment.lastTextBaseline.key, size, measure) ?? Double(size.height)
     }
 }
 
@@ -557,13 +657,23 @@ public struct Grid<Content: View>: Primitive {
         self.content = content()
     }
     func nodes(_ context: Context) -> [Node] {
-        [
-            GridNode(
-                // (a row in a wrapper would be no row of the grid)
-                rows: context.with { $0.elementsTagViews = false }.resolve(content),
-                horizontal: horizontalSpacing.map { Double($0) } ?? defaultSpacing,
-                vertical: verticalSpacing.map { Double($0) } ?? defaultSpacing, alignment: alignment,
-                mover: context.placing)
-        ]
+        grid(alignment, horizontalSpacing, verticalSpacing, content, context)
     }
+}
+
+/// Views in rows and columns.
+@MainActor func grid(
+    _ alignment: Alignment, _ horizontal: CGFloat?, _ vertical: CGFloat?, _ content: any View, _ context: Context
+) -> [Node] {
+    // (a row in a wrapper would be no row of the grid)
+    let rows = context.with { $0.elementsTagViews = false }.resolve(content)
+    return [gridNode(rows, alignment, horizontal, vertical, context.placing)]
+}
+
+@MainActor func gridNode(
+    _ rows: [Node], _ alignment: Alignment, _ horizontal: CGFloat?, _ vertical: CGFloat?, _ mover: Mover?
+) -> GridNode {
+    GridNode(
+        rows: rows, horizontal: horizontal.map { Double($0) },
+        vertical: vertical.map { Double($0) }, alignment: alignment, mover: mover)
 }

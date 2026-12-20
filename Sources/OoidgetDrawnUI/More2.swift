@@ -105,7 +105,7 @@ extension View {
     public func background<V: View>(alignment: Alignment = .center, _ content: V) -> some View {
         wrapped { node, context in
             LayeredNode(
-                node, ZStackNode(context.child("background").resolve(content), alignment: alignment), above: false,
+                node, layer(context.child("background").resolve(content)), above: false,
                 alignment: alignment)
         }
     }

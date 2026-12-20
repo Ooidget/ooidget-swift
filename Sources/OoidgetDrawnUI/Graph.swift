@@ -432,6 +432,8 @@ extension String {
     let interaction: Interaction
     /// Where the AppKit views among the view's parts are held.
     let surface: NSView
+    /// For what is asked of a view's words before the views are laid out.
+    var measure: any TextMeasuring = Unmeasured()
     var presentations: [Presentation] = []
     var title: String?
     /// The window's document's name: the title where the views give none.

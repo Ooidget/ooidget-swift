@@ -116,6 +116,8 @@ public struct Table<Value: Identifiable>: Primitive {
         inner.environment.stackAxis = nil
         inner.environment.lineLimit = 1
         inner.environment.scrolling = ScrollBehavior()
+        let container = ContainerSize(Proposal(width: nil, height: nil))
+        inner.environment.container = container
         inner.environment.isSelectedTag = selection?.isSelected
         let columns = columns
         let rows = ForEach(data) { value in TableCells(value: value, columns: columns, layout: layout) }
@@ -129,7 +131,8 @@ public struct Table<Value: Identifiable>: Primitive {
                 axis: .vertical, spacing: 0, alignment: .center,
                 children: [
                     header(layout, context),
-                    ScrollNode(id: context.path + "/scroll", axis: .vertical, context: context, list),
+                    ScrollNode(
+                        id: context.path + "/scroll", axis: .vertical, context: context, container: container, list),
                 ])
         ]
     }

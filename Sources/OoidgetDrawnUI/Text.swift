@@ -65,6 +65,12 @@ public enum AdapterFonts {
     }
 }
 
+/// Of a pass with no window: every word is nothing.
+struct Unmeasured: TextMeasuring {
+    func width(_ text: String, font: Font) -> Double { 0 }
+    func natural(_ text: String, font: Font) -> Double { 0 }
+}
+
 /// A host's measures, each asked once.
 @MainActor final class HostTextMeasure: TextMeasuring {
     private struct Key: Hashable {
@@ -609,6 +615,12 @@ final class TextNode: Node {
 
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
         boxes(broken(Double(size.width), Double(size.height), measure)).first?.baseline ?? font.line.baseline
+    }
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        guard let last = boxes(broken(Double(size.width), Double(size.height), measure)).last else {
+            return font.line.baseline
+        }
+        return last.top + last.baseline
     }
     override var hasBaseline: Bool { true }
     override func spacing(_ edge: Edge) -> [EdgeSpacing] {

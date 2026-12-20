@@ -1,7 +1,7 @@
 public import Foundation
 public import OoidgetAppKit
 
-@MainActor private func stack(
+@MainActor func stack(
     _ axis: Axis, _ spacing: CGFloat?, _ alignment: Alignment, _ content: any View, _ context: Context
 ) -> [Node] {
     let children = context.with {
@@ -54,12 +54,17 @@ public struct ZStack<Content: View>: Primitive {
         self.content = content()
     }
     func nodes(_ context: Context) -> [Node] {
-        [
-            ZStackNode(
-                context.with { $0.elementsTagViews = false }.resolve(content), alignment: alignment,
-                mover: context.placing)
-        ]
+        overlaid(alignment, content, context)
     }
+}
+
+/// Views over one another.
+@MainActor func overlaid(_ alignment: Alignment, _ content: any View, _ context: Context) -> [Node] {
+    [
+        ZStackNode(
+            context.with { $0.elementsTagViews = false }.resolve(content), alignment: alignment,
+            mover: context.placing)
+    ]
 }
 
 /// Views as one, to a modifier or a builder; their container lays them out.
@@ -397,36 +402,6 @@ final class NamedNode: Wrapper {
 extension Label where Title == Text, Icon == Image {
     public init<S: StringProtocol>(_ title: S, systemImage: String) {
         self.init(title: { Text(title) }, icon: { Image(systemName: systemImage) })
-    }
-}
-
-public struct ProgressView<Label: View>: View {
-    let label: Label?
-    public var body: some View {
-        VStack(spacing: 6) {
-            Spinner()
-            if let label { label.foregroundStyle(.secondary) }
-        }
-    }
-}
-extension ProgressView where Label == EmptyView {
-    public init() { label = nil }
-}
-extension ProgressView where Label == Text {
-    public init<S: StringProtocol>(_ title: S) { label = Text(title) }
-}
-
-/// A spinner, still: a pale disc.
-struct Spinner: Primitive {
-    func nodes(_ context: Context) -> [Node] {
-        let side = context.environment.controlSize == .small ? 12.0 : 20.0
-        let size: @MainActor (Proposal, TextMeasuring) -> CGSize = { _, _ in CGSize(width: side, height: side) }
-        let placing = context.placing
-        return [
-            DrawnNode(size) { rect, canvas in
-                canvas.fill(placing.frame(rect), canvas.rgba(.quaternary), radius: side / 2)
-            }
-        ]
     }
 }
 

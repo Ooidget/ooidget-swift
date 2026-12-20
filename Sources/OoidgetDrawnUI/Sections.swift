@@ -141,8 +141,13 @@ public struct Form<Content: View>: Primitive {
         inner.environment.inForm = true
         inner.environment.stackAxis = .vertical
         inner.environment.scrolling = ScrollBehavior()
+        let container = ContainerSize(Proposal(width: nil, height: nil))
+        inner.environment.container = container
         let sections = SectionNode.split(inner.resolve(content))
-        return [ScrollNode(id: context.path, axis: .vertical, context: context, GroupedNode(sections))]
+        return [
+            ScrollNode(
+                id: context.path, axis: .vertical, context: context, container: container, GroupedNode(sections))
+        ]
     }
 }
 
@@ -394,6 +399,18 @@ final class LabeledNode: Node {
         if let two = under(Double(size.width), measure) { return label.baseline(two.label, measure) }
         let row = aligned(sizes(Double(size.width), measure), measure)
         return (Double(size.height) - row.height) / 2 + row.baseline
+    }
+    /// The lower of the two sides' last lines.
+    override func lastBaseline(_ size: CGSize, _ measure: TextMeasuring) -> Double {
+        let key = VerticalAlignment.lastTextBaseline.key
+        if let two = under(Double(size.width), measure) {
+            return Double(two.label.height) + Self.lineGap + content.line(key, two.content, measure)
+        }
+        let sizes = sizes(Double(size.width), measure)
+        let row = aligned(sizes, measure)
+        let lowest = max(
+            row.label + label.line(key, sizes.label, measure), row.content + content.line(key, sizes.content, measure))
+        return (Double(size.height) - row.height) / 2 + lowest
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
