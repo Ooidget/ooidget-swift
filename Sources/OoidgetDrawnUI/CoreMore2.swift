@@ -151,12 +151,12 @@ extension View {
         minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil
     ) -> some View { self }
     public func tag<T: Hashable>(_ tag: T, includeOptional: Bool = true) -> some View { self }
-    public func task(
-        name: String?, executorPreference: TaskExecutor, priority: TaskPriority,
+    @_disfavoredOverload public func task(
+        name: String? = nil, executorPreference: TaskExecutor, priority: TaskPriority = .userInitiated,
         file: String = #fileID, line: Int = #line, action: @escaping () async -> Void
     ) -> some View { self }
-    public func task(
-        name: String?, priority: TaskPriority, file: String = #fileID, line: Int = #line,
+    @_disfavoredOverload public func task(
+        name: String? = nil, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line,
         _ action: @escaping () async -> Void
     ) -> some View { self }
 }

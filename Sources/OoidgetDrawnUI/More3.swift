@@ -295,6 +295,9 @@ extension DragGesture {
     public init(minimumDistance: CGFloat = 10, inputKinds: GestureInputKinds) {
         self.init(minimumDistance: minimumDistance)
     }
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) {
+        self.init(minimumDistance: minimumDistance)
+    }
     public init(
         minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local,
         inputKinds: GestureInputKinds = .all

@@ -350,7 +350,14 @@ public struct Font: Hashable, Sendable {
         self.leadingStyle = leadingStyle
         self.isFixed = isFixed
     }
-    public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> Font {
+    public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font {
+        var font = Font(size: Double(size), weight: (weight ?? .regular).value, mono: design == .monospaced)
+        font.design = design ?? .default
+        return font
+    }
+    @_disfavoredOverload public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default)
+        -> Font
+    {
         var font = Font(size: Double(size), weight: weight.value, mono: design == .monospaced)
         font.design = design
         return font

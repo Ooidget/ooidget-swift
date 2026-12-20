@@ -133,6 +133,9 @@ extension UnevenRoundedRectangle {
 extension ShapeStyle {
     public func resolve(in environment: EnvironmentValues) -> Resolved { fatalError("no resolved shape style") }
 }
+extension ShapeStyle where Self.Resolved == Never {
+    public func resolve(in environment: EnvironmentValues) -> Never { fatalError("no resolved shape style") }
+}
 extension RadialGradient { public typealias Resolved = Never }
 extension AngularGradient { public typealias Resolved = Never }
 extension EllipticalGradient { public typealias Resolved = Never }

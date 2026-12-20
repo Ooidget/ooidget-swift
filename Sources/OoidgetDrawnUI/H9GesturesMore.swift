@@ -274,7 +274,7 @@ public struct SpatialEventGesture: Gesture {
     public typealias Value = SpatialEventCollection
     public typealias Body = Never
     public let coordinateSpace: CoordinateSpace
-    public init(coordinateSpace: some CoordinateSpaceProtocol) {
+    public init(coordinateSpace: any CoordinateSpaceProtocol = .local) {
         self.coordinateSpace = coordinateSpace._coordinateSpace
     }
     public init() { coordinateSpace = .local }
