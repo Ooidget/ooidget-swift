@@ -1209,4 +1209,30 @@ private struct FormattedField: View {
         #expect(view.texts.contains("Equal"))
     }
 
+    @Test func shareLinksAndPreviewsWork() throws {
+        let preview = SharePreview("Title", image: "image", icon: "icon")
+        let previewIcon = SharePreview(LocalizedStringKey("Title"), icon: "icon")
+        let previewImage = SharePreview(Text("Title"), image: "image")
+        let previewTitle = SharePreview(LocalizedStringKey("Title"))
+        let previewString = SharePreview("Title")
+        _ = (preview, previewIcon, previewImage, previewTitle, previewString)
+        let link = ShareLink(items: ["a", "b"], subject: Text("Subject")) { Text("Share") }
+        let linkWithPreview = ShareLink(
+            items: ["a"],
+            preview: { item in
+                SharePreview("Title", image: "image", icon: "icon")
+            },
+            label: { Text("Share") })
+        let url = URL(string: "https://example.org")!
+        let urlLink = ShareLink(LocalizedStringKey("Share"), items: [url])
+        let itemLink = ShareLink(LocalizedStringKey("Share"), item: "a")
+        let itemURL = ShareLink(item: url)
+        _ = (link, linkWithPreview, urlLink, itemLink, itemURL)
+        let driven = try Driven(
+            ShareLink(items: ["a"]) { Text("Share a") },
+            size: CGSize(width: 160, height: 50))
+        #expect(driven.texts.contains("Share a"))
+        _ = CollectionOfOne("one")
+    }
+
 }
