@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetCoreGraphics
 import OoidgetKit
 import Testing
 
@@ -509,6 +510,88 @@ private struct FormattedField: View {
             .transformEffect(.identity).foregroundStyle(.primary, .secondary)
             .background(Color.clear, ignoresSafeAreaEdges: .top)
         _ = styled
+    }
+
+    @Test func visualEffectsRenderersAsyncImagesMeshPathsAndCanvasWork() throws {
+        let effect = EmptyVisualEffect().blur(radius: 2, opaque: true).opacity(0.5).offset(x: 1, y: 2)
+            .rotationEffect(.degrees(10)).rotation3DEffect(.degrees(5), axis: (x: 0, y: 1, z: 0))
+            .scaleEffect(2).scaleEffect(CGSize(width: 2, height: 1)).scaleEffect(x: 1, y: 2)
+            .blendMode(.multiply).brightness(0.1).contrast(1.2).grayscale(0.5).saturation(0.8)
+            .hueRotation(.degrees(5)).transformEffect(.identity).transformEffect(ProjectionTransform())
+            .colorEffect(Shader(function: ShaderLibrary.default.fn, arguments: []))
+            .distortionEffect(Shader(function: ShaderLibrary.default.fn, arguments: []), maxSampleOffset: .zero)
+            .layerEffect(Shader(function: ShaderLibrary.default.fn, arguments: []), maxSampleOffset: .zero)
+        _ = effect
+        #expect(SurroundingsEffect.dark != .semiDark && SurroundingsEffect.dim(intensity: 0.5).intensity == 0.5)
+        #expect(SurroundingsEffect.colorMultiply(.red) != .ultraDark)
+        #expect(HorizontalEdge.allCases.count == 2 && HorizontalEdge.leading.rawValue == 0)
+        #expect(VerticalEdge.allCases.count == 2 && VerticalEdge.bottom.rawValue == 1)
+        #expect(HorizontalEdge.Set.leading != .trailing)
+
+        let renderer = ImageRenderer(content: Text("Render"))
+        renderer.proposedSize = ProposedViewSize(width: 20, height: 10)
+        renderer.scale = 2
+        renderer.isOpaque = true
+        renderer.colorMode = .linear
+        renderer.isObservationEnabled = true
+        renderer.allowedDynamicRange = .standard
+        var rendered = false
+        renderer.render { _, _ in rendered = true }
+        #expect(rendered && renderer.cgImage == nil && renderer.nsImage == nil)
+
+        let phase = AsyncImagePhase.success(Image(systemName: "star"))
+        #expect(phase.image != nil && phase.error == nil && AsyncImagePhase.empty.image == nil)
+        let waiting = try Driven(
+            AsyncImage(url: nil) { phase in Text(phase.image == nil ? "Waiting" : "Loaded") },
+            size: CGSize(width: 100, height: 40))
+        #expect(waiting.texts.contains("Waiting"))
+        let placeholder = try Driven(
+            AsyncImage(url: nil) { _ in
+                Text("Photo")
+            } placeholder: {
+                Text("Placeholder")
+            },
+            size: CGSize(width: 100, height: 40))
+        #expect(placeholder.texts.contains("Placeholder"))
+
+        let resolvedColors = [
+            Color.Resolved(red: 1, green: 0, blue: 0), Color.Resolved(red: 0, green: 1, blue: 0),
+            Color.Resolved(red: 0, green: 0, blue: 1), Color.Resolved(red: 1, green: 1, blue: 1),
+        ]
+        let points = [SIMD2<Float>(0, 0), SIMD2<Float>(1, 0), SIMD2<Float>(0, 1), SIMD2<Float>(1, 1)]
+        let mesh = MeshGradient(
+            width: 2, height: 2, points: points, resolvedColors: resolvedColors)
+        #expect(mesh.colors == .resolvedColors(resolvedColors) && mesh.locations == .points(points))
+        #expect(mesh == MeshGradient(width: 2, height: 2, points: points, resolvedColors: resolvedColors))
+        let bezier = MeshGradient.BezierPoint(
+            position: SIMD2(0, 0), leadingControlPoint: SIMD2(0.1, 0), topControlPoint: SIMD2(0, 0.1),
+            trailingControlPoint: SIMD2(0.9, 0), bottomControlPoint: SIMD2(0, 0.9))
+        let curved = MeshGradient(
+            width: 2, height: 2, bezierPoints: [bezier, bezier, bezier, bezier], colors: [.red, .green, .blue, .white])
+        #expect(curved.locations == .bezierPoints([bezier, bezier, bezier, bezier]))
+
+        let rect = CGRect(x: 0, y: 0, width: 20, height: 20)
+        var path = Path()
+        path.move(to: .zero)
+        path.addArc(tangent1End: CGPoint(x: 10, y: 10), tangent2End: CGPoint(x: 20, y: 0), radius: 5)
+        path.addRoundedRect(in: rect, cornerRadii: RectangleCornerRadii(topLeading: 4), style: .circular)
+        #expect(!path.union(path).isEmpty && !path.intersection(path).isEmpty)
+        #expect(path.description == "Path" && path.animatableData == EmptyAnimatableData())
+        #expect(!path.normalized().isEmpty && !path.subtracting(path).isEmpty)
+
+        #expect(Color.red.cgColor != nil)
+        let mixed = Color.red.mix(with: .blue, by: 0.5)
+        #expect(mixed != .red)
+        let resolvedColor = Color.red.resolve(in: EnvironmentValues())
+        #expect(resolvedColor.red > 0.5 && Color.red.resolveHDR(in: EnvironmentValues()).headroom == nil)
+        #expect(Color(cgColor: CGColor.black).resolve(in: EnvironmentValues()).red < 0.1)
+        _ = Color.red.exposureAdjust(0.5).headroom(1)
+
+        let canvas = Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { _, _ in
+        } symbols: {
+            EmptyView()
+        }
+        #expect(canvas.colorMode == .linear && !canvas.isOpaque && canvas.rendersAsynchronously)
     }
 
 }

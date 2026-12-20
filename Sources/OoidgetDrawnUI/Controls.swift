@@ -906,12 +906,20 @@ public struct TextEditor: NSViewRepresentable {
 
 /// A view the app draws on: its renderer is given a graphics context and the size, and what it draws shows in the rect.
 public struct Canvas<Symbols: View>: Primitive {
-    let renderer: @MainActor (inout GraphicsContext, CGSize) -> Void
+    public var colorMode: ColorRenderingMode
+    public var isOpaque: Bool
+    public var renderer: @MainActor (inout GraphicsContext, CGSize) -> Void
+    public var rendersAsynchronously: Bool
+    public var symbols: Symbols
     public init(
         opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false,
         renderer: @escaping @MainActor (inout GraphicsContext, CGSize) -> Void, @ViewBuilder symbols: () -> Symbols
     ) {
+        self.colorMode = colorMode
+        self.isOpaque = opaque
         self.renderer = renderer
+        self.rendersAsynchronously = rendersAsynchronously
+        self.symbols = symbols()
     }
     func nodes(_ context: Context) -> [Node] {
         let renderer = renderer

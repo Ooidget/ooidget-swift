@@ -165,8 +165,21 @@ extension View {
         }
     }
 }
-public enum VerticalEdge: Sendable { case top, bottom }
-public enum HorizontalEdge: Sendable { case leading, trailing }
+public enum VerticalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+    case top = 0
+    case bottom = 1
+}
+public enum HorizontalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+    case leading = 0
+    case trailing = 1
+    public struct Set: OptionSet, Hashable, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public static var leading: Set { .init(rawValue: 1 << 0) }
+        public static var trailing: Set { .init(rawValue: 1 << 1) }
+        public static var all: Set { [.leading, .trailing] }
+    }
+}
 public enum ImageScale: Sendable { case small, medium, large }
 public enum AccessibilityChildBehavior: Sendable { case ignore, contain, combine }
 public struct ScrollEdgeEffectStyle: Sendable {

@@ -3,14 +3,59 @@ import OoidgetCoreGraphics
 import Synchronization
 
 /// Colours at the points of a grid that may be bent, blended between; the points are in shares of the box's sides.
-public struct MeshGradient: ShapeStyle {
+public struct MeshGradient: ShapeStyle, Equatable {
+    public typealias Resolved = Never
+    public struct BezierPoint: Equatable, Sendable {
+        public var position: SIMD2<Float>
+        public var leadingControlPoint: SIMD2<Float>
+        public var topControlPoint: SIMD2<Float>
+        public var trailingControlPoint: SIMD2<Float>
+        public var bottomControlPoint: SIMD2<Float>
+        public init(
+            position: SIMD2<Float>, leadingControlPoint: SIMD2<Float>, topControlPoint: SIMD2<Float>,
+            trailingControlPoint: SIMD2<Float>, bottomControlPoint: SIMD2<Float>
+        ) {
+            self.position = position
+            self.leadingControlPoint = leadingControlPoint
+            self.topControlPoint = topControlPoint
+            self.trailingControlPoint = trailingControlPoint
+            self.bottomControlPoint = bottomControlPoint
+        }
+    }
+    public enum Locations: Equatable, Sendable {
+        case points([SIMD2<Float>])
+        case bezierPoints([MeshGradient.BezierPoint])
+        var pointValues: [SIMD2<Float>] {
+            switch self {
+            case .points(let points): points
+            case .bezierPoints(let points): points.map(\.position)
+            }
+        }
+    }
+    public enum Colors: Equatable, Sendable {
+        case colors([Color])
+        case resolvedColors([Color.Resolved])
+        var colorValues: [Color] {
+            switch self {
+            case .colors(let colors): colors
+            case .resolvedColors(let colors):
+                colors.map {
+                    Color(
+                        red: Double($0.red), green: Double($0.green), blue: Double($0.blue), opacity: Double($0.opacity)
+                    )
+                }
+            }
+        }
+    }
     public var width: Int
     public var height: Int
-    let points: [SIMD2<Float>]
-    let colors: [Color]
+    public var locations: Locations
+    public var colors: Colors
     public var background: Color
     public var smoothsColors: Bool
     public var colorSpace: Gradient.ColorSpace
+    var points: [SIMD2<Float>] { locations.pointValues }
+    var colorList: [Color] { colors.colorValues }
 
     public init(
         width: Int, height: Int, points: [SIMD2<Float>], colors: [Color], background: Color = .clear,
@@ -18,14 +63,65 @@ public struct MeshGradient: ShapeStyle {
     ) {
         self.width = width
         self.height = height
-        self.points = points
+        self.locations = .points(points)
+        self.colors = .colors(colors)
+        self.background = background
+        self.smoothsColors = smoothsColors
+        self.colorSpace = colorSpace
+    }
+    public init(
+        width: Int, height: Int, points: [SIMD2<Float>], resolvedColors: [Color.Resolved],
+        background: Color = .clear, smoothsColors: Bool = true, colorSpace: Gradient.ColorSpace = .device
+    ) {
+        self.width = width
+        self.height = height
+        self.locations = .points(points)
+        self.colors = .resolvedColors(resolvedColors)
+        self.background = background
+        self.smoothsColors = smoothsColors
+        self.colorSpace = colorSpace
+    }
+    public init(
+        width: Int, height: Int, bezierPoints: [MeshGradient.BezierPoint], colors: [Color],
+        background: Color = .clear, smoothsColors: Bool = true, colorSpace: Gradient.ColorSpace = .device
+    ) {
+        self.width = width
+        self.height = height
+        self.locations = .bezierPoints(bezierPoints)
+        self.colors = .colors(colors)
+        self.background = background
+        self.smoothsColors = smoothsColors
+        self.colorSpace = colorSpace
+    }
+    public init(
+        width: Int, height: Int, bezierPoints: [MeshGradient.BezierPoint], resolvedColors: [Color.Resolved],
+        background: Color = .clear, smoothsColors: Bool = true, colorSpace: Gradient.ColorSpace = .device
+    ) {
+        self.width = width
+        self.height = height
+        self.locations = .bezierPoints(bezierPoints)
+        self.colors = .resolvedColors(resolvedColors)
+        self.background = background
+        self.smoothsColors = smoothsColors
+        self.colorSpace = colorSpace
+    }
+    public init(
+        width: Int, height: Int, locations: MeshGradient.Locations, colors: MeshGradient.Colors,
+        background: Color = .clear, smoothsColors: Bool = true, colorSpace: Gradient.ColorSpace = .device
+    ) {
+        self.width = width
+        self.height = height
+        self.locations = locations
         self.colors = colors
         self.background = background
         self.smoothsColors = smoothsColors
         self.colorSpace = colorSpace
     }
-
-    public var _color: Color { colors.first ?? .clear }
+    public static func == (a: MeshGradient, b: MeshGradient) -> Bool {
+        a.width == b.width && a.height == b.height && a.locations == b.locations && a.colors == b.colors
+            && a.background == b.background && a.smoothsColors == b.smoothsColors
+    }
+    public var _color: Color { colorList.first ?? .clear }
     public var _gradient: _Gradient? { _Gradient(stops: [], form: .mesh(self)) }
 }
 

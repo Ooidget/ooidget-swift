@@ -125,7 +125,7 @@ extension PaintCanvas {
                 stops: stops())
         case .mesh(let mesh):
             let picture = MeshPicture.of(
-                mesh, colours: mesh.colors.map { faded(rgba($0, tint: tint)) },
+                mesh, colours: mesh.colorList.map { faded(rgba($0, tint: tint)) },
                 ground: faded(rgba(mesh.background, tint: tint)), size: area.size)
             return .pixels(area, columns: picture.columns, rows: picture.rows, picture.colours)
         }
