@@ -126,27 +126,61 @@ public struct Stepper<Label: View>: View {
     let label: Label
     let increment: (@MainActor () -> Void)?
     let decrement: (@MainActor () -> Void)?
+    let editing: (@MainActor (Bool) -> Void)?
 
     public init(
         onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?, @ViewBuilder label: () -> Label
     ) {
+        self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: nil, label: label)
+    }
+    @_disfavoredOverload
+    public init(
+        onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
+    ) {
         increment = onIncrement
         decrement = onDecrement
+        editing = onEditingChanged
         self.label = label()
     }
+    public init(
+        label: Label, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) { label }
+    }
+    @_disfavoredOverload
     public init<V: Strideable>(
-        value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label
+        value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, @ViewBuilder label: () -> Label
     ) {
         self.init(
             onIncrement: { value.wrappedValue = min(value.wrappedValue.advanced(by: step), range.upperBound) },
             onDecrement: { value.wrappedValue = max(value.wrappedValue.advanced(by: -step), range.lowerBound) },
-            label: label)
+            onEditingChanged: onEditingChanged, label: label)
+    }
+    public init<V: Strideable>(
+        value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged, label: label)
     }
 
-    public init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) {
+    @_disfavoredOverload
+    public init<V: Strideable>(
+        value: Binding<V>, step: V.Stride = 1, onEditingChanged: (@MainActor (Bool) -> Void)? = nil,
+        @ViewBuilder label: () -> Label
+    ) {
         self.init(
             onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) },
-            onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }, label: label)
+            onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) },
+            onEditingChanged: onEditingChanged, label: label)
+    }
+    public init<V: Strideable>(
+        value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        self.init(value: value, step: step, onEditingChanged: onEditingChanged, label: label)
     }
 
     /// The room SwiftUI's takes on macOS 27 (tango's r6/controls.json).
@@ -184,7 +218,9 @@ public struct Stepper<Label: View>: View {
 
     private func half(up: Bool, _ action: (@MainActor () -> Void)?) -> some View {
         Button {
+            editing?(true)
             action?()
+            editing?(false)
         } label: {
             StepperArrow(up: up)
                 .stroke(
@@ -213,18 +249,24 @@ private struct StepperArrow: Shape {
     }
 }
 extension Stepper where Label == Text {
-    public init<S: StringProtocol, V: Strideable>(_ title: S, value: Binding<V>, step: V.Stride = 1) {
-        self.init(value: value, step: step) { Text(title) }
+    public init<S: StringProtocol, V: Strideable>(
+        _ title: S, value: Binding<V>, step: V.Stride = 1, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        self.init(value: value, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
     public init<S: StringProtocol>(
-        _ title: S, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?
+        _ title: S, onIncrement: (@MainActor () -> Void)?, onDecrement: (@MainActor () -> Void)?,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
     ) {
-        self.init(onIncrement: onIncrement, onDecrement: onDecrement) { Text(title) }
+        self.init(onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) {
+            Text(title)
+        }
     }
     public init<S: StringProtocol, V: Strideable>(
-        _ title: S, value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1
+        _ title: S, value: Binding<V>, in range: ClosedRange<V>, step: V.Stride = 1,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
     ) {
-        self.init(value: value, in: range, step: step) { Text(title) }
+        self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
 }
 

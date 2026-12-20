@@ -97,6 +97,27 @@ private struct Panel: View {
         send(view, .move(x: 390, y: 390, w: 0, h: 0, modifiers: none))
         #expect(view.texts.contains("hover none"))
     }
+
+    @Test func aStepperSaysWhenEditingStartsAndEnds() throws {
+        let view = try Driven(Stepping(), size: CGSize(width: 300, height: 200))
+        let buttons = view.frame.elements.filter { $0.role == "button" }
+        #expect(buttons.count == 2)
+        view.click(buttons[0])
+        #expect(view.texts.contains("count 3, editing [true, false]"))
+        view.click(buttons[1])
+        #expect(view.texts.contains("count 2, editing [true, false, true, false]"))
+    }
+}
+
+private struct Stepping: View {
+    @State private var count = 2
+    @State private var said: [Bool] = []
+    var body: some View {
+        VStack {
+            Stepper("count", value: $count, in: 0...3) { on in said.append(on) }
+            Text("count \(count), editing \(said)")
+        }
+    }
 }
 
 private struct Forms: View {
