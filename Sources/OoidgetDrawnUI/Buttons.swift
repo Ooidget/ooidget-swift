@@ -3,10 +3,34 @@ import OoidgetCoreGraphics
 
 public enum ButtonRole: Sendable { case destructive, cancel }
 
-public struct KeyboardShortcut: Sendable, Equatable {
-    let key: Int
+public struct KeyboardShortcut: Sendable, Equatable, Hashable {
+    public struct Localization: Equatable, Hashable, Sendable {
+        let value: Int
+        public static var automatic: Localization { .init(value: 0) }
+        public static var withoutMirroring: Localization { .init(value: 1) }
+        public static var custom: Localization { .init(value: 2) }
+    }
+    var code: Int
     /// What is held with it; none for Return and Escape as dialogs have them.
-    var modifiers = EventModifiers()
+    public var modifiers: EventModifiers
+    public var localization: Localization = .automatic
+    public var key: KeyEquivalent {
+        get { KeyEquivalent(code: code) }
+        set { code = newValue.code }
+    }
+    public init(_ key: KeyEquivalent, modifiers: EventModifiers = []) {
+        code = key.code
+        self.modifiers = modifiers
+    }
+    public init(_ key: KeyEquivalent, modifiers: EventModifiers = [], localization: Localization) {
+        code = key.code
+        self.modifiers = modifiers
+        self.localization = localization
+    }
+    init(key: Int, modifiers: EventModifiers = []) {
+        code = key
+        self.modifiers = modifiers
+    }
     public static let defaultAction = KeyboardShortcut(key: VirtualKey.enter)
     public static let cancelAction = KeyboardShortcut(key: VirtualKey.escape)
 }

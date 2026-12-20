@@ -716,4 +716,52 @@ private struct FormattedField: View {
         #expect(view.texts.contains("Press"))
     }
 
+    @Test func inputAndSceneDeclarationsWork() throws {
+        #expect(ContentShapeKinds.interaction.rawValue == 1 && SubmitTriggers.text != .search)
+        #expect(DragDropPreviewsFormation.list != .pile && DropOperation.Set.copy.contains(.copy))
+        let drag = DragSession()
+        #expect(drag.phase == .initial && drag.location == .zero && drag.draggedItemIDs(for: Int.self).isEmpty)
+        let drop = DropSession()
+        #expect(drop.phase == .entering && drop.itemsCount == 0 && drop.suggestedOperations.isEmpty)
+        let configuration = DropConfiguration(operation: .copy)
+        #expect(configuration.operation == .copy && configuration.acceptedItemCount == nil)
+        let dragConfiguration = DragConfiguration(allowMove: true, allowDelete: false)
+        #expect(dragConfiguration.operationsWithinApp.allowMove && !dragConfiguration.operationsOutsideApp.allowDelete)
+        _ = PointerStyle.default
+        #expect(SensoryFeedback.PressFeedback.button != .toggle)
+        #expect(SensoryFeedback.SelectionFeedback.on != .off && SensoryFeedback.success != SensoryFeedback.impact)
+        #expect(PencilHoverPose().location == .zero)
+        let event = SpatialEventCollection.Event()
+        let collection = SpatialEventCollection(events: [event])
+        #expect(collection.count == 1 && collection[collection.startIndex] == event && collection[event.id] == event)
+        let shortcut = KeyboardShortcut(KeyEquivalent("s"), modifiers: [.command], localization: .withoutMirroring)
+        #expect(shortcut.key == KeyEquivalent("s") && shortcut.modifiers == [.command])
+        #expect(shortcut.localization == .withoutMirroring)
+
+        #expect(WindowLevel.floating != .normal && MoveCommandDirection.left != .right)
+        #expect(ScenePadding.minimum == .minimum)
+        _ = WindowIdealSize.fitToContent
+        _ = WindowManagerRole.principal
+        #expect(
+            NSHostingSceneBridgingOptions.all.contains(.title) && NSHostingSceneBridgingOptions.all.contains(.toolbars))
+        let placement = WindowPlacement(x: 1, y: 2, width: 3, height: 4)
+        #expect(placement == WindowPlacement(CGPoint(x: 1, y: 2), size: CGSize(width: 3, height: 4)))
+        #expect(WindowPlacementContext().defaultDisplay == DisplayProxy())
+        #expect(
+            WindowLayoutRoot().sizeThatFits(ProposedViewSize(width: 20, height: 10)) == CGSize(width: 20, height: 10))
+        #expect(ProgressiveImmersionAspectRatio.landscape != .portrait)
+        let _: FullImmersionStyle = .full
+        let _: AutomaticImmersionStyle = .automatic
+        let progressive: ProgressiveImmersionStyle = .progressive(0...1, initialAmount: 0.5)
+        #expect(progressive.minimumImmersionAmount == 0 && progressive.maximumImmersionAmount == 1)
+        _ = SettingsLink()
+        _ = WindowVisibilityToggle(windowID: "main")
+        _ = NewDocumentButton("New")
+        _ = EmptyCommands()
+        let scene = MenuBarExtra("Extra") { Text("Item") }
+        _ = scene
+        let driven = try Driven(SettingsLink().frame(width: 60, height: 30), size: CGSize(width: 80, height: 50))
+        #expect(driven.frame.texts.isEmpty)
+    }
+
 }

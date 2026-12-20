@@ -203,7 +203,7 @@ public struct RenderedFrame {
         let typing =
             editingText || topLayer.contains { $0.id == interaction.focus && $0.keys?.type != nil }
         let own = topLayer.last {
-            guard let shortcut = $0.shortcut.map({ MenuShortcut(key: $0.key, modifiers: $0.modifiers) }) else {
+            guard let shortcut = $0.shortcut.map({ MenuShortcut(key: $0.key.code, modifiers: $0.modifiers) }) else {
                 return false
             }
             return shortcut.matches(code, ctrl: ctrl, shift: shift, alt: alt) && !(typing && shortcut.edits)
@@ -688,7 +688,7 @@ public struct RenderedFrame {
         {
             return true
         }
-        if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key && $0.shortcut?.modifiers == [] }) {
+        if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key.code == key && $0.shortcut?.modifiers == [] }) {
             shortcut.press?()
             change()
             return true
