@@ -38,6 +38,10 @@ extension Data: _AppStorageValue {
     public static func _read(_ store: UserDefaults, _ key: String) -> Data? { store.data(forKey: key) }
     public func _write(_ store: UserDefaults, _ key: String) { store.set(self, forKey: key) }
 }
+extension Date: _AppStorageValue {
+    public static func _read(_ store: UserDefaults, _ key: String) -> Date? { store.object(forKey: key) as? Date }
+    public func _write(_ store: UserDefaults, _ key: String) { store.set(self, forKey: key) }
+}
 extension Optional: _AppStorageValue where Wrapped: _AppStorageValue {
     public static func _read(_ store: UserDefaults, _ key: String) -> Wrapped?? {
         Wrapped._read(store, key).map { .some($0) }
@@ -61,7 +65,7 @@ extension Optional: _AppStorageValue where Wrapped: _AppStorageValue {
     }
     private let slot: Slot
 
-    private init(
+    fileprivate init(
         _ key: String, _ store: UserDefaults?, _ fallback: Value, read: @escaping (UserDefaults, String) -> Value?,
         write: @escaping (Value, UserDefaults, String) -> Void
     ) {
@@ -147,7 +151,10 @@ extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
     }
 }
-
+extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
+    /// Nothing stored yet: nil.
+    public init(_ key: String) { self.init(wrappedValue: nil, key) }
+}
 // MARK: Gesture state and names
 
 /// State a gesture writes while it goes on, and which goes back to what it began as when the gesture ends.
