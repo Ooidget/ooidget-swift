@@ -61,8 +61,8 @@ extension State where Value: ExpressibleByNilLiteral {
 }
 
 @propertyWrapper @dynamicMemberLookup @MainActor public struct Binding<Value> {
-    private let read: () -> Value
-    private let write: (Value) -> Void
+    let read: () -> Value
+    let write: (Value) -> Void
 
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
         read = get

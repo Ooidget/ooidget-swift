@@ -225,6 +225,72 @@ import OoidgetKit
         else { return nil }
         return text
     }
+    // MARK: AppKit view and responder surface
+
+    open override var clipsToBounds: Bool {
+        get { super.clipsToBounds }
+        set { super.clipsToBounds = newValue }
+    }
+    open var firstBaselineOffsetFromTop: CGFloat { 0 }
+    open var firstTextLineCenter: CGFloat? { nil }
+    open var lastBaselineOffsetFromBottom: CGFloat { 0 }
+    public var layerContentsRedrawPolicy: NSView.LayerContentsRedrawPolicy = .duringViewResize
+    public var needsPanelToBecomeKey: Bool { false }
+    public static var requiresConstraintBasedLayout: Bool { false }
+    open var safeAreaRegions: SafeAreaRegions = .all
+    open var sceneBridgingOptions: NSHostingSceneBridgingOptions = .all
+    open var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection = .leftToRight
+
+    open override var intrinsicContentSize: NSSize { host.idealSize() }
+    public convenience init(coder: NSCoder, rootView: Content) {
+        guard let application = AdapterFonts.latest else {
+            preconditionFailure("NSHostingView: make the application first (AdapterFonts.application)")
+        }
+        self.init(host: ViewHost(application, view: rootView, size: .zero))
+    }
+    open func beginDocument() {}
+    open func endDocument() {}
+    open func didAddSubview(_ subview: NSView) {}
+    open func willRemoveSubview(_ subview: NSView) {}
+    open func didChangeValue(forKey key: String) {}
+    open override func doCommand(by selector: Selector) { super.doCommand(by: selector) }
+    open func insertText(_ insertString: Any) {}
+    open override func keyUp(with event: NSEvent) { super.keyUp(with: event) }
+    open override func layout() { super.layout() }
+    open func makeTouchBar() -> NSTouchBar? { nil }
+    open override func menu(for event: NSEvent) -> NSMenu? { super.menu(for: event) }
+    open func observeValue(
+        forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?,
+        context: UnsafeMutableRawPointer?
+    ) {}
+    open func otherMouseDown(with event: NSEvent) {}
+    open func otherMouseDragged(with event: NSEvent) {}
+    open func otherMouseUp(with event: NSEvent) {}
+    open func performKeyEquivalent(with event: NSEvent) -> Bool { false }
+    open func prepareForReuse() {}
+    open func rightMouseDragged(with event: NSEvent) {}
+    open func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { false }
+    open func touchesBegan(with event: NSEvent) {}
+    open func touchesCancelled(with event: NSEvent) {}
+    open func touchesEnded(with event: NSEvent) {}
+    open func touchesMoved(with event: NSEvent) {}
+    open func updateConstraints() {}
+    open func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool { true }
+    open func validRequestor(
+        forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?
+    ) -> Any? { nil }
+    open override func viewWillMove(toWindow newWindow: NSWindow?) { super.viewWillMove(toWindow: newWindow) }
+    open override func viewWillStartLiveResize() { super.viewWillStartLiveResize() }
+    open func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {}
+    open func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {}
+    open func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation { .none }
+    open func draggingSession(
+        _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) {}
+    open func forwardingTarget(for aSelector: Selector!) -> Any? { nil }
+
 }
 
 /// An AppKit menu as the window's content draws menus: its items, a submenu's listed under its name.

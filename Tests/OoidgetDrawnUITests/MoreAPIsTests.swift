@@ -1,4 +1,5 @@
 import Foundation
+import OoidgetAppKit
 import OoidgetCoreGraphics
 import OoidgetKit
 import Testing
@@ -69,6 +70,8 @@ private struct SecureForm: View {
 }
 
 private struct TestTransactionKey: TransactionKey { static var defaultValue: Int { 3 } }
+
+private struct IdentifiedValue: Identifiable { let id: Int }
 
 private struct Weight: TextAttribute { let value: Int }
 
@@ -920,4 +923,46 @@ private struct FormattedField: View {
         let driven = try Driven(Text("Curve").transition(.opacity), size: CGSize(width: 100, height: 40))
         #expect(driven.texts.contains("Curve"))
     }
+    @Test func bindingCollectionAndHostingSurfaceWork() throws {
+        var array = [1, 2, 3]
+        let binding = Binding(get: { array }, set: { array = $0 })
+        #expect(binding.count == 3 && binding.startIndex == 0 && binding.endIndex == 3)
+        #expect(binding[0].wrappedValue == 1 && binding.indices == 0..<3)
+        binding[1].wrappedValue = 5
+        #expect(array == [1, 5, 3])
+        #expect(binding.map(\.wrappedValue) == [1, 5, 3])
+        #expect(binding.first?.wrappedValue == 1 && binding.last?.wrappedValue == 3)
+        var value = IdentifiedValue(id: 1)
+        let identified = Binding(get: { value }, set: { value = $0 })
+        #expect(identified.id == 1)
+
+        _ = try Driven(Text("Host"), size: CGSize(width: 100, height: 50))
+        let hosting = NSHostingView(rootView: Text("Hi"))
+        hosting.clipsToBounds = true
+        hosting.layerContentsRedrawPolicy = .duringViewResize
+        hosting.userInterfaceLayoutDirection = .rightToLeft
+        hosting.safeAreaRegions = .all
+        hosting.sceneBridgingOptions = [.title, .toolbars]
+        #expect(hosting.clipsToBounds && hosting.firstBaselineOffsetFromTop == 0 && hosting.firstTextLineCenter == nil)
+        #expect(hosting.lastBaselineOffsetFromBottom == 0 && !hosting.needsPanelToBecomeKey)
+        #expect(!NSHostingView<Text>.requiresConstraintBasedLayout)
+        #expect(hosting.safeAreaRegions.contains(.keyboard) && hosting.sceneBridgingOptions.contains(.toolbars))
+        #expect(
+            hosting.makeTouchBar() == nil && hosting.validRequestor(forSendType: .string, returnType: .string) == nil)
+        hosting.beginDocument()
+        hosting.endDocument()
+        hosting.layout()
+        hosting.updateConstraints()
+        hosting.prepareForReuse()
+        hosting.viewWillStartLiveResize()
+        hosting.viewWillMove(toWindow: nil)
+        hosting.didAddSubview(hosting)
+        hosting.willRemoveSubview(hosting)
+        hosting.insertText("text")
+        hosting.didChangeValue(forKey: "key")
+        hosting.performKeyEquivalent(with: NSEvent(_type: .keyDown, window: nil))
+        #expect(!hosting.shouldDelayWindowOrdering(for: NSEvent(_type: .keyDown, window: nil)))
+        #expect(hosting.validateUserInterfaceItem(NSValidatedUserInterfaceItem()))
+    }
+
 }
