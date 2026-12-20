@@ -98,7 +98,7 @@ public struct GroupElementsOfContent<Content: View, Label: View>: View {
     public init() {}
     public var body: some View { EmptyView() }
 }
-public struct LimitedAvailabilityConfiguration {
+@MainActor public struct LimitedAvailabilityConfiguration: WidgetConfiguration {
     public init() {}
 }
 

@@ -68,7 +68,7 @@ extension State where Value: ExpressibleByNilLiteral {
     public init() { self.init(wrappedValue: nil) }
 }
 
-@propertyWrapper @dynamicMemberLookup @MainActor public struct Binding<Value> {
+@propertyWrapper @dynamicMemberLookup @MainActor public struct Binding<Value>: DynamicProperty {
     let read: () -> Value
     let write: (Value) -> Void
 
@@ -111,6 +111,7 @@ extension State where Value: ExpressibleByNilLiteral {
     }
 }
 
-extension Bindable where Value: Identifiable {
+extension Bindable: @MainActor Identifiable where Value: Identifiable {
+    public typealias ID = Value.ID
     public var id: Value.ID { wrappedValue.id }
 }

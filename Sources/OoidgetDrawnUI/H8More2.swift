@@ -251,7 +251,7 @@ extension LinearProgressViewStyle {
 extension LinearGradient {
     public typealias Resolved = Never
 }
-extension ModifiedContent where Content: Animatable, Modifier: Animatable {
+extension ModifiedContent: Animatable where Content: Animatable, Modifier: Animatable {
     public typealias AnimatableData = AnimatablePair<Content.AnimatableData, Modifier.AnimatableData>
     public var animatableData: AnimatableData {
         get { AnimatablePair(content.animatableData, modifier.animatableData) }

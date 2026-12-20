@@ -2280,7 +2280,7 @@ private struct ConcatNonModifier {}
         _ = forEachSubviews
         #expect(GridItem.Size.fixed(2) == GridItem.Size.fixed(2) && GridItem(.fixed(2)) == GridItem(.fixed(2)))
         var layout = AnyLayout(HStackLayout())
-        layout.animatableData = EmptyAnimatableData()
+        layout.animatableData = _AnyAnimatableData()
         _ = HStackLayout.self
         let _: EmptyAnimatableData = HStackLayout.AnimatableData()
         let geometry = GeometryReader { proxy in Text("\(proxy.size.width)") }
@@ -2304,6 +2304,80 @@ private struct ConcatNonModifier {}
         #expect(VerticalAlignment.center.combineExplicit([1, 3]) == 2)
         _ = Text("Task").task(id: 1, name: "task") {}
         _ = Text("Task").task(id: 1, name: "task", executorPreference: TaskExecutor()) {}
+    }
+
+    @Test func conformanceFixesWork() throws {
+        func checkLayout<L: Layout>(_ layout: L) -> L.AnimatableData { layout.animatableData }
+        #expect(checkLayout(HStackLayout()) == EmptyAnimatableData())
+        #expect(checkLayout(VStackLayout()) == EmptyAnimatableData())
+        #expect(checkLayout(ZStackLayout()) == EmptyAnimatableData())
+        #expect(checkLayout(GridLayout()) == EmptyAnimatableData())
+        #expect(checkLayout(AnyLayout(HStackLayout())) == _AnyAnimatableData())
+        let _: any Animatable = HStackLayout()
+        let _: any Animatable = VStackLayout()
+        let _: any Animatable = ZStackLayout()
+        let _: any Animatable = GridLayout()
+        let _: any Animatable = AnyLayout(HStackLayout())
+
+        let bindable = Bindable(wrappedValue: MoreAPIsObservableModel())
+        let _: any Identifiable = bindable
+        #expect(bindable.id == 1)
+
+        var binding = Binding<Int>(get: { 1 }, set: { _ in })
+        binding.update()
+        let _: any DynamicProperty = binding
+
+        #expect(Edge.allCases == [.top, .leading, .bottom, .trailing])
+        #expect(
+            Edge.top.rawValue == 0 && Edge.leading.rawValue == 1 && Edge.bottom.rawValue == 2
+                && Edge.trailing.rawValue == 3)
+        #expect(Edge(rawValue: 2) == .bottom && Edge(rawValue: 9) == nil)
+        #expect(Edge.Set.top.rawValue == 1 && Edge.Set(rawValue: 4) == .bottom)
+
+        let item = GridItem(.fixed(2), spacing: 4, alignment: .leading)
+        let _: any Equatable = item
+        let _: any Equatable = GridItem.Size.fixed(2)
+        #expect(item == GridItem(.fixed(2), spacing: 4, alignment: .leading))
+        #expect(GridItem(.fixed(2)) != GridItem(.fixed(3)))
+        #expect(GridItem.Size.fixed(2) != GridItem.Size.flexible(minimum: 2, maximum: 2))
+
+        let configuration = LimitedAvailabilityConfiguration()
+        let _: any WidgetConfiguration = configuration
+        #expect(LimitedAvailabilityConfiguration.Body.self == Never.self)
+
+        _ = ViewBuilder()
+        _ = SceneBuilder()
+        _ = CommandsBuilder()
+        _ = ToolbarContentBuilder()
+        _ = CompositorContentBuilder()
+        _ = SliderTickBuilder<Double>()
+        #expect(ViewBuilder.buildBlock() is EmptyView)
+
+        var modified = ModifiedContent(content: CGPoint(x: 1, y: 2), modifier: CGSize(width: 3, height: 4))
+        let _: any Animatable = modified
+        let _: any Equatable = modified
+        let copy = modified
+        modified.animatableData = AnimatablePair(AnimatablePair(7, 8), AnimatablePair(9, 10))
+        #expect(modified.content == CGPoint(x: 7, y: 8) && modified.modifier == CGSize(width: 9, height: 10))
+        #expect(
+            modified != copy
+                && copy == ModifiedContent(content: CGPoint(x: 1, y: 2), modifier: CGSize(width: 3, height: 4)))
+        let effect = ModifiedContent(content: EmptyVisualEffect(), modifier: EmptyVisualEffect())
+        let _: any VisualEffect = effect
+
+        let position = ReorderDifference<Int, String>.Destination.Position.before(1)
+        let destination = ReorderDifference<Int, String>.Destination(position: position, collectionID: "a")
+        let difference = ReorderDifference<Int, String>(sources: [1, 2], destination: destination)
+        let _: any Equatable = difference
+        let _: any Hashable = difference
+        #expect(difference == ReorderDifference(sources: [1, 2], destination: destination))
+        #expect(Set([difference]).count == 1)
+        struct Plain: Equatable { let value: Int }
+        let plain = ReorderDifference<Plain, Plain>(
+            sources: [Plain(value: 1)],
+            destination: ReorderDifference<Plain, Plain>.Destination(
+                position: .before(Plain(value: 2)), collectionID: Plain(value: 3)))
+        #expect(plain == plain)
     }
 
     @Test func h5FormListAndTableAdditionsWork() throws {

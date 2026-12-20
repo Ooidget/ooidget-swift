@@ -126,7 +126,7 @@ where
     }
 }
 
-@resultBuilder @MainActor public enum TableColumnBuilder<RowValue: Identifiable, Sort: SortComparator> {
+@resultBuilder @MainActor public struct TableColumnBuilder<RowValue: Identifiable, Sort: SortComparator> {
     public static func buildExpression<Content: View, Label: View>(
         _ column: TableColumn<RowValue, Sort, Content, Label>
     ) -> TableColumn<RowValue, Sort, Content, Label> { column }

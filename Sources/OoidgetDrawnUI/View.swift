@@ -19,7 +19,7 @@ extension Primitive {
     public var body: Never { fatalError("\(Self.self) is drawn by the adapter and has no body") }
 }
 
-@resultBuilder @MainActor public enum ViewBuilder {
+@resultBuilder @MainActor public struct ViewBuilder {
     public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
     public static func buildBlock() -> EmptyView { EmptyView() }
     public static func buildBlock<Content: View>(_ content: Content) -> Content { content }

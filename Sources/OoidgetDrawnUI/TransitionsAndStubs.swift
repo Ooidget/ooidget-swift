@@ -102,7 +102,7 @@ extension Never: CompositorContent {}
 extension Never: ImmersiveSpaceContent {}
 
 /// Builds compositor content from the views written in it.
-@resultBuilder @MainActor public enum CompositorContentBuilder {
+@resultBuilder @MainActor public struct CompositorContentBuilder {
     public struct Content<C: CompositorContent>: CompositorContent, ImmersiveSpaceContent {
         let content: C
         public init(_ content: C) { self.content = content }

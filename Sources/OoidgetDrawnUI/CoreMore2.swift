@@ -3,9 +3,9 @@ import Foundation
 import Observation
 
 /// Where a reorder moves its items.
-public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable>: Equatable, Hashable {
-    public struct Destination: Equatable, Hashable {
-        public enum Position: Equatable, Hashable {
+public struct ReorderDifference<ItemID, CollectionID> {
+    public struct Destination {
+        public enum Position {
             case before(ItemID)
             case after(ItemID)
             case end
@@ -28,6 +28,62 @@ public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable>: Equat
         self.destination = destination
     }
 }
+extension ReorderDifference.Destination.Position: Equatable where ItemID: Equatable {
+    public static func == (
+        a: ReorderDifference<ItemID, CollectionID>.Destination.Position,
+        b: ReorderDifference<ItemID, CollectionID>.Destination.Position
+    ) -> Bool {
+        switch (a, b) {
+        case (.before(let x), .before(let y)): return x == y
+        case (.after(let x), .after(let y)): return x == y
+        case (.end, .end): return true
+        default: return false
+        }
+    }
+}
+extension ReorderDifference.Destination.Position: Hashable where ItemID: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        switch self {
+        case .before(let id):
+            hasher.combine(0 as UInt8)
+            hasher.combine(id)
+        case .after(let id):
+            hasher.combine(1 as UInt8)
+            hasher.combine(id)
+        case .end:
+            hasher.combine(2 as UInt8)
+        }
+    }
+}
+extension ReorderDifference.Destination.Position: Sendable where ItemID: Sendable {}
+extension ReorderDifference.Destination: Equatable where ItemID: Equatable, CollectionID: Equatable {
+    public static func == (
+        a: ReorderDifference<ItemID, CollectionID>.Destination, b: ReorderDifference<ItemID, CollectionID>.Destination
+    ) -> Bool {
+        a.position == b.position && a.collectionID == b.collectionID
+    }
+}
+extension ReorderDifference.Destination: Hashable where ItemID: Hashable, CollectionID: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(position)
+        hasher.combine(collectionID)
+    }
+}
+extension ReorderDifference.Destination: Sendable where ItemID: Sendable, CollectionID: Sendable {}
+extension ReorderDifference: Equatable where ItemID: Equatable, CollectionID: Equatable {
+    public static func == (a: ReorderDifference<ItemID, CollectionID>, b: ReorderDifference<ItemID, CollectionID>)
+        -> Bool
+    {
+        a.sources == b.sources && a.destination == b.destination
+    }
+}
+extension ReorderDifference: Hashable where ItemID: Hashable, CollectionID: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(sources)
+        hasher.combine(destination)
+    }
+}
+extension ReorderDifference: Sendable where ItemID: Sendable, CollectionID: Sendable {}
 
 /// The collection a reorder happens in when it is the only one.
 public struct ReorderableSingleCollectionIdentifier: Equatable, Hashable, Sendable {

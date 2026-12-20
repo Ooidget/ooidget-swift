@@ -2,8 +2,14 @@ import Foundation
 
 /// A value that can be interpolated over time.
 public protocol Animatable {
-    associatedtype AnimatableData: VectorArithmetic
+    associatedtype AnimatableData: VectorArithmetic = EmptyAnimatableData
     var animatableData: AnimatableData { get set }
+}
+extension Animatable where AnimatableData == EmptyAnimatableData {
+    public var animatableData: EmptyAnimatableData {
+        get { EmptyAnimatableData() }
+        set {}
+    }
 }
 
 /// A value that arithmetic can interpolate.
@@ -18,6 +24,16 @@ public struct EmptyAnimatableData: AdditiveArithmetic, VectorArithmetic, Equatab
     public static var zero: EmptyAnimatableData { EmptyAnimatableData() }
     public static func + (a: EmptyAnimatableData, b: EmptyAnimatableData) -> EmptyAnimatableData { a }
     public static func - (a: EmptyAnimatableData, b: EmptyAnimatableData) -> EmptyAnimatableData { a }
+    public mutating func scale(by rhs: Double) {}
+    public var magnitudeSquared: Double { 0 }
+}
+
+/// The animatable data of a type-erased animation, such as a layout's or a shape's own.
+public struct _AnyAnimatableData: AdditiveArithmetic, VectorArithmetic, Equatable, Sendable {
+    public init() {}
+    public static var zero: _AnyAnimatableData { _AnyAnimatableData() }
+    public static func + (a: _AnyAnimatableData, b: _AnyAnimatableData) -> _AnyAnimatableData { a }
+    public static func - (a: _AnyAnimatableData, b: _AnyAnimatableData) -> _AnyAnimatableData { a }
     public mutating func scale(by rhs: Double) {}
     public var magnitudeSquared: Double { 0 }
 }

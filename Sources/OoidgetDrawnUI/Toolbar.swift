@@ -144,7 +144,7 @@ public struct ToolbarSpacer: ToolbarContent, ToolbarPrimitive {
 /// however it is drawn.
 final class OwnCapsuleNode: Wrapper {}
 
-@resultBuilder @MainActor public enum ToolbarContentBuilder {
+@resultBuilder @MainActor public struct ToolbarContentBuilder {
     public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
     public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> Content { content }
     public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> OptionalToolbarContent<Content> {

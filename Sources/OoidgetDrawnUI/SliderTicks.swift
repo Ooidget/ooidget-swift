@@ -49,7 +49,7 @@ public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: SliderTickConte
 }
 
 /// Builds a slider's ticks from the ticks and tick contents written in it.
-@resultBuilder public enum SliderTickBuilder<V: BinaryFloatingPoint> {
+@resultBuilder public struct SliderTickBuilder<V: BinaryFloatingPoint> {
     public static func buildBlock() -> [SliderTick<V>] { [] }
     public static func buildBlock<T: SliderTickContent>(_ content: T) -> T.Body where T.Value == V { content.body }
     public static func buildBlock(_ first: [SliderTick<V>], _ rest: [SliderTick<V>]...) -> [SliderTick<V>] {

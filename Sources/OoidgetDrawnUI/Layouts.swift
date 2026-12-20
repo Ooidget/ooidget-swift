@@ -144,7 +144,7 @@ public struct LayoutProperties: Sendable {
     public init() {}
 }
 
-@MainActor public protocol Layout {
+@MainActor public protocol Layout: Animatable {
     associatedtype Cache = Void
     typealias Subviews = LayoutSubviews
     static var layoutProperties: LayoutProperties { get }

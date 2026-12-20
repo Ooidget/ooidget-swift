@@ -16,9 +16,6 @@ extension AnyView {
 extension DebugReplaceableView {
     public init<T: View>(erasing view: T) {}
 }
-extension Bindable where Value: Identifiable {
-    public typealias ID = Value.ID
-}
 extension CGPoint: Animatable {
     public typealias AnimatableData = AnimatablePair<CGFloat, CGFloat>
     public var animatableData: AnimatableData {
@@ -108,21 +105,6 @@ extension ForEach where Data == ForEachSubviewCollection<Content>, ID == Subview
         self.init(ForEachSubviewCollection<Content>(), id: \.id, content: content)
     }
 }
-extension GridItem.Size {
-    public static func == (a: GridItem.Size, b: GridItem.Size) -> Bool {
-        switch (a, b) {
-        case (.fixed(let x), .fixed(let y)): return x == y
-        case (.flexible(let x0, let x1), .flexible(let y0, let y1)): return x0 == y0 && x1 == y1
-        case (.adaptive(let x0, let x1), .adaptive(let y0, let y1)): return x0 == y0 && x1 == y1
-        default: return false
-        }
-    }
-}
-extension GridItem {
-    public static func == (a: GridItem, b: GridItem) -> Bool {
-        a.size == b.size && a.spacing == b.spacing && a.alignment == b.alignment
-    }
-}
 extension HStackLayout { public typealias AnimatableData = EmptyAnimatableData }
 extension VStackLayout { public typealias AnimatableData = EmptyAnimatableData }
 extension ZStackLayout { public typealias AnimatableData = EmptyAnimatableData }
@@ -131,9 +113,9 @@ extension GridLayout {
     public typealias Body = Never
 }
 extension AnyLayout {
-    public typealias AnimatableData = EmptyAnimatableData
-    public var animatableData: AnimatableData {
-        get { EmptyAnimatableData() }
+    public typealias AnimatableData = _AnyAnimatableData
+    public nonisolated var animatableData: AnimatableData {
+        get { _AnyAnimatableData() }
         set {}
     }
 }
@@ -156,11 +138,12 @@ extension ModifiedContent: DynamicViewContent where Content: DynamicViewContent,
     public typealias Data = Content.Data
     public var data: Content.Data { content.data }
 }
-extension ModifiedContent where Content: Equatable, Modifier: Equatable {
+extension ModifiedContent: Equatable where Content: Equatable, Modifier: Equatable {
     public static func == (a: ModifiedContent<Content, Modifier>, b: ModifiedContent<Content, Modifier>) -> Bool {
         a.content == b.content && a.modifier == b.modifier
     }
 }
+extension ModifiedContent: VisualEffect where Content: VisualEffect, Modifier: VisualEffect {}
 extension Never: ShapeStyle {
     public typealias Resolved = Never
     public var _color: Color { fatalError("Never has no style") }

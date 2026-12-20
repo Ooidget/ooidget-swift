@@ -51,7 +51,7 @@ public struct _SceneList: Scene {
     }
 }
 
-@MainActor @resultBuilder public enum SceneBuilder {
+@MainActor @resultBuilder public struct SceneBuilder {
     public static func buildBlock<T: Scene>(_ content: T) -> T { content }
     @_disfavoredOverload public static func buildBlock<each Content: Scene>(_ content: repeat each Content)
         -> some Scene
@@ -555,7 +555,7 @@ public struct _CommandList: Commands {
     }
 }
 
-@MainActor @resultBuilder public enum CommandsBuilder {
+@MainActor @resultBuilder public struct CommandsBuilder {
     public static func buildExpression<T: Commands>(_ content: T) -> T { content }
     public static func buildBlock() -> EmptyCommands { EmptyCommands() }
     public static func buildBlock<T: Commands>(_ content: T) -> T { content }

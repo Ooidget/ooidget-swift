@@ -235,6 +235,7 @@ public struct ModifiedContent<Content, Modifier> {
         self.modifier = modifier
     }
 }
+extension ModifiedContent: Sendable where Content: Sendable, Modifier: Sendable {}
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
     public var body: some View {
         if modifier is AccessibilityAttachmentModifier {

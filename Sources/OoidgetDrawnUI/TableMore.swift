@@ -224,7 +224,7 @@ public struct TupleTableRowContent<RowValue: Identifiable, T>: TableRowContent {
         self.allValues = rows
     }
 }
-@resultBuilder @MainActor public enum TableRowBuilder<Value: Identifiable> {
+@resultBuilder @MainActor public struct TableRowBuilder<Value: Identifiable> {
     public static func buildExpression<C: TableRowContent>(_ content: C) -> C where Value == C.TableRowValue {
         content
     }
