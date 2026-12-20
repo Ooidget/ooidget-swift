@@ -497,6 +497,7 @@ extension View {
         _ title: S, entries: [T], entryID: KeyPath<T, U>, entryLabel: KeyPath<T, String>
     ) -> some View { self }
     public func accessibilityRotor<T: Hashable>(id: T, in namespace: Namespace.ID) -> some View { self }
+    public func accessibilityRotorEntry<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View { self }
     public func accessibilityRotor(_ rotor: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View {
         self
     }

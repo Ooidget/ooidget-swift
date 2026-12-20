@@ -290,6 +290,13 @@ import OoidgetKit
         _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
     ) {}
     open func forwardingTarget(for aSelector: Selector!) -> Any? { nil }
+    open func accessibilityChildren() -> [Any]? { nil }
+    open func accessibilityChildrenInNavigationOrder() -> [any NSAccessibilityElementProtocol]? { nil }
+    open var accessibilityFocusedUIElement: Any? { nil }
+    open func accessibilityHitTest(_ point: NSPoint) -> Any? { nil }
+    open func accessibilityRole() -> NSAccessibility.Role? { nil }
+    open func accessibilitySubrole() -> NSAccessibility.Subrole? { nil }
+    open func isAccessibilityElement() -> Bool { false }
 
 }
 

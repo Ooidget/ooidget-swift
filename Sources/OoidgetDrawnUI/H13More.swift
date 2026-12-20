@@ -246,6 +246,10 @@ public struct FetchedResults<Result: NSFetchRequestResult>: RandomAccessCollecti
     public typealias SubSequence = Slice<FetchedResults<Result>>
     public var nsSortDescriptors: [NSSortDescriptor] = []
     public var nsPredicate: NSPredicate?
+    public var sortDescriptors: [SortDescriptor<Result>] {
+        get { [] }
+        set {}
+    }
     public init() {}
     public var startIndex: Int { 0 }
     public var endIndex: Int { 0 }

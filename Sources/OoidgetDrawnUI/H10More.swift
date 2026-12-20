@@ -337,6 +337,38 @@ extension WindowGroup {
     ) where Content == PresentedWindowContent<T, U> {
         self.init("", id: id, content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
     }
+    public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleKey: LocalizedStringKey, id: String, for type: T.Type,
+        @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            String(describing: titleKey), id: id,
+            content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleResource: LocalizedStringResource, id: String, for type: T.Type,
+        @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            titleResource.key, id: id,
+            content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol, T: Decodable & Encodable & Hashable, U: View>(
+        _ title: S, id: String, for type: T.Type,
+        @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            String(title), id: id,
+            content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ title: Text, id: String, for type: T.Type,
+        @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            title.string, id: id,
+            content: { PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))) })
+    }
 }
 
 public struct DefaultWindowStyle { public init() {} }

@@ -52,14 +52,35 @@ public struct _SceneList: Scene {
 }
 
 @MainActor @resultBuilder public enum SceneBuilder {
-    public static func buildBlock(_ first: any Scene, _ rest: any Scene...) -> _SceneList {
-        _SceneList(scenes: [first] + rest)
+    public static func buildBlock<T: Scene>(_ content: T) -> T { content }
+    @_disfavoredOverload public static func buildBlock<each Content: Scene>(_ content: repeat each Content)
+        -> some Scene
+    {
+        var scenes: [any Scene] = []
+        for scene in repeat each content { scenes.append(scene) }
+        return _SceneList(scenes: scenes)
     }
     /// A primitive's body, which says nothing and is never read.
     public static func buildBlock() -> Never { fatalError("a scene without a body has none to read") }
-    public static func buildOptional(_ scene: _SceneList?) -> _SceneList { scene ?? _SceneList(scenes: []) }
+    public static func buildExpression<T: Scene>(_ content: T) -> T { content }
+    public static func buildOptional(_ scene: (any Scene & _LimitedAvailabilitySceneMarker)?) -> some Scene {
+        let base: any Scene = scene ?? _SceneList(scenes: [])
+        return _LimitedAvailabilityScene(base: base)
+    }
     public static func buildEither(first scene: _SceneList) -> _SceneList { scene }
     public static func buildEither(second scene: _SceneList) -> _SceneList { scene }
+    public static func buildLimitedAvailability<T: Scene>(_ scene: T) -> any Scene & _LimitedAvailabilitySceneMarker {
+        _LimitedAvailabilityScene(base: scene)
+    }
+}
+
+public protocol _LimitedAvailabilitySceneMarker {}
+
+struct _LimitedAvailabilityScene: Scene, _LimitedAvailabilitySceneMarker {
+    let base: any Scene
+    typealias Body = Never
+    var body: Never { _noBody() }
+    func _describe(_ into: inout [_SceneInfo]) { base._describe(&into) }
 }
 
 /// A scene changed by what is said after it.
@@ -127,7 +148,13 @@ extension Scene {
     public func windowBackgroundDragBehavior(_ behavior: WindowInteractionBehavior) -> some Scene { changed { _ in } }
     public func restorationBehavior(_ behavior: SceneRestorationBehavior) -> some Scene { changed { _ in } }
     public func defaultPosition(_ position: UnitPoint) -> some Scene { changed { _ in } }
-    public func keyboardShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = .command) -> some Scene {
+    public func keyboardShortcut(
+        _ key: KeyEquivalent, modifiers: EventModifiers = .command,
+        localization: KeyboardShortcut.Localization = .automatic
+    ) -> some Scene {
+        changed { _ in }
+    }
+    public func keyboardShortcut(_ shortcut: KeyboardShortcut?) -> some Scene {
         changed { _ in }
     }
 }
@@ -490,6 +517,7 @@ public struct CommandGroupPlacement: Hashable, Sendable {
     public static let sidebar = CommandGroupPlacement(name: "sidebar")
     public static let windowSize = CommandGroupPlacement(name: "windowSize")
     public static let windowList = CommandGroupPlacement(name: "windowList")
+    public static let singleWindowList = CommandGroupPlacement(name: "singleWindowList")
     public static let windowArrangement = CommandGroupPlacement(name: "windowArrangement")
     public static let help = CommandGroupPlacement(name: "help")
 }
@@ -528,15 +556,56 @@ public struct _CommandList: Commands {
 }
 
 @MainActor @resultBuilder public enum CommandsBuilder {
-    public static func buildBlock(_ first: any Commands, _ rest: any Commands...) -> _CommandList {
-        _CommandList(commands: [first] + rest)
+    public static func buildExpression<T: Commands>(_ content: T) -> T { content }
+    public static func buildBlock() -> EmptyCommands { EmptyCommands() }
+    public static func buildBlock<T: Commands>(_ content: T) -> T { content }
+    public static func buildBlock<C0: Commands, C1: Commands>(_ c0: C0, _ c1: C1) -> some Commands {
+        _CommandList(commands: [c0, c1])
     }
-    public static func buildBlock() -> Never { fatalError("commands without a body have none to read") }
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands>(_ c0: C0, _ c1: C1, _ c2: C2)
+        -> some Commands
+    { _CommandList(commands: [c0, c1, c2]) }
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3
+    ) -> some Commands { _CommandList(commands: [c0, c1, c2, c3]) }
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4
+    ) -> some Commands { _CommandList(commands: [c0, c1, c2, c3, c4]) }
+    public static func buildBlock<C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5
+    ) -> some Commands { _CommandList(commands: [c0, c1, c2, c3, c4, c5]) }
+    public static func buildBlock<
+        C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> some Commands {
+        _CommandList(commands: [c0, c1, c2, c3, c4, c5, c6])
+    }
+    public static func buildBlock<
+        C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands,
+        C7: Commands
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7) -> some Commands {
+        _CommandList(commands: [c0, c1, c2, c3, c4, c5, c6, c7])
+    }
+    public static func buildBlock<
+        C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands,
+        C7: Commands, C8: Commands
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8)
+        -> some Commands
+    { _CommandList(commands: [c0, c1, c2, c3, c4, c5, c6, c7, c8]) }
+    public static func buildBlock<
+        C0: Commands, C1: Commands, C2: Commands, C3: Commands, C4: Commands, C5: Commands, C6: Commands,
+        C7: Commands, C8: Commands, C9: Commands
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9)
+        -> some Commands
+    { _CommandList(commands: [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9]) }
     public static func buildOptional(_ commands: _CommandList?) -> _CommandList {
         commands ?? _CommandList(commands: [])
     }
     public static func buildEither(first commands: _CommandList) -> _CommandList { commands }
     public static func buildEither(second commands: _CommandList) -> _CommandList { commands }
+    public static func buildIf<T: Commands>(_ content: T?) -> T? { content }
+    public static func buildLimitedAvailability(_ content: any Commands) -> some Commands {
+        _CommandList(commands: [content])
+    }
 }
 
 /// Items in a place of a menu there is: in place of, before or after what is there.
@@ -588,7 +657,7 @@ public struct NSApplicationDelegateAdaptor<DelegateType: NSObject & NSApplicatio
     private let box = Box()
     private let make: () -> DelegateType
 
-    public init(_ type: DelegateType.Type) {
+    public init(_ type: DelegateType.Type = DelegateType.self) {
         make = { DelegateType() }
     }
     public var wrappedValue: DelegateType {
@@ -598,6 +667,11 @@ public struct NSApplicationDelegateAdaptor<DelegateType: NSObject & NSApplicatio
         return value
     }
     public func _install() { NSApp.delegate = wrappedValue }
+}
+extension NSApplicationDelegateAdaptor where DelegateType: ObservableObject {
+    public var projectedValue: ObservedObject<DelegateType>.Wrapper {
+        ObservedObject(wrappedValue: wrappedValue).projectedValue
+    }
 }
 @MainActor public protocol _AppDelegateAdaptor { func _install() }
 

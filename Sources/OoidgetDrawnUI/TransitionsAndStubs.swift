@@ -111,3 +111,8 @@ extension Never: ImmersiveSpaceContent {}
     public static func buildBlock<C: CompositorContent>(_ content: C) -> C { content }
     public static func buildExpression<C: CompositorContent>(_ content: C) -> C { content }
 }
+
+/// Builds immersive space content from the content written in it.
+@resultBuilder public struct ImmersiveSpaceContentBuilder {
+    public static func buildBlock<Content: ImmersiveSpaceContent>(_ content: Content) -> Content { content }
+}

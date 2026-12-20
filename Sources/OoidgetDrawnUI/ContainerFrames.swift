@@ -129,4 +129,12 @@ extension View {
 }
 
 /// Whether the app's windows are in use.
-public enum ScenePhase: Comparable, Hashable, Sendable { case background, inactive, active }
+public enum ScenePhase: Comparable, Hashable, Sendable {
+    case background, inactive, active
+    public static func < (a: ScenePhase, b: ScenePhase) -> Bool {
+        switch (a, b) {
+        case (.background, .inactive), (.background, .active), (.inactive, .active): true
+        default: false
+        }
+    }
+}

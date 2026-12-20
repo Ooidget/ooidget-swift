@@ -68,3 +68,16 @@ open class NSUserActivity {
 @MainActor open class NSAnimationContext {
     public init() {}
 }
+
+public enum NSAccessibility {
+    public struct Role: RawRepresentable, Equatable, Hashable, Sendable {
+        public var rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+    }
+    public struct Subrole: RawRepresentable, Equatable, Hashable, Sendable {
+        public var rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+    }
+}
+
+public protocol NSAccessibilityElementProtocol: AnyObject {}

@@ -2236,6 +2236,138 @@ private struct FormattedField: View {
         let _: any View = view
     }
 
+    @Test func h10SceneBuildersCommandsAndWindowGroupsWork() throws {
+        let _: CommandGroupPlacement = .singleWindowList
+        #expect(ScenePhase.background < .inactive && .inactive < .active && !(.active < .background))
+        let menu = CommandMenu("Menu") { Text("Item") }
+        func menus(_ commands: any Commands) -> [_CommandMenu] {
+            var found: [_CommandMenu] = []
+            commands._menus(&found)
+            return found
+        }
+        #expect(menus(CommandsBuilder.buildBlock()).isEmpty)
+        #expect(menus(CommandsBuilder.buildExpression(menu)).map(\.title) == ["Menu"])
+        #expect(menus(CommandsBuilder.buildBlock(menu)).map(\.title) == ["Menu"])
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu)).count == 2)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu)).count == 3)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu)).count == 4)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu)).count == 5)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu, menu)).count == 6)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu, menu, menu)).count == 7)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu, menu, menu, menu)).count == 8)
+        #expect(menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu, menu, menu, menu, menu)).count == 9)
+        #expect(
+            menus(CommandsBuilder.buildBlock(menu, menu, menu, menu, menu, menu, menu, menu, menu, menu)).count == 10)
+        #expect(CommandsBuilder.buildIf(menu) != nil)
+        #expect(menus(CommandsBuilder.buildLimitedAvailability(menu)).count == 1)
+
+        var found: [_SceneInfo] = []
+        SceneBuilder.buildBlock(WindowGroup { Text("One") })._describe(&found)
+        #expect(found.count == 1)
+        found = []
+        SceneBuilder.buildExpression(WindowGroup { Text("One") })._describe(&found)
+        #expect(found.count == 1)
+        found = []
+        SceneBuilder.buildBlock(WindowGroup { Text("One") }, Settings { Text("Two") })._describe(&found)
+        #expect(found.count == 2 && found[1].kind == .settings)
+        let limited = SceneBuilder.buildLimitedAvailability(WindowGroup { Text("Limited") })
+        found = []
+        limited._describe(&found)
+        #expect(found.count == 1)
+        found = []
+        SceneBuilder.buildOptional(limited)._describe(&found)
+        #expect(found.count == 1)
+        found = []
+        SceneBuilder.buildOptional(nil)._describe(&found)
+        #expect(found.isEmpty)
+
+        struct SceneValue: Codable, Hashable { var number: Int }
+        let key = WindowGroup(LocalizedStringKey("Key"), id: "key", for: SceneValue.self) { _ in Text("Key") }
+        let resource = WindowGroup(
+            LocalizedStringResource("Resource"), id: "resource", for: SceneValue.self
+        ) { _ in Text("Resource") }
+        let protocolTitle = WindowGroup(
+            "Protocol" as String, id: "protocol", for: SceneValue.self
+        ) { _ in Text("Protocol") }
+        let text = WindowGroup(Text("Text"), id: "text", for: SceneValue.self) { _ in Text("Text") }
+        for id in ["key", "resource", "protocol", "text"] {
+            var described: [_SceneInfo] = []
+            switch id {
+            case "key": key._describe(&described)
+            case "resource": resource._describe(&described)
+            case "protocol": protocolTitle._describe(&described)
+            default: text._describe(&described)
+            }
+            #expect(described.first?.id == id)
+        }
+        let adaptor = NSApplicationDelegateAdaptor(AdaptorDelegate.self)
+        let wrapper = adaptor.projectedValue
+        #expect(wrapper.value.wrappedValue == 0)
+        wrapper.value.wrappedValue = 2
+        #expect(adaptor.wrappedValue.value == 2)
+    }
+
+    @Test func h9DragDropFocusAndShortcutDeclarationsWork() throws {
+        let namespace = Namespace.ID(value: UUID())
+        let item = DragItem(id: 1)
+        let payload = DragTransfer()
+        let view = Text("Input")
+            .copyable([payload])
+            .cuttable(for: DragTransfer.self) { [payload] }
+            .dragContainer(for: DragItem.self, in: namespace) { (ids: [Int]) -> [DragItem] in [] }
+            .dragContainer(for: DragItem.self, in: namespace) { (id: Int) -> [DragItem] in [] }
+            .dragContainer(for: DragItem.self, itemID: \.id, in: namespace) { (ids: [Int]) -> [DragItem] in [] }
+            .dragContainer(for: DragItem.self, itemID: \.id, in: namespace) { (id: Int) -> [DragItem] in [] }
+            .dragContainerSelection([1, 2], containerNamespace: namespace)
+            .draggable(payload)
+            .draggable(payload) { Text("Preview") }
+            .draggable(DragItem.self, containerNamespace: namespace) { item }
+            .draggable(DragItem.self, item: item, containerNamespace: namespace)
+            .draggable(DragItem.self, id: \.id, containerNamespace: namespace) { item }
+            .draggable(DragItem.self, id: \.id, item: item, containerNamespace: namespace)
+            .draggable(containerItemID: 1, containerNamespace: namespace)
+            .focusable()
+            .accessibilityRotorEntry(id: 1, in: namespace)
+        let _: any View = view
+        _ = Text("Focus").focusable(true) { _ in }
+        let scene = WindowGroup { Text("Keys") }
+            .keyboardShortcut(KeyEquivalent("k"), modifiers: [.command], localization: .automatic)
+            .keyboardShortcut(KeyboardShortcut.defaultAction)
+            .keyboardShortcut(nil as KeyboardShortcut?)
+        _ = scene
+    }
+
+    @Test func h11AccessibilityHostingAndRotorEntryWork() throws {
+        _ = try Driven(Text("Host"), size: CGSize(width: 100, height: 50))
+        let hosting = NSHostingView(rootView: Text("Accessible"))
+        #expect(hosting.accessibilityChildren() == nil)
+        #expect(hosting.accessibilityChildrenInNavigationOrder() == nil)
+        #expect(hosting.accessibilityFocusedUIElement == nil)
+        #expect(hosting.accessibilityHitTest(.zero) == nil)
+        #expect(hosting.accessibilityRole() == nil)
+        #expect(hosting.accessibilitySubrole() == nil)
+        #expect(!hosting.isAccessibilityElement())
+    }
+
+    @Test func h13ImmersiveSpaceContentAndFetchedResultsSortWork() throws {
+        let content = CompositorContentBuilder.Content(_LimitedAvailabilityCompositorContent())
+        let built = ImmersiveSpaceContentBuilder.buildBlock(content)
+        let _: any ImmersiveSpaceContent = built
+        var fetch = FetchedResults<NSManagedObject>()
+        fetch.sortDescriptors = []
+        #expect(fetch.sortDescriptors.isEmpty)
+    }
+
+}
+
+private struct DragTransfer: Transferable {}
+
+private struct DragItem: Transferable, Identifiable, Hashable {
+    let id: Int
+}
+
+@MainActor private final class AdaptorDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published var value = 0
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {

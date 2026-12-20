@@ -1,4 +1,5 @@
 import Combine
+import CoreTransferable
 import Foundation
 import Observation
 import OoidgetAppKit
@@ -71,6 +72,76 @@ public struct TouchBar<Content: View> {
 }
 
 extension View {
+    public func copyable<T: Transferable>(_ payload: @autoclosure @escaping () -> [T]) -> some View { self }
+    public func cuttable<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping () -> [T])
+        -> some View
+    {
+        self
+    }
+    public func dragContainer<Item: Transferable & Identifiable, Data: Collection>(
+        for itemType: Item.Type = Item.self, in namespace: Namespace.ID? = nil,
+        _ payload: @escaping (_ draggedItemIDs: [Item.ID]) -> Data
+    ) -> some View where Item == Data.Element, Item.ID: Sendable {
+        self
+    }
+    @_disfavoredOverload public func dragContainer<Item: Transferable & Identifiable, Data: Collection>(
+        for itemType: Item.Type = Item.self, in namespace: Namespace.ID? = nil,
+        _ payload: @escaping (_ draggedItemID: Item.ID) -> Data
+    ) -> some View where Item == Data.Element, Item.ID: Sendable {
+        self
+    }
+    public func dragContainer<ItemID: Hashable & Sendable, Item: Transferable, Data: Collection>(
+        for itemType: Item.Type = Item.self, itemID: KeyPath<Item, ItemID>, in namespace: Namespace.ID? = nil,
+        _ payload: @escaping (_ draggedItemIDs: [ItemID]) -> Data
+    ) -> some View where Item == Data.Element {
+        self
+    }
+    @_disfavoredOverload public func dragContainer<ItemID: Hashable & Sendable, Item: Transferable, Data: Collection>(
+        for itemType: Item.Type = Item.self, itemID: KeyPath<Item, ItemID>, in namespace: Namespace.ID? = nil,
+        _ payload: @escaping (_ draggedItemID: ItemID) -> Data
+    ) -> some View where Item == Data.Element {
+        self
+    }
+    public func dragContainerSelection<ItemID: Hashable & Sendable>(
+        _ selection: @autoclosure @escaping () -> [ItemID], containerNamespace: Namespace.ID? = nil
+    ) -> some View {
+        self
+    }
+    public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some View { self }
+    public func draggable<V: View, T: Transferable>(
+        _ payload: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V
+    ) -> some View {
+        self
+    }
+    public func draggable<Item: Transferable & Identifiable>(
+        _ itemType: Item.Type = Item.self, containerNamespace: Namespace.ID? = nil,
+        _ item: @escaping () -> Item?
+    ) -> some View where Item.ID: Sendable {
+        self
+    }
+    public func draggable<Item: Transferable & Identifiable>(
+        _ itemType: Item.Type = Item.self, item: @autoclosure @escaping () -> Item?,
+        containerNamespace: Namespace.ID? = nil
+    ) -> some View where Item.ID: Sendable {
+        self
+    }
+    public func draggable<Item: Transferable, ItemID: Hashable & Sendable>(
+        _ itemType: Item.Type = Item.self, id: KeyPath<Item, ItemID>,
+        containerNamespace: Namespace.ID? = nil, _ payload: @escaping () -> Item?
+    ) -> some View {
+        self
+    }
+    public func draggable<Item: Transferable, ItemID: Hashable & Sendable>(
+        _ itemType: Item.Type = Item.self, id: KeyPath<Item, ItemID>,
+        item: @autoclosure @escaping () -> Item?, containerNamespace: Namespace.ID? = nil
+    ) -> some View {
+        self
+    }
+    public func draggable<ItemID: Hashable & Sendable>(
+        containerItemID: ItemID, containerNamespace: Namespace.ID? = nil
+    ) -> some View {
+        self
+    }
     public func contentShape<S: Shape>(_ kinds: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View {
         self
     }
