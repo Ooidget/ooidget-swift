@@ -72,6 +72,11 @@ extension Toggle where Label == OoidgetDrawnUI.Label<Text, Image> {
         self.init(isOn: isOn) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
 }
+extension Toggle where Label == ToggleStyleConfiguration.Label {
+    public init(_ configuration: ToggleStyleConfiguration) {
+        self.init(isOn: .constant(configuration.isOn)) { configuration.label }
+    }
+}
 
 final class ToggleNode: Node {
     let id: String

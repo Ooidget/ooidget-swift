@@ -63,6 +63,40 @@ extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
         self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
 }
+extension Menu where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { Text(titleKey) }
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { Text(titleKey) }
+    }
+    public init<S: StringProtocol>(
+        _ title: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { Text(title) }
+    }
+}
+extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content,
+        primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+}
+extension Menu {
+    public init(
+        @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label,
+        primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content, label: label)
+    }
+}
 
 /// A menu's button: a pop-up (with its value) or a pull-down.
 final class PopupNode: Node {

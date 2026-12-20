@@ -691,4 +691,29 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Async"))
     }
 
+    @Test func controlInitializersAndTableColumnBehaviorsWork() throws {
+        let titleButton = Button("Title") {}
+        let keyButton = Button(LocalizedStringKey("Key")) {}
+        let imageButton = Button("Image", systemImage: "star") {}
+        let keyImageButton = Button(LocalizedStringKey("Key"), systemImage: "star") {}
+        let roleButton = Button("Role", systemImage: "star", role: .destructive) {}
+        _ = (titleButton, keyButton, imageButton, keyImageButton, roleButton)
+        _ = Toggle("Toggle", isOn: .constant(true))
+        _ = Toggle("Image", systemImage: "star", isOn: .constant(false))
+        _ = Menu("Menu") { Text("Item") }
+        _ = Menu("Menu", systemImage: "star") { Text("Item") }
+        _ = Menu(LocalizedStringKey("Menu")) {
+            Text("Item")
+        } primaryAction: {
+        }
+        #expect(TableColumnAlignment.numeric == .numeric && TableColumnAlignment.leading != .trailing)
+        let behavior: TableColumnCustomizationBehavior = [.visibility, .resize]
+        #expect(behavior.contains(.resize) && !behavior.contains(.reorder) && behavior.union(.reorder) == .all)
+        var mutable = behavior
+        #expect(mutable.remove(.resize) != nil && !mutable.contains(.resize))
+        #expect(EditActions<Int>.all.contains(.delete) && EditActions<Int>.all.contains(.move))
+        let view = try Driven(Button("Press") {}.frame(width: 80, height: 30), size: CGSize(width: 120, height: 60))
+        #expect(view.texts.contains("Press"))
+    }
+
 }
