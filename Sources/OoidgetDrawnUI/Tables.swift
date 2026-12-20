@@ -425,43 +425,134 @@ final class TableHeaderNode: Node {
 // MARK: Trees
 
 /// A row for each element, those with children under them opening onto them.
-public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Content: View>: View {
-    let data: Data
+@MainActor public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Parent, Leaf, Subgroup> {
+    let rows: [Data.Element]
     let id: KeyPath<Data.Element, ID>
     let children: KeyPath<Data.Element, Data?>
-    let content: (Data.Element) -> Content
-    public init(
-        _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
-        @ViewBuilder content: @escaping (Data.Element) -> Content
+    let content: (Data.Element) -> Leaf
+
+    init(
+        rows: [Data.Element], id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
+        content: @escaping (Data.Element) -> Leaf
     ) {
-        self.data = data
+        self.rows = rows
         self.id = id
         self.children = children
         self.content = content
     }
-    public var body: some View { ForEach(data, id: id) { branch($0) } }
+
+    func flatElements(_ roots: [Data.Element]) -> [Data.Element] {
+        var all: [Data.Element] = []
+        func visit(_ element: Data.Element) {
+            all.append(element)
+            if let under = element[keyPath: children] {
+                for child in under { visit(child) }
+            }
+        }
+        for root in roots { visit(root) }
+        return all
+    }
+}
+
+extension OutlineGroup: View where Parent: View, Leaf: View, Subgroup: View {
+    public var body: some View { ForEach(rows, id: id) { branch($0) } }
     private func branch(_ element: Data.Element) -> AnyView {
         guard let under = element[keyPath: children] else { return AnyView(content(element)) }
         return AnyView(
             DisclosureGroup {
-                OutlineGroup(under, id: id, children: children, content: content)
+                Self(rows: Array(under), id: id, children: children, content: content)
             } label: {
                 content(element)
             })
     }
 }
-extension OutlineGroup where Data.Element: Identifiable, ID == Data.Element.ID {
-    public init(
-        _ data: Data, children: KeyPath<Data.Element, Data?>,
-        @ViewBuilder content: @escaping (Data.Element) -> Content
-    ) { self.init(data, id: \.id, children: children, content: content) }
+
+extension OutlineGroup
+where
+    ID == Data.Element.ID, Parent: View, Parent == Leaf,
+    Subgroup == DisclosureGroup<Parent, OutlineSubgroupChildren>, Data.Element: Identifiable
+{
+    public init<DataElement>(
+        _ root: DataElement, children: KeyPath<DataElement, Data?>,
+        @ViewBuilder content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
+        self.init(rows: [root], id: \.id, children: children, content: content)
+    }
+    public init<DataElement>(
+        _ data: Data, children: KeyPath<DataElement, Data?>,
+        @ViewBuilder content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
+        self.init(rows: Array(data), id: \.id, children: children, content: content)
+    }
 }
+
+extension OutlineGroup
+where Parent: View, Parent == Leaf, Subgroup == DisclosureGroup<Parent, OutlineSubgroupChildren> {
+    public init<DataElement>(
+        _ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
+        @ViewBuilder content: @escaping (DataElement) -> Leaf
+    ) where DataElement == Data.Element {
+        self.init(rows: [root], id: id, children: children, content: content)
+    }
+    public init<DataElement>(
+        _ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
+        @ViewBuilder content: @escaping (DataElement) -> Leaf
+    ) where DataElement == Data.Element {
+        self.init(rows: Array(data), id: id, children: children, content: content)
+    }
+}
+
+extension OutlineGroup
+where
+    ID == Data.Element.ID, Parent: TableRowContent, Parent == Leaf, Leaf == Subgroup,
+    Data.Element == Parent.TableRowValue
+{
+    public init<DataElement>(
+        _ root: DataElement, children: KeyPath<DataElement, Data?>
+    )
+    where
+        ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>,
+        Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element
+    {
+        self.init(rows: [root], id: \.id, children: children, content: { TableRow($0) })
+    }
+    public init<DataElement>(
+        _ data: Data, children: KeyPath<DataElement, Data?>
+    )
+    where
+        ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>,
+        Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element
+    {
+        self.init(rows: Array(data), id: \.id, children: children, content: { TableRow($0) })
+    }
+}
+
+extension OutlineGroup: TableRowContent
+where
+    ID == Data.Element.ID, Parent: TableRowContent, Parent == Leaf, Leaf == Subgroup,
+    Data.Element == Parent.TableRowValue
+{
+    public typealias TableRowValue = Leaf.TableRowValue
+
+    public var tableRowBody: some TableRowContent {
+        TableForEachContent(flatElements(rows))
+    }
+    public var _rowValue: Parent.TableRowValue? { _allRowValues.first }
+    public var _allRowValues: [Parent.TableRowValue] {
+        flatElements(rows).flatMap { content($0)._allRowValues }
+    }
+}
+
 extension List {
     /// The rows of a tree, each chosen by its element's id.
     public init<Data: RandomAccessCollection, Row: View>(
         _ data: Data, children: KeyPath<Data.Element, Data?>, selection: Binding<SelectionValue?>?,
         @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Data.Element: Identifiable, Content == OutlineGroup<Data, Data.Element.ID, Row> {
+    )
+    where
+        Data.Element: Identifiable,
+        Content == OutlineGroup<Data, Data.Element.ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>>
+    {
         self.init(selection: selection) { OutlineGroup(data, children: children, content: rowContent) }
     }
 }
@@ -469,7 +560,11 @@ extension List where SelectionValue == Never {
     public init<Data: RandomAccessCollection, Row: View>(
         _ data: Data, children: KeyPath<Data.Element, Data?>,
         @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Data.Element: Identifiable, Content == OutlineGroup<Data, Data.Element.ID, Row> {
+    )
+    where
+        Data.Element: Identifiable,
+        Content == OutlineGroup<Data, Data.Element.ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>>
+    {
         self.init(chosen: nil) { OutlineGroup(data, children: children, content: rowContent) }
     }
 }

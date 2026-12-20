@@ -1544,6 +1544,64 @@ private struct ConcatNonModifier {}
         #expect(stringComparatorColumn._columns.count == 1)
     }
 
+    @Test func outlineGroupViewsAndTableRowsWork() throws {
+        struct Node: Identifiable {
+            let id: Int
+            let name: String
+            let children: [Node]?
+        }
+        let child = Node(id: 2, name: "Child", children: nil)
+        let root = Node(id: 1, name: "Root", children: [child])
+        let tree = [root]
+        let viewSize = CGSize(width: 240, height: 160)
+
+        let viewTree = OutlineGroup(tree, children: \Node.children) { Text($0.name) }
+        let driven = try Driven(viewTree, size: viewSize)
+        #expect(driven.texts.contains("Root"))
+        #expect(!driven.texts.contains("Child"))
+        driven.click(try driven.element("Root", role: "button"))
+        #expect(driven.texts.contains("Child"))
+
+        let byID = OutlineGroup(tree, id: \.id, children: \Node.children) { Text($0.name) }
+        #expect(try Driven(byID, size: viewSize).texts.contains("Root"))
+
+        let single = OutlineGroup(root, children: \Node.children) { Text($0.name) }
+        let singleDriven = try Driven(single, size: viewSize)
+        #expect(singleDriven.texts.contains("Root"))
+        singleDriven.click(try singleDriven.element("Root", role: "button"))
+        #expect(singleDriven.texts.contains("Child"))
+
+        let singleByID = OutlineGroup(root, id: \.id, children: \Node.children) { Text($0.name) }
+        #expect(try Driven(singleByID, size: viewSize).texts.contains("Root"))
+
+        let rootRows = OutlineGroup(root, children: \Node.children)
+        #expect(rootRows._rowValue?.id == 1)
+        #expect(rootRows._allRowValues.map(\.id) == [1, 2])
+        #expect(rootRows.tableRowBody._allRowValues.count == 2)
+
+        let collectionRows = OutlineGroup(tree, children: \Node.children)
+        #expect(collectionRows._rowValue?.id == 1)
+        #expect(collectionRows._allRowValues.map(\.id) == [1, 2])
+        #expect(collectionRows.tableRowBody._allRowValues.count == 2)
+
+        let tableSize = CGSize(width: 240, height: 120)
+        let rootTable = Table(of: Node.self) {
+            TableColumn("Name", value: \Node.name)
+        } rows: {
+            OutlineGroup(root, children: \Node.children)
+        }
+        let rootTableDriven = try Driven(rootTable, size: tableSize)
+        #expect(rootTableDriven.texts.contains("Root") && rootTableDriven.texts.contains("Child"))
+
+        let collectionTable = Table(of: Node.self) {
+            TableColumn("Name", value: \Node.name)
+        } rows: {
+            OutlineGroup(tree, children: \Node.children)
+        }
+        let collectionTableDriven = try Driven(collectionTable, size: tableSize)
+        #expect(collectionTableDriven.texts.contains("Root") && collectionTableDriven.texts.contains("Child"))
+    }
+
     @Test func textSelectionsAndListInitializersWork() throws {
         let text = "Hello"
         let selection = TextSelection(range: text.startIndex..<text.index(text.startIndex, offsetBy: 2))

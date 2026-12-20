@@ -4,7 +4,7 @@ extension List where SelectionValue == Never {
     public init<Data: RandomAccessCollection, ID: Hashable, Row: View>(
         _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
         @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Content == OutlineGroup<Data, ID, Row> {
+    ) where Content == OutlineGroup<Data, ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>> {
         self.init(chosen: nil) { OutlineGroup(data, id: id, children: children, content: rowContent) }
     }
     public init<Data: MutableCollection & RandomAccessCollection, Row: View>(
@@ -35,19 +35,19 @@ extension List {
     public init<Data: RandomAccessCollection, ID: Hashable, Row: View>(
         _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
         selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Content == OutlineGroup<Data, ID, Row> {
+    ) where Content == OutlineGroup<Data, ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>> {
         self.init(selection: selection) { OutlineGroup(data, id: id, children: children, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Row: View>(
         _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
         selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Content == OutlineGroup<Data, ID, Row> {
+    ) where Content == OutlineGroup<Data, ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>> {
         self.init(selection: selection) { OutlineGroup(data, id: id, children: children, content: rowContent) }
     }
     public init<Data: RandomAccessCollection, ID: Hashable, Row: View>(
         _ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
         selection: Binding<SelectionValue>, @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-    ) where Content == OutlineGroup<Data, ID, Row> {
+    ) where Content == OutlineGroup<Data, ID, Row, Row, DisclosureGroup<Row, OutlineSubgroupChildren>> {
         self.init(selection: selection) { OutlineGroup(data, id: id, children: children, content: rowContent) }
     }
     public init<Data: MutableCollection & RandomAccessCollection, Row: View>(
