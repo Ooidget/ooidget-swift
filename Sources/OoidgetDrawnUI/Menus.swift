@@ -5,9 +5,18 @@ public protocol MenuStyle {
     typealias Configuration = MenuStyleConfiguration
     var _kind: MenuStyleKind { get }
 }
-public struct ButtonMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .button } }
-public struct BorderlessButtonMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .borderlessButton } }
-public struct DefaultMenuStyle: MenuStyle { public var _kind: MenuStyleKind { .automatic } }
+public struct ButtonMenuStyle: MenuStyle {
+    public init() {}
+    public var _kind: MenuStyleKind { .button }
+}
+public struct BorderlessButtonMenuStyle: MenuStyle {
+    public init() {}
+    public var _kind: MenuStyleKind { .borderlessButton }
+}
+public struct DefaultMenuStyle: MenuStyle {
+    public init() {}
+    public var _kind: MenuStyleKind { .automatic }
+}
 extension MenuStyle where Self == ButtonMenuStyle { public static var button: ButtonMenuStyle { .init() } }
 extension MenuStyle where Self == BorderlessButtonMenuStyle {
     public static var borderlessButton: BorderlessButtonMenuStyle { .init() }

@@ -1,3 +1,4 @@
+import DeveloperToolsSupport
 import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
@@ -135,3 +136,82 @@ extension PickerStyle where Self == TabsPickerStyle {
 }
 
 public struct SwitchToggleStyleWithTint: View { public var body: some View { EmptyView() } }
+
+extension ControlGroup {
+    public init<C: View>(
+        @ViewBuilder content: () -> C, @ViewBuilder label: () -> some View
+    ) where Content == LabeledControlGroupContent<C, Text> {
+        self.content = LabeledControlGroupContent(content: content(), label: Text(""))
+    }
+}
+extension ControlGroup {
+    public init<C: View>(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Text> {
+        self.content = LabeledControlGroupContent(content: content(), label: Text(titleKey))
+    }
+    public init<C: View, S: StringProtocol>(_ title: S, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, Text> {
+        self.content = LabeledControlGroupContent(content: content(), label: Text(title))
+    }
+    public init<C: View>(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(titleKey, systemImage: systemImage))
+    }
+    public init<C: View, S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(title, systemImage: systemImage))
+    }
+    public init<C: View>(_ titleKey: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(titleKey, image: image.name))
+    }
+    public init<C: View, S: StringProtocol>(_ title: S, image: ImageResource, @ViewBuilder content: () -> C)
+    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(title, image: image.name))
+    }
+}
+
+extension DefaultToggleStyle {
+    public func makeBody(configuration: ToggleStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension DefaultMenuStyle {
+    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension ButtonMenuStyle {
+    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension BorderlessButtonMenuStyle {
+    public init(showsMenuIndicator: Bool) {}
+    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension BorderedButtonMenuStyle {
+    public func makeBody(configuration: MenuStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension DefaultButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension PlainButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension BorderedButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension BorderedProminentButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension BorderlessButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension LinkButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension GlassButtonStyle {
+    public func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> EmptyView { EmptyView() }
+}
+extension PrimitiveButtonStyle where Self == GlassButtonStyle {
+    public static func glass(_ glass: Glass) -> GlassButtonStyle { .init() }
+}

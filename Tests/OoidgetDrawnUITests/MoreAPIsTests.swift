@@ -1268,4 +1268,44 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Pick") || driven.texts.contains("One"))
     }
 
+    @Test func controlGroupStylesAndButtonStylesWork() throws {
+        let group = ControlGroup(LocalizedStringKey("Title")) { Text("Group") }
+        let groupImage = ControlGroup("Image", image: ImageResource(name: "star")) { Text("Group") }
+        let groupSystemImage = ControlGroup("System", systemImage: "star") { Text("Group") }
+        let groupLabel = ControlGroup(content: { Text("Group") }, label: { Text("Label") })
+        _ = (group, groupImage, groupSystemImage, groupLabel)
+        _ = DefaultToggleStyle().makeBody(
+            configuration: ToggleStyleConfiguration(isOn: .constant(true), label: .init(view: AnyView(Text("T")))))
+        _ = DefaultMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = ButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = BorderlessButtonMenuStyle(showsMenuIndicator: true).makeBody(configuration: MenuStyleConfiguration())
+        _ = BorderedButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        _ = DefaultButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = PlainButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = BorderedButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = BorderedProminentButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = BorderlessButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = LinkButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        _ = GlassButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("B"))), role: nil, action: {}))
+        let _: GlassButtonStyle = .glass(.regular)
+        let driven = try Driven(
+            ControlGroup(LocalizedStringKey("Title")) { Text("Group") },
+            size: CGSize(width: 160, height: 50))
+        #expect(driven.texts.contains("Group") || driven.texts.contains("Title"))
+    }
+
 }

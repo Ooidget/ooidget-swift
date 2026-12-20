@@ -46,10 +46,22 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
     public init() {}
     public var _kind: ButtonKind { .automatic }
 }
-public struct BorderedButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .bordered } }
-public struct BorderedProminentButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .prominent } }
-public struct BorderlessButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .borderless } }
-public struct PlainButtonStyle: PrimitiveButtonStyle { public var _kind: ButtonKind { .plain } }
+public struct BorderedButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .bordered }
+}
+public struct BorderedProminentButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .prominent }
+}
+public struct BorderlessButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .borderless }
+}
+public struct PlainButtonStyle: PrimitiveButtonStyle {
+    public init() {}
+    public var _kind: ButtonKind { .plain }
+}
 extension PrimitiveButtonStyle where Self == DefaultButtonStyle {
     public static var automatic: DefaultButtonStyle { .init() }
 }
