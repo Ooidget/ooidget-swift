@@ -11,8 +11,11 @@ public struct WindowChrome {
     public var children: [JSON]
     /// The smallest the person may make the window.
     public var minSize: CGSize?
+    /// Members of the window's state that the children are bound to (`SceneWindow.updateChrome`), as they are at first.
+    public var state: [String: JSON]
 
-    public init(bundle: String, children: [JSON], minSize: CGSize? = nil) {
+    public init(bundle: String, children: [JSON], minSize: CGSize? = nil, state: [String: JSON] = [:]) {
+        self.state = state
         self.bundle = bundle
         self.children = children
         self.minSize = minSize
@@ -54,7 +57,8 @@ public struct WindowChrome {
             "frameItem": ["l": "s.x", "t": "s.y", "w": "s.w", "h": "s.h"],
         ]
         var widget: [String: JSON] = [
-            "size": [.number(size.width), .number(size.height)], "fit": "fill", "state": ["drag": []],
+            "size": [.number(size.width), .number(size.height)], "fit": "fill",
+            "state": .object(state.merging(["drag": []]) { _, own in own }),
             "layers": [["slot": .string(slot)]], "children": .array([places] + children),
         ]
         if let minSize { widget["minSize"] = [.number(minSize.width), .number(minSize.height)] }

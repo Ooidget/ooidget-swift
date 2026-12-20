@@ -132,6 +132,8 @@ struct KeyTaker {
     var type: (@MainActor (String) -> Void)?
     /// Whether Tab stops here.
     var tabs = true
+    /// Tab alone brings the focus here, and the next click anywhere takes it away (a button, a view one activates).
+    var stop = false
     /// `onKeyPress`'s, the innermost first: each is offered a key before the part's own use of it.
     var handlers: [@MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool] = []
 
@@ -139,7 +141,9 @@ struct KeyTaker {
     var textHandlers: [@MainActor (String) -> Bool] = []
 
     @MainActor func take(_ code: Int, shift: Bool, ctrl: Bool) -> Bool {
-        handlers.contains { $0(code, shift, ctrl) } || key(code, shift, ctrl)
+        // (a button's own keys come before those of the views it is in)
+        if stop, key(code, shift, ctrl) { return true }
+        return handlers.contains { $0(code, shift, ctrl) } || (!stop && key(code, shift, ctrl))
     }
 }
 

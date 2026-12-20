@@ -68,6 +68,12 @@ public struct ButtonBorderShape: Equatable, Sendable {
 }
 
 extension View {
+    /// Tab goes to the view's buttons too, and Return or Space presses the one it is at; a button style shows which by
+    /// `isFocused`. (Not of SwiftUI: a Mac has it in its settings, as Keyboard navigation.)
+    public func keyboardNavigation(_ on: Bool = true) -> some View {
+        environment(changing: { $0.keyboardNavigation = on })
+    }
+
     public func buttonBorderShape(_ shape: ButtonBorderShape) -> some View {
         environment(changing: { $0.buttonBorderShape = shape })
     }
@@ -151,6 +157,7 @@ public struct Button<Label: View>: Primitive {
         let configuration = ButtonStyleConfiguration(label: .init(view: AnyView(label)), isPressed: pressed, role: role)
         var own = context.child("style")
         own.environment.customButtonStyle = nil
+        own.environment.isFocused = context.interaction.focus == ButtonNode.keys(context.path)
         context.link(style, own)
         return own.single(style.makeBody(configuration: configuration))
     }
@@ -198,6 +205,9 @@ final class ButtonNode: Node {
     }
 
     override var children: [Node] { [label] }
+
+    /// The part that has the keys: one of its own, since a click on a button leaves the focus where it is.
+    static func keys(_ id: String) -> String { id + "/~keys" }
 
     private var bordered: Bool { chrome == .bordered || chrome == .prominent }
 
@@ -311,6 +321,18 @@ final class ButtonNode: Node {
         if dimmed { canvas.painter.pushOpacity(0.4) }
         drawFace(rect, laidOutIn: size, &canvas)
         if dimmed { canvas.painter.popOpacity() }
+        if enabled, environment.keyboardNavigation {
+            let (action, interaction) = (action, canvas.interaction)
+            canvas.region(Self.keys(id), rect) {
+                $0.keys = KeyTaker(
+                    key: { key, _, ctrl in
+                        guard !ctrl, key == VirtualKey.enter || key == VirtualKey.space else { return false }
+                        action()
+                        interaction.changed()
+                        return true
+                    }, stop: true)
+            }
+        }
         canvas.region(id, rect) {
             $0.press = enabled ? action : nil
             $0.shortcut = enabled ? shortcut : nil

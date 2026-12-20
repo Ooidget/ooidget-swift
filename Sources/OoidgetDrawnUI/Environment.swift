@@ -46,6 +46,9 @@ public struct EnvironmentValues {
     public internal(set) var accessibilityReduceMotion = false
     public internal(set) var accessibilityReduceTransparency = false
     public var isEnabled = true
+    /// Whether the button round the view has the keyboard's focus (`keyboardNavigation`).
+    public internal(set) var isFocused = false
+    var keyboardNavigation = false
     public var font: Font? { didSet { fontIsOfControlSize = false } }
     /// The font is the one `controlSize` sets words in, not one that was asked for.
     var fontIsOfControlSize = false

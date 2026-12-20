@@ -291,6 +291,9 @@ public import OoidgetKit
         didSet { if dragAreas != oldValue { window.update(["drag": .array(dragAreas.map(\.json))]) } }
     }
 
+    /// Members of the state a `WindowChrome`'s children are bound to.
+    public func updateChrome(_ state: [String: JSON]) { window.update(.object(state)) }
+
     /// The window brought up to the view as it is now.
     public func refresh() throws {
         refreshAsked = false

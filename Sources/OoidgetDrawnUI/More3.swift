@@ -30,7 +30,12 @@ extension View {
         }
     }
     /// The view can have the keyboard focus, for `onKeyPress`: by `focused`, or a press on it.
-    public func focusable(_ isFocusable: Bool = true) -> some View {
+    public func focusable(_ isFocusable: Bool = true) -> some View { focusable(isFocusable, tabs: false, stop: false) }
+    /// The same, and Tab comes to it: for a view that is activated as a button is, or that takes keys.
+    public func focusable(_ isFocusable: Bool = true, interactions: FocusInteractions) -> some View {
+        focusable(isFocusable, tabs: !interactions.isEmpty, stop: interactions == .activate)
+    }
+    private func focusable(_ isFocusable: Bool, tabs: Bool, stop: Bool) -> some View {
         wrapped { node, context in
             let id = context.path + "/focusable"
             let placing = context.placing
@@ -38,7 +43,7 @@ extension View {
                 // (before the content's parts: they lie over it)
                 if isFocusable {
                     let shown = placing.frame(rect)
-                    canvas.region(id, shown) { $0.keys = KeyTaker(key: { _, _, _ in false }, tabs: false) }
+                    canvas.region(id, shown) { $0.keys = KeyTaker(key: { _, _, _ in false }, tabs: tabs, stop: stop) }
                 }
                 node.place(rect, &canvas)
             }
@@ -173,4 +178,15 @@ extension View {
     public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View {
         environment(changing: { _ in })
     }
+}
+
+/// What a focusable view does with the focus.
+public struct FocusInteractions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    /// It is pressed, as a button is.
+    public static let activate = FocusInteractions(rawValue: 1)
+    /// It takes keys, as a field or a list does.
+    public static let edit = FocusInteractions(rawValue: 2)
+    public static let automatic: FocusInteractions = [.activate, .edit]
 }

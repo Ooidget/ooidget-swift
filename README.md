@@ -439,7 +439,7 @@ screen. It needs a host built with [the patches](#host-patches), as `test.sh` bu
   such views out), `Menu` with its `menuStyle` and `menuIndicator`, `List` with selection and arrow keys, `Form` (grouped),
   `Section`, `LabeledContent`, `Label`, `ContentUnavailableView`, `ScrollView` (wheel), `NavigationSplitView` with
   toolbar and search field, sheets, alerts, confirmation dialogs, context menus, tooltips, file importer (the desktop's
-  dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; light and dark.
+  dialog), Tab, Return and Escape; `focusable` and `onKeyPress`; `keyboardNavigation()`, with which Tab goes to buttons too; light and dark.
 - **Turned in space:** `rotation3DEffect` about any axis, anchor and `anchorZ`, with `perspective` as SwiftUI has it
   (measured on the Mac to a fiftieth of a point: the plane is turned about the anchor and seen by an eye on the axis
   through it, the longer side of the view over `perspective` away; 0 is none), as a projected picture

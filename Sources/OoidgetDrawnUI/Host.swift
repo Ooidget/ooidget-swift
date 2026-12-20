@@ -367,6 +367,7 @@ public struct RenderedFrame {
         menuItems = pass.menuItems
         if changedFocus { stale = true }
         regions = canvas.regions
+        followStop()
         layers = pass.presentations.count
         escapes = pass.presentations.map(\.cancel)
         let title = pass.title ?? pass.documentTitle ?? ""
@@ -486,11 +487,12 @@ public struct RenderedFrame {
         lastLocal = nil
         interaction.pressed = hit?.id
         // (a click elsewhere takes the focus from a field; buttons do not take it)
+        let atStop = stop != nil && stop?.id == interaction.focus
         if let hit, hit.keys != nil {
             interaction.focus = hit.id
-        } else if hit?.press == nil, hit?.down == nil {
+        } else if atStop || (hit?.press == nil && hit?.down == nil) {
             // (a press on nothing that does anything gives the keys to the focusable view around it, if there is one)
-            interaction.focus = under(point).first { $0.keys != nil }?.id
+            interaction.focus = holder(at: point)
         }
         // (where the press is on the part is kept whatever it handles, for an up that ends behind the eye)
         if let hit, let at = hit.local(point) {
@@ -561,6 +563,31 @@ public struct RenderedFrame {
         guard interaction.focus != nil else { return }
         interaction.focus = nil
         changed?()
+    }
+
+    /// The button or view Tab last came to, and where it was.
+    private var stop: (id: String, at: CGPoint)?
+
+    /// A button that is gone, or off, after it was pressed by the keyboard leaves the keys to the focusable view round
+    /// it, as a press beside everything does.
+    private func followStop() {
+        guard let focus = interaction.focus else {
+            stop = nil
+            return
+        }
+        if let now = regions.last(where: { $0.id == focus && $0.keys != nil }) {
+            stop = now.keys?.stop == true ? (focus, CGPoint(x: now.frame.midX, y: now.frame.midY)) : nil
+        } else if let gone = stop, gone.id == focus {
+            stop = nil
+            interaction.focus = holder(at: gone.at)
+            stale = true
+            changed?()
+        }
+    }
+
+    /// The focusable view at a point that a click there gives the keys to.
+    private func holder(at point: CGPoint) -> String? {
+        under(point).first { $0.keys != nil && $0.keys?.stop != true }?.id
     }
 
     private var topLayer: [Region] {

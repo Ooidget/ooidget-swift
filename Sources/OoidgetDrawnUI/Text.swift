@@ -38,6 +38,10 @@ public enum AdapterFonts {
 
     private static func find(_ name: String) -> String? {
         var all = folders
+        // (an app's own copy, beside its program, is looked for first)
+        if let program = Bundle.main.executableURL?.resolvingSymlinksInPath() {
+            all.insert(program.deletingLastPathComponent().appendingPathComponent("fonts").path, at: 0)
+        }
         if let named = ProcessInfo.processInfo.environment["OOIDGET_ADAPTER_FONTS"] { all.insert(named, at: 0) }
         for folder in all {
             guard let files = FileManager.default.enumerator(atPath: folder) else { continue }
