@@ -12,16 +12,39 @@ enum VirtualKey {
 public struct TextFieldStyleKind: Sendable { let rounded, plain: Bool }
 public protocol TextFieldStyle { var _kind: TextFieldStyleKind { get } }
 public struct PlainTextFieldStyle: TextFieldStyle {
+    public init() {}
     public var _kind: TextFieldStyleKind { .init(rounded: false, plain: true) }
 }
 public struct RoundedBorderTextFieldStyle: TextFieldStyle {
+    public init() {}
     public var _kind: TextFieldStyleKind { .init(rounded: true, plain: false) }
+}
+public struct BorderedTextFieldStyle: TextFieldStyle {
+    public init() {}
+    public var _kind: TextFieldStyleKind { .init(rounded: true, plain: false) }
+}
+public struct DefaultTextFieldStyle: TextFieldStyle {
+    public init() {}
+    public var _kind: TextFieldStyleKind { .init(rounded: false, plain: false) }
+}
+public struct SquareBorderTextFieldStyle: TextFieldStyle {
+    public init() {}
+    public var _kind: TextFieldStyleKind { .init(rounded: false, plain: true) }
 }
 extension TextFieldStyle where Self == PlainTextFieldStyle {
     public static var plain: PlainTextFieldStyle { .init() }
 }
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
     public static var roundedBorder: RoundedBorderTextFieldStyle { .init() }
+}
+extension TextFieldStyle where Self == BorderedTextFieldStyle {
+    public static var bordered: BorderedTextFieldStyle { .init() }
+}
+extension TextFieldStyle where Self == DefaultTextFieldStyle {
+    public static var automatic: DefaultTextFieldStyle { .init() }
+}
+extension TextFieldStyle where Self == SquareBorderTextFieldStyle {
+    public static var squareBorder: SquareBorderTextFieldStyle { .init() }
 }
 
 /// Where a text is chosen, in characters of what the field holds.

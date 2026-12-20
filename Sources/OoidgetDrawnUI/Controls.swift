@@ -534,6 +534,163 @@ public struct TextEditor: NSViewRepresentable {
         /// (accepted; has no effect on what is drawn here)
         public static let mirror = GradientOptions(rawValue: 1 << 1)
     }
+    /// How what is drawn is blended with what is under it.
+    public struct BlendMode: Equatable, RawRepresentable, Sendable {
+        public var rawValue: Int32
+        public init(rawValue: Int32) { self.rawValue = rawValue }
+        public static let normal = BlendMode(rawValue: 0)
+        public static let multiply = BlendMode(rawValue: 1)
+        public static let screen = BlendMode(rawValue: 2)
+        public static let overlay = BlendMode(rawValue: 3)
+        public static let darken = BlendMode(rawValue: 4)
+        public static let lighten = BlendMode(rawValue: 5)
+        public static let colorDodge = BlendMode(rawValue: 6)
+        public static let colorBurn = BlendMode(rawValue: 7)
+        public static let softLight = BlendMode(rawValue: 8)
+        public static let hardLight = BlendMode(rawValue: 9)
+        public static let difference = BlendMode(rawValue: 10)
+        public static let exclusion = BlendMode(rawValue: 11)
+        public static let hue = BlendMode(rawValue: 12)
+        public static let saturation = BlendMode(rawValue: 13)
+        public static let color = BlendMode(rawValue: 14)
+        public static let luminosity = BlendMode(rawValue: 15)
+        public static let plusDarker = BlendMode(rawValue: 16)
+        public static let plusLighter = BlendMode(rawValue: 17)
+        public static let clear = BlendMode(rawValue: 18)
+        public static let copy = BlendMode(rawValue: 19)
+        public static let sourceIn = BlendMode(rawValue: 20)
+        public static let sourceOut = BlendMode(rawValue: 21)
+        public static let sourceAtop = BlendMode(rawValue: 22)
+        public static let destinationOver = BlendMode(rawValue: 23)
+        public static let destinationIn = BlendMode(rawValue: 24)
+        public static let destinationOut = BlendMode(rawValue: 25)
+        public static let destinationAtop = BlendMode(rawValue: 26)
+        public static let xor = BlendMode(rawValue: 27)
+    }
+    /// Choices for a blur.
+    public struct BlurOptions: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let opaque = BlurOptions(rawValue: 1 << 0)
+        public static let dithersResult = BlurOptions(rawValue: 1 << 1)
+    }
+    /// Choices for a clip.
+    public struct ClipOptions: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let inverse = ClipOptions(rawValue: 1 << 0)
+    }
+    /// Choices for a filter.
+    public struct FilterOptions: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let linearColor = FilterOptions(rawValue: 1 << 0)
+    }
+    /// Choices for a shadow.
+    public struct ShadowOptions: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let shadowAbove = ShadowOptions(rawValue: 1 << 0)
+        public static let shadowOnly = ShadowOptions(rawValue: 1 << 1)
+        public static let invertsAlpha = ShadowOptions(rawValue: 1 << 2)
+        public static let disablesGroup = ShadowOptions(rawValue: 1 << 3)
+    }
+    /// A change of colour or shape applied to what is drawn after it.
+    public struct Filter {
+        enum Kind: Equatable {
+            case empty
+            case blur, brightness, contrast, grayscale, saturation, hueRotation, invert, luminance
+            case shadow, colorMatrix, projection
+            static func == (a: Kind, b: Kind) -> Bool {
+                switch (a, b) {
+                case (.empty, .empty), (.blur, .blur), (.brightness, .brightness), (.contrast, .contrast),
+                    (.grayscale, .grayscale), (.saturation, .saturation), (.hueRotation, .hueRotation),
+                    (.invert, .invert), (.luminance, .luminance), (.shadow, .shadow), (.colorMatrix, .colorMatrix),
+                    (.projection, .projection):
+                    return true
+                default:
+                    return false
+                }
+            }
+        }
+        var kind: Kind = .empty
+        var amount: Double = 0
+        var colorMatrix = ColorMatrix()
+        var projection = ProjectionTransform()
+        var shadow = (color: Color.black, radius: CGFloat(0), x: CGFloat(0), y: CGFloat(0))
+        var blendMode: BlendMode = .normal
+        var options: ShadowOptions = []
+
+        public static func alphaMultiply(_ color: Color) -> Filter { Filter(kind: .colorMatrix) }
+        public static func alphaThreshold(min: Double, max: Double = 1, color: Color = .black) -> Filter {
+            Filter(kind: .colorMatrix)
+        }
+        public static func blur(radius: CGFloat, options: BlurOptions = .init()) -> Filter {
+            var filter = Filter(kind: .blur)
+            filter.amount = Double(radius)
+            return filter
+        }
+        public static func brightness(_ amount: Double) -> Filter {
+            var filter = Filter(kind: .brightness)
+            filter.amount = amount
+            return filter
+        }
+        public static func colorInvert(_ amount: Double = 1) -> Filter {
+            var filter = Filter(kind: .invert)
+            filter.amount = amount
+            return filter
+        }
+        public static func colorMatrix(_ matrix: ColorMatrix, isPremultiplied: Bool) -> Filter {
+            var filter = Filter(kind: .colorMatrix)
+            filter.colorMatrix = matrix
+            return filter
+        }
+        public static func colorMatrix(_ matrix: ColorMatrix) -> Filter {
+            colorMatrix(matrix, isPremultiplied: false)
+        }
+        public static func colorMultiply(_ color: Color) -> Filter { Filter(kind: .colorMatrix) }
+        public static func colorShader(_ shader: Shader) -> Filter { Filter(kind: .empty) }
+        public static func contrast(_ amount: Double) -> Filter {
+            var filter = Filter(kind: .contrast)
+            filter.amount = amount
+            return filter
+        }
+        public static func distortionShader(_ shader: Shader, maxSampleOffset: CGSize) -> Filter {
+            Filter(kind: .empty)
+        }
+        public static func grayscale(_ amount: Double) -> Filter {
+            var filter = Filter(kind: .grayscale)
+            filter.amount = amount
+            return filter
+        }
+        public static func hueRotation(_ angle: Angle) -> Filter {
+            var filter = Filter(kind: .hueRotation)
+            filter.amount = angle.degrees
+            return filter
+        }
+        public static func layerShader(_ shader: Shader, maxSampleOffset: CGSize) -> Filter { Filter(kind: .empty) }
+        public static var luminanceToAlpha: Filter { Filter(kind: .luminance) }
+        public static func projectionTransform(_ transform: ProjectionTransform) -> Filter {
+            var filter = Filter(kind: .projection)
+            filter.projection = transform
+            return filter
+        }
+        public static func saturation(_ amount: Double) -> Filter {
+            var filter = Filter(kind: .saturation)
+            filter.amount = amount
+            return filter
+        }
+        public static func shadow(
+            color: Color = .black, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal,
+            options: ShadowOptions = .init()
+        ) -> Filter {
+            var filter = Filter(kind: .shadow)
+            filter.shadow = (color, radius, x, y)
+            filter.blendMode = blendMode
+            filter.options = options
+            return filter
+        }
+    }
     public struct Shading: Sendable {
         /// The style over a canvas of a size.
         let style: @Sendable (CGSize) -> AnyShapeStyle
@@ -545,8 +702,66 @@ public struct TextEditor: NSViewRepresentable {
             return Shading { _ in style }
         }
     }
-    var ops: [(Path, Shading, StrokeStyle?, FillStyle)] = []
-    private var transform = CGAffineTransform.identity
+    /// An image as a canvas resolves it to draw.
+    public struct ResolvedImage {
+        public var baseline: CGFloat = 0
+        public var shading: Shading?
+        public var size: CGSize
+        public init(size: CGSize) { self.size = size }
+    }
+    /// A symbol as a canvas resolves it to draw.
+    public struct ResolvedSymbol {
+        public var size: CGSize
+        public init(size: CGSize) { self.size = size }
+    }
+    /// Words as a canvas resolves them to draw.
+    public struct ResolvedText {
+        let string: String
+        let font: Font
+        public var shading: Shading
+        public init(string: String, font: Font, shading: Shading) {
+            self.string = string
+            self.font = font
+            self.shading = shading
+        }
+        public func measure(in size: CGSize) -> CGSize {
+            let width = Double(string.count) * font.size * 0.6
+            let height = font.line.height
+            let fitWidth = size.width.isFinite ? min(width, Double(size.width)) : width
+            let fitHeight = size.height.isFinite ? min(height, Double(size.height)) : height
+            return CGSize(width: max(0, fitWidth), height: max(0, fitHeight))
+        }
+        public func firstBaseline(in size: CGSize) -> CGFloat {
+            min(CGFloat(font.line.baseline), max(0, size.height))
+        }
+        public func lastBaseline(in size: CGSize) -> CGFloat {
+            max(0, min(size.height, size.height - CGFloat(font.line.height - font.line.baseline)))
+        }
+    }
+    struct Operation {
+        enum Kind {
+            case fill(Path, Shading, FillStyle)
+            case stroke(Path, Shading, StrokeStyle)
+            case text(String, CGPoint, Font, Shading)
+        }
+        var kind: Kind
+        var opacity: Double
+        var clip: Path?
+    }
+    var ops: [Operation] = []
+    public var blendMode: BlendMode = .normal
+    public var opacity: Double = 1
+    public var transform: CGAffineTransform = .identity
+    public var environment = EnvironmentValues()
+    private var clipBounds: CGRect?
+    private var activeClip: Path?
+    var filters: [(Filter, FilterOptions)] = []
+    public var clipBoundingRect: CGRect {
+        clipBounds
+            ?? CGRect(x: -CGFloat.infinity, y: -CGFloat.infinity, width: CGFloat.infinity, height: CGFloat.infinity)
+    }
+
+    public init() {}
 
     /// Turns what is drawn after this by `angle` about the canvas's origin (its top left).
     public mutating func rotate(by angle: Angle) {
@@ -554,16 +769,137 @@ public struct TextEditor: NSViewRepresentable {
         let turn = CGAffineTransform(a: c, b: s, c: -s, d: c, tx: 0, ty: 0)
         transform = turn.concatenating(transform)
     }
+    public mutating func translateBy(x: CGFloat, y: CGFloat) {
+        transform = CGAffineTransform(translationX: x, y: y).concatenating(transform)
+    }
+    public mutating func scaleBy(x: CGFloat, y: CGFloat) {
+        transform = CGAffineTransform(scaleX: x, y: y).concatenating(transform)
+    }
+    public mutating func concatenate(_ transform: CGAffineTransform) {
+        self.transform = transform.concatenating(self.transform)
+    }
     private func placed(_ path: Path) -> Path { path.applying(transform) }
+    private func point(_ point: CGPoint) -> CGPoint { point.applying(transform) }
+    private mutating func append(_ kind: Operation.Kind) {
+        ops.append(Operation(kind: kind, opacity: opacity, clip: activeClip))
+    }
 
     public mutating func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
-        ops.append((placed(path), shading, nil, style))
+        append(.fill(placed(path), shading, style))
     }
     public mutating func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
-        ops.append((placed(path), shading, style, FillStyle()))
+        append(.stroke(placed(path), shading, style))
     }
     public mutating func stroke(_ path: Path, with shading: Shading, lineWidth: CGFloat = 1) {
         stroke(path, with: shading, style: StrokeStyle(lineWidth: lineWidth))
+    }
+    public mutating func clip(to path: Path, style: FillStyle = FillStyle(), options: ClipOptions = .init()) {
+        let outline = placed(path)
+        activeClip = outline
+        if !options.contains(.inverse) {
+            let bounds = outline.boundingRect
+            clipBounds = clipBounds.map { $0.intersection(bounds) } ?? bounds
+        }
+    }
+    private func subcontext(multiplyingOpacity factor: Double = 1) -> GraphicsContext {
+        var layer = GraphicsContext()
+        layer.environment = environment
+        layer.transform = transform
+        layer.opacity = opacity * factor
+        layer.blendMode = blendMode
+        layer.activeClip = activeClip
+        layer.clipBounds = clipBounds
+        layer.filters = filters
+        return layer
+    }
+    public mutating func clipToLayer(
+        opacity: Double = 1, options: ClipOptions = .init(),
+        content: (inout GraphicsContext) throws -> Void
+    ) throws {
+        var layer = subcontext(multiplyingOpacity: opacity)
+        try content(&layer)
+        ops += layer.ops
+    }
+    public mutating func drawLayer(content: (inout GraphicsContext) throws -> Void) throws {
+        var layer = subcontext()
+        try content(&layer)
+        ops += layer.ops
+    }
+    public mutating func addFilter(_ filter: Filter, options: FilterOptions = .init()) {
+        filters.append((filter, options))
+    }
+    public mutating func withCGContext(content: (CGContext) throws -> Void) throws {
+        try content(CGContext())
+    }
+
+    public func resolve(_ shading: Shading) -> Shading { shading }
+    public func resolve(_ image: Image) -> ResolvedImage {
+        ResolvedImage(size: image.picture?.size ?? CGSize(width: 16, height: 16))
+    }
+    public func resolve(_ text: Text) -> ResolvedText {
+        let font = text.spans.first?.font ?? environment.font ?? .standard
+        return ResolvedText(
+            string: text.string, font: font, shading: .color(environment.foreground?._color ?? .primary))
+    }
+    public func resolveSymbol<T: Hashable>(id: T) -> ResolvedSymbol? { nil }
+
+    public mutating func draw(
+        _ image: Image, in rect: CGRect, style: FillStyle = FillStyle()
+    ) {
+        _ = style
+    }
+    public mutating func draw(
+        _ image: ResolvedImage, in rect: CGRect, style: FillStyle = FillStyle()
+    ) {
+        _ = style
+    }
+    public mutating func draw(_ image: Image, at point: CGPoint, anchor: UnitPoint = .center) {
+        let resolved = resolve(image)
+        draw(resolved, at: point, anchor: anchor)
+    }
+    public mutating func draw(_ image: ResolvedImage, at point: CGPoint, anchor: UnitPoint = .center) {
+        _ = (point, anchor)
+    }
+    public mutating func draw(_ symbol: ResolvedSymbol, in rect: CGRect) { _ = rect }
+    public mutating func draw(_ symbol: ResolvedSymbol, at point: CGPoint, anchor: UnitPoint = .center) {
+        _ = (point, anchor)
+    }
+    public func draw(_ text: ResolvedText, at point: CGPoint, anchor: UnitPoint = .center) {
+        _ = (text, point, anchor)
+    }
+    public mutating func draw(_ text: Text, at point: CGPoint, anchor: UnitPoint = .center) {
+        let resolved = resolve(text)
+        let size = resolved.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
+        let origin = CGPoint(
+            x: point.x - anchor.x * size.width, y: point.y - anchor.y * size.height)
+        append(.text(resolved.string, self.point(origin), resolved.font, resolved.shading))
+    }
+    public mutating func draw(_ text: Text, in rect: CGRect) {
+        let resolved = resolve(text)
+        append(.text(resolved.string, self.point(rect.origin), resolved.font, resolved.shading))
+    }
+    public func draw(_ text: ResolvedText, in rect: CGRect) {
+        _ = (text, rect)
+    }
+    public mutating func draw(_ line: Text.Layout.Line, options: Text.Layout.DrawingOptions = .init()) {
+        let words = line.runs.map(\.text).joined()
+        let origin = CGPoint(
+            x: line.origin.x, y: line.origin.y - line.typographicBounds.ascent)
+        append(.text(words, self.point(origin), .standard, .color(environment.foreground?._color ?? .primary)))
+    }
+    public mutating func draw(_ run: Text.Layout.Run, options: Text.Layout.DrawingOptions = .init()) {
+        let origin = CGPoint(
+            x: run.typographicBounds.origin.x, y: run.typographicBounds.origin.y - run.typographicBounds.ascent)
+        append(.text(run.text, self.point(origin), .standard, .color(environment.foreground?._color ?? .primary)))
+    }
+    public mutating func draw(_ slice: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = .init()) {
+        let chars = Array(slice.run.text)
+        let low = max(0, min(chars.count, slice.indices.lowerBound))
+        let high = max(low, min(chars.count, slice.indices.upperBound))
+        let words = String(chars[low..<high])
+        let bounds = slice.typographicBounds
+        let origin = CGPoint(x: bounds.origin.x, y: bounds.origin.y - bounds.ascent)
+        append(.text(words, self.point(origin), .standard, .color(environment.foreground?._color ?? .primary)))
     }
 }
 
@@ -592,11 +928,34 @@ public struct Canvas<Symbols: View>: Primitive {
                     var drawing = GraphicsContext()
                     renderer(&drawing, rect.size)
                     canvas.clipped(rect) { canvas in
-                        for (path, shading, stroke, fill) in drawing.ops {
-                            let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
-                            canvas.paintPath(
-                                moved, shading.style(rect.size), stroke: stroke, eoFill: fill.isEOFilled, tint: tint,
-                                in: shading.isOfCanvas ? rect : moved.boundingRect)
+                        for op in drawing.ops {
+                            let paint: (inout PaintCanvas) -> Void = { canvas in
+                                switch op.kind {
+                                case .fill(let path, let shading, let fill):
+                                    let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
+                                    let style = shading.style(rect.size).opacity(op.opacity)
+                                    canvas.paintPath(
+                                        moved, style, stroke: nil, eoFill: fill.isEOFilled, tint: tint,
+                                        in: shading.isOfCanvas ? rect : moved.boundingRect)
+                                case .stroke(let path, let shading, let stroke):
+                                    let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
+                                    let style = shading.style(rect.size).opacity(op.opacity)
+                                    canvas.paintPath(
+                                        moved, style, stroke: stroke, eoFill: false, tint: tint,
+                                        in: shading.isOfCanvas ? rect : moved.boundingRect)
+                                case .text(let string, let point, let font, let shading):
+                                    let at = CGPoint(x: point.x + rect.minX, y: point.y + rect.minY)
+                                    canvas.text(
+                                        string, x: Double(at.x), top: Double(at.y), font: font,
+                                        canvas.rgba(shading.style(rect.size)._color, tint: tint))
+                                }
+                            }
+                            if let clip = op.clip {
+                                let moved = clip.offsetBy(dx: rect.minX, dy: rect.minY)
+                                canvas.clipped(to: moved, in: moved.boundingRect) { paint(&$0) }
+                            } else {
+                                paint(&canvas)
+                            }
                         }
                     }
                 })

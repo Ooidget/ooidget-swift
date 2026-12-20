@@ -160,13 +160,80 @@ extension GraphicsContext.Shading {
     ) -> GraphicsContext.Shading {
         linearGradient(Gradient(stops: gradient.stops), startPoint: startPoint, endPoint: endPoint, options: options)
     }
-    public static func radialGradient(_ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
-        -> GraphicsContext.Shading
-    {
+    public static func radialGradient(
+        _ any: AnyGradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        radialGradient(
+            Gradient(stops: any.stops), center: center, startRadius: startRadius, endRadius: endRadius, options: options
+        )
+    }
+    public static func radialGradient(
+        _ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
         let gradient = gradient.colorSpace(.device)
         return GraphicsContext.Shading(
             style: { AnyShapeStyle(RadialGradient(gradient, share(center, $0), startRadius, endRadius)) },
             isOfCanvas: true)
+    }
+    public static func radialGradient(
+        _ any: AnyGradient, startCenter: CGPoint, startRadius: CGFloat, endCenter: CGPoint, endRadius: CGFloat,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        radialGradient(
+            Gradient(stops: any.stops), startCenter: startCenter, startRadius: startRadius, endCenter: endCenter,
+            endRadius: endRadius, options: options)
+    }
+    public static func radialGradient(
+        _ gradient: Gradient, startCenter: CGPoint, startRadius: CGFloat, endCenter: CGPoint, endRadius: CGFloat,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        let gradient = gradient.colorSpace(.device)
+        return GraphicsContext.Shading(
+            style: { AnyShapeStyle(RadialGradient(gradient, share(startCenter, $0), startRadius, endRadius)) },
+            isOfCanvas: true)
+    }
+    public static func conicGradient(
+        _ any: AnyGradient, center: CGPoint, angle: Angle = .zero,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        conicGradient(Gradient(stops: any.stops), center: center, angle: angle, options: options)
+    }
+    public static func conicGradient(
+        _ gradient: Gradient, center: CGPoint, angle: Angle = .zero,
+        options: GraphicsContext.GradientOptions = .init()
+    ) -> GraphicsContext.Shading {
+        let gradient = gradient.colorSpace(.device)
+        return GraphicsContext.Shading(
+            style: { AnyShapeStyle(AngularGradient(gradient, share(center, $0), angle, angle + .degrees(360))) },
+            isOfCanvas: true)
+    }
+    public static func color(
+        _ colorSpace: Color.RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1
+    ) -> GraphicsContext.Shading {
+        .color(Color(colorSpace, red: red, green: green, blue: blue, opacity: opacity))
+    }
+    public static func color(
+        _ colorSpace: Color.RGBColorSpace = .sRGB, white: Double, opacity: Double = 1
+    ) -> GraphicsContext.Shading {
+        .color(Color(colorSpace, white: white, opacity: opacity))
+    }
+    public static var foreground: GraphicsContext.Shading { .color(.primary) }
+    public static var backdrop: GraphicsContext.Shading { .style(Color.clear) }
+    public static func meshGradient(_ mesh: MeshGradient) -> GraphicsContext.Shading { .style(mesh) }
+    public static func palette(_ palettes: [GraphicsContext.Shading]) -> GraphicsContext.Shading {
+        GraphicsContext.Shading { size in
+            palettes.first?.style(size) ?? AnyShapeStyle(Color.clear)
+        }
+    }
+    public static func shader(_ shader: Shader, bounds: CGRect = .zero) -> GraphicsContext.Shading {
+        .style(shader)
+    }
+    public static func tiledImage(
+        _ image: Image, origin: CGPoint = .zero, sourceRect: CGRect = .zero, scale: CGFloat = 1
+    ) -> GraphicsContext.Shading {
+        .style(Color.clear)
     }
 }
 

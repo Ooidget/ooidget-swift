@@ -154,15 +154,19 @@ struct Span: Hashable {
     var strikethrough: Text.Line?
     var baselineOffset: CGFloat?
     var color: Color?
+    var design: Font.Design?
+    var width: Font.Width?
+    var monospaced: Bool?
 }
 
-public struct Text: Primitive {
+public struct Text: Primitive, Equatable {
     public enum TruncationMode: Sendable { case head, middle, tail }
 
     public enum Case: Sendable { case uppercase, lowercase }
     /// A line under or through words, in their colour unless it has its own; `isShown` false takes one away.
     struct Line: Hashable {
         var isShown = true
+        var pattern: Text.LineStyle.Pattern = .solid
         var color: Color?
     }
 
@@ -209,12 +213,32 @@ public struct Text: Primitive {
     public func underline(_ isActive: Bool = true, color: Color? = nil) -> Text {
         changed { $0.underline = $0.underline ?? Line(isShown: isActive, color: color) }
     }
+    public func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern, color: Color? = nil) -> Text {
+        changed { $0.underline = $0.underline ?? Line(isShown: isActive, pattern: pattern, color: color) }
+    }
     public func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> Text {
         changed { $0.strikethrough = $0.strikethrough ?? Line(isShown: isActive, color: color) }
+    }
+    public func strikethrough(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern, color: Color? = nil) -> Text {
+        changed { $0.strikethrough = $0.strikethrough ?? Line(isShown: isActive, pattern: pattern, color: color) }
     }
     public func baselineOffset(_ offset: CGFloat) -> Text {
         changed { $0.baselineOffset = $0.baselineOffset ?? offset }
     }
+    public func fontDesign(_ design: Font.Design?) -> Text { changed { $0.design = design } }
+    public func fontWidth(_ width: Font.Width?) -> Text { changed { $0.width = width } }
+    public func monospaced(_ isActive: Bool = true) -> Text { changed { $0.monospaced = isActive } }
+    public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> Text { self }
+    public func accessibilityTextContentType(_ type: AccessibilityTextContentType) -> Text { self }
+    public func speechAdjustedPitch(_ value: Double) -> Text { self }
+    public func speechAlwaysIncludesPunctuation(_ value: Bool = true) -> Text { self }
+    public func speechAnnouncementsQueued(_ value: Bool = true) -> Text { self }
+    public func speechSpellsOutCharacters(_ value: Bool = true) -> Text { self }
+    public func textScale(_ scale: Text.Scale, isEnabled: Bool = true) -> Text { self }
+    public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> Text { self }
+    public func typesettingLanguage(_ language: TypesettingLanguage, isEnabled: Bool = true) -> Text { self }
+    public func textVariant<T: TextVariantPreference>(_ variant: T) -> some View { self }
+    nonisolated public static func == (a: Text, b: Text) -> Bool { a.spans == b.spans }
     public func foregroundColor(_ color: Color?) -> Text { changed { $0.color = $0.color ?? color } }
     public static func + (a: Text, b: Text) -> Text { Text(spans: a.spans + b.spans) }
 
@@ -303,6 +327,12 @@ final class TextNode: Node {
         if span.code { face.mono = true }
         if span.tabular { face.tabular = true }
         if span.italic { face.slanted = true }
+        if let design = span.design {
+            face.design = design
+            face.mono = design == .monospaced
+        }
+        if let width = span.width { face.widthValue = width.value }
+        if let monospaced = span.monospaced { face.mono = monospaced }
         return scale == 1 ? face : face.scaled(scale)
     }
 

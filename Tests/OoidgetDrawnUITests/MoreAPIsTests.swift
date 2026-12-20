@@ -164,4 +164,126 @@ private struct FormattedField: View {
         _ = Text("Hi").customAttribute(Weight(value: 2))
     }
 
+    @Test func fontTextAndGraphicsContextDeclarationsWork() throws {
+        let base = Font.system(.body, design: .serif, weight: .semibold)
+        let resolved = base.resolve(in: Font.Context())
+        #expect(resolved.pointSize == 13 && resolved.weight == .semibold && resolved.isBold == false)
+        #expect(Font.system(.body, design: .monospaced).resolve(in: .init()).isMonospaced)
+        #expect(Font.custom("Inter", fixedSize: 20).resolve(in: .init()).pointSize == 20)
+        #expect(Font.body.bold(true) != Font.body.bold(false))
+        #expect(base.italic(true).resolve(in: .init()).isItalic)
+        #expect(Font.body.width(.condensed).resolve(in: .init()).width == .condensed)
+        #expect(Font.body.leading(.loose).resolve(in: .init()).leading == .loose)
+        #expect(Font.body.uppercaseSmallCaps().resolve(in: .init()).isUppercaseSmallCaps)
+        #expect(Font.body.lowercaseSmallCaps().resolve(in: .init()).isLowercaseSmallCaps)
+        #expect(Font.body.smallCaps().resolve(in: .init()).isSmallCaps)
+        #expect(Font.default == Font.body && Font.body.pointSize(21).resolve(in: .init()).pointSize == 21)
+        #expect(Font(base.resolve(in: .init()).ctFont).resolve(in: .init()).pointSize == 13)
+        #expect(Font.body.scaled(by: 2).resolve(in: .init()).pointSize == 26)
+        #expect(Font.Width.compressed.value < Font.Width.standard.value)
+
+        let styled = Text("Hello").fontDesign(.serif).fontWidth(.expanded).monospaced()
+            .underline(true, pattern: .dash, color: .red).strikethrough(true, pattern: .dot, color: .blue)
+        #expect(
+            styled
+                == Text("Hello").fontDesign(.serif).fontWidth(.expanded).monospaced()
+                .underline(true, pattern: .dash, color: .red).strikethrough(true, pattern: .dot, color: .blue))
+        #expect(styled != Text("Hello"))
+        #expect(Text(42, format: .number).string == "42")
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        #expect(Text(NSNumber(value: 1234), formatter: formatter).string == "1,234")
+        #expect(Text(Date(timeIntervalSince1970: 0), style: .date).string.count > 0)
+        #expect(
+            Text(timerInterval: Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 65)).string == "0:01:05")
+        #expect(Text.AlignmentStrategy.default != .layoutBased)
+        #expect(Text.Scale.secondary != .default)
+        #expect(Text.WritingDirectionStrategy.contentBased != .default)
+        #expect(Text.DateStyle.date != .time)
+        #expect(TypesettingLanguage.automatic != .explicit(Locale.Language(identifier: "en")))
+        #expect(AccessibilityHeadingLevel.h2.rawValue == 2 && AccessibilityHeadingLevel.unspecified.rawValue == 0)
+        #expect(AccessibilityTextContentType.plain != .sourceCode)
+        #expect(TimeDataSource<Date>.currentDate.value() <= Date())
+        #expect(Text.LayoutKey.defaultValue.isEmpty)
+
+        var context = GraphicsContext()
+        #expect(context.opacity == 1 && context.blendMode == .normal && context.transform.isIdentity)
+        context.translateBy(x: 10, y: 20)
+        context.scaleBy(x: 2, y: 2)
+        context.fill(Path(CGRect(x: 0, y: 0, width: 10, height: 10)), with: .color(.red))
+        #expect(context.ops.count == 1)
+        if case .fill(let path, _, _) = context.ops[0].kind {
+            #expect(path.boundingRect == CGRect(x: 10, y: 20, width: 20, height: 20))
+        } else {
+            Issue.record("not a fill")
+        }
+        context.opacity = 0.5
+        context.blendMode = .multiply
+        context.clip(to: Path(CGRect(x: 0, y: 0, width: 100, height: 100)))
+        #expect(context.clipBoundingRect.width > 0 && context.clipBoundingRect.height > 0)
+        context.addFilter(.blur(radius: 3, options: .dithersResult), options: .linearColor)
+        context.fill(Path(CGRect(x: 0, y: 0, width: 5, height: 5)), with: .color(.blue))
+        #expect(context.ops.count == 2 && context.ops[1].opacity == 0.5 && context.ops[1].clip != nil)
+        try context.clipToLayer(opacity: 0.5) { layer in
+            layer.fill(Path(CGRect(x: 0, y: 0, width: 2, height: 2)), with: .color(.green))
+        }
+        #expect(context.ops.count == 3 && context.ops[2].opacity == 0.25)
+        try context.drawLayer { layer in
+            layer.draw(Text("Drawn"), at: CGPoint(x: 4, y: 4))
+        }
+        #expect(context.ops.count == 4)
+        var usedContext = false
+        try context.withCGContext { _ in usedContext = true }
+        #expect(usedContext)
+        _ = context.resolve(.color(.red))
+        #expect(context.resolve(Image(systemName: "star")).size == CGSize(width: 16, height: 16))
+        let resolvedText = context.resolve(Text("Hello"))
+        #expect(resolvedText.measure(in: CGSize(width: 100, height: 100)).width > 0)
+        #expect(resolvedText.firstBaseline(in: CGSize(width: 100, height: 100)) > 0)
+        #expect(resolvedText.lastBaseline(in: CGSize(width: 100, height: 100)) > 0)
+        #expect(context.resolveSymbol(id: 7) == nil)
+        #expect(GraphicsContext.Filter.colorInvert().kind == .invert)
+        let layout = Text.Layout(text: "hi", width: 80, height: 30)
+        context.draw(layout[0])
+        context.draw(layout[0][0])
+        context.draw(layout[0][0][0..<1])
+        #expect(context.ops.count == 7)
+
+        let canvas = Canvas { context, _ in
+            context.fill(Path(CGRect(x: 0, y: 0, width: 10, height: 10)), with: .color(.blue))
+            context.draw(Text("CanvasWords"), at: CGPoint(x: 10, y: 10))
+        }
+        let driven = try Driven(canvas.frame(width: 120, height: 80), size: CGSize(width: 140, height: 100))
+        #expect(driven.frame.lines.contains { $0.words == "CanvasWords" })
+        let matrix = ColorMatrix()
+        #expect(matrix.r1 == 1 && matrix.g2 == 1 && matrix.b3 == 1 && matrix.a4 == 1 && matrix.a5 == 0)
+        var translation = ProjectionTransform()
+        translation.m31 = 3
+        translation.m32 = 4
+        var scale = ProjectionTransform()
+        scale.m11 = 2
+        scale.m22 = 2
+        let transform = translation.concatenating(scale)
+        #expect(transform.m31 == 6 && transform.m32 == 8 && transform.inverted().concatenating(transform).isIdentity)
+        let function = ShaderLibrary.default.colorEffect
+        let shader = Shader(function: function, arguments: [.float(1), .float2(1, 2), .color(.red)])
+        #expect(shader.arguments.count == 3 && shader.function == function)
+        #expect(GraphicsContext.Filter.shadow(radius: 4).kind == .shadow)
+        _ = GraphicsContext.Shading.color(red: 1, green: 0, blue: 0)
+        _ = GraphicsContext.Shading.color(white: 0.5)
+        _ = GraphicsContext.Shading.foreground
+        _ = GraphicsContext.Shading.conicGradient(Gradient(colors: [.red, .blue]), center: .zero)
+        _ = GraphicsContext.Shading.radialGradient(
+            Gradient(colors: [.red, .blue]), center: .zero, startRadius: 0, endRadius: 5)
+        _ = GraphicsContext.Shading.meshGradient(
+            MeshGradient(width: 2, height: 2, points: [], colors: [.red, .blue, .red, .blue]))
+        _ = GraphicsContext.Shading.palette([.color(.red)])
+        _ = GraphicsContext.Shading.shader(shader)
+        #expect(DefaultTextFieldStyle()._kind.rounded == false)
+        #expect(BorderedTextFieldStyle()._kind.rounded == true)
+        let automatic: DefaultTextFieldStyle = .automatic
+        let bordered: BorderedTextFieldStyle = .bordered
+        #expect(automatic._kind.rounded == false && bordered._kind.rounded == true)
+    }
+
 }

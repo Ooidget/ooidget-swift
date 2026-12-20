@@ -184,7 +184,7 @@ extension Text {
     }
 
     /// The preference a text renderer's anchor leaves: where the text was put and its layout.
-    public struct LayoutKey {
+    public struct LayoutKey: PreferenceKey {
         public struct AnchoredLayout: Equatable {
             public var origin: Anchor<CGPoint>
             public var layout: Text.Layout

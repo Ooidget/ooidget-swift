@@ -361,3 +361,10 @@ extension View {
         }
     }
 }
+
+/// A value views pass up the tree, combined as each view contributes its own.
+public protocol PreferenceKey {
+    associatedtype Value
+    static var defaultValue: Value { get }
+    static func reduce(value: inout Value, nextValue: () -> Value)
+}
