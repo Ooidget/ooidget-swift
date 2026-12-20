@@ -455,7 +455,9 @@ extension View {
         }
     }
 
-    public func sheet<Item: Identifiable, V: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> V)
+    public func sheet<Item: Identifiable, V: View>(
+        item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> V
+    )
         -> some View
     {
         attached("sheet") { context in

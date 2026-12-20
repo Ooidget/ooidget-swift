@@ -232,7 +232,9 @@ final class FitNode: Node {
 // MARK: Presenting and changing
 
 extension View {
-    public func sheet<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> V) -> some View {
+    public func sheet<V: View>(
+        isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> V
+    ) -> some View {
         attached("sheet") { context in
             guard isPresented.wrappedValue else { return }
             context.present("sheet", close: { isPresented.wrappedValue = false }, content: { $0.single(content()) })

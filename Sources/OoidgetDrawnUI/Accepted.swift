@@ -9,7 +9,7 @@ extension UnitPoint {
     public static let zero = UnitPoint(x: 0, y: 0)
 }
 
-public enum Visibility: Sendable { case automatic, visible, hidden }
+public enum Visibility: Equatable, Hashable, Sendable { case automatic, visible, hidden }
 
 public enum SymbolRenderingMode: Sendable { case monochrome, hierarchical, palette, multicolor }
 

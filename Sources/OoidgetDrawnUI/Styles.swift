@@ -2,8 +2,10 @@ import CoreText
 public import Foundation
 public import OoidgetAppKit
 
-public enum Axis: Sendable {
-    case horizontal, vertical
+public enum Axis: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+    case horizontal = 0
+    case vertical = 1
+    public var description: String { self == .horizontal ? "horizontal" : "vertical" }
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }

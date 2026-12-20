@@ -301,7 +301,7 @@ extension View {
             take: { binding.wrappedValue = $0 ? value : (binding.wrappedValue == value ? nil : binding.wrappedValue) })
     }
 
-    private func focusSynced(wants: @escaping @MainActor () -> Bool, take: @escaping @MainActor (Bool) -> Void)
+    func focusSynced(wants: @escaping @MainActor () -> Bool, take: @escaping @MainActor (Bool) -> Void)
         -> some View
     {
         around { node, rect, canvas in

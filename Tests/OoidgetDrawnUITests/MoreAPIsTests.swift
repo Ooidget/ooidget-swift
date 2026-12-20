@@ -594,4 +594,60 @@ private struct FormattedField: View {
         #expect(canvas.colorMode == .linear && !canvas.isOpaque && canvas.rendersAsynchronously)
     }
 
+    @Test func coreDirectionsAndNavigationTypesAndModifiersWork() throws {
+        #expect(HorizontalDirection.allCases.count == 2 && HorizontalDirection.leading.rawValue == 0)
+        #expect(VerticalDirection.allCases.count == 2 && VerticalDirection.up.rawValue == 1)
+        #expect(FrameResizeDirection.allCases.count == 2 && FrameResizeDirection.outward.rawValue == 1)
+        #expect(FrameResizePosition.allCases.count == 8 && FrameResizePosition.bottomTrailing.rawValue == 7)
+        #expect(InterfaceOrientation.allCases.count == 4 && InterfaceOrientation.portrait.id == "portrait")
+        #expect(Chirality.left != .right && PreviewPlatform.iOS != .macOS)
+        #expect(PreviewDevice(stringLiteral: "iPhone").rawValue == "iPhone")
+        #expect(AlignmentKey(1) < AlignmentKey(2))
+        let proxy = DisplayProxy()
+        #expect(proxy.bounds == .zero && proxy.visibleRect == .zero)
+        #expect(HorizontalDirection.Set.leading != .trailing && VerticalDirection.Set.up != .down)
+        #expect(NavigationSplitViewColumn.sidebar != .detail && NavigationSplitViewColumn.content.self == .content)
+        #expect(FileDialogBrowserOptions.includeHiddenFiles.contains(.includeHiddenFiles))
+        #expect(ToolbarItemVisibilityPriority.low < .automatic && ToolbarItemVisibilityPriority.high > .automatic)
+        #expect(ToolbarItemVisibilityPriority(higherThan: .automatic) > .automatic)
+        #expect(ToolbarCustomizationOptions.alwaysAvailable.contains(.alwaysAvailable))
+        _ = ToolbarRole.editor
+        #expect(PresentationContentInteraction.resizes != .scrolls)
+        #expect(ToolbarMinimizationBehavior.onScroll != .never)
+        var customization = TabViewCustomization()
+        customization[tab: "home"].visibility = .hidden
+        #expect(customization[tab: "home"].visibility == .hidden)
+        customization[sidebarVisibility: "sidebar"] = .visible
+        #expect(customization[sidebarVisibility: "sidebar"] == .visible)
+        customization[section: "section"].visibility = .hidden
+        customization.resetVisibility()
+        #expect(customization[tab: "home"].visibility == .automatic)
+        #expect(customization == TabViewCustomization())
+        #expect(
+            AutomaticPresentationSizing().proposedSize(
+                for: PresentationSizingRoot(), context: PresentationSizingContext()) == .unspecified)
+        #expect(DefaultTabViewStyle().makeBody(configuration: TabViewStyleConfiguration()) != nil)
+        let _: DefaultNavigationViewStyle = .automatic
+        let _: ColumnNavigationViewStyle = .columns
+        let _: DefaultWindowToolbarStyle = .automatic
+        let _: UnifiedWindowToolbarStyle = .unified(showsTitle: true)
+        let _: AutomaticNavigationTransition = .automatic
+        _ = NavigationView { Text("Root") }
+        let view = Text("Nav").badgeProminence(.increased).dialogSeverity(.critical)
+            .dialogSuppressionToggle(isSuppressed: .constant(false)).fileDialogBrowserOptions(.includeHiddenFiles)
+            .navigationBarBackButtonHidden().navigationLinkIndicatorVisibility(.visible)
+            .navigationTransition(.automatic).navigationViewStyle(.columns).presentationCompactAdaptation(.sheet)
+            .presentationContentInteraction(.scrolls).presentationCornerRadius(8).presentationDragIndicator(.visible)
+            .presentationPlacement(.automatic).presentationPreventsAppTermination(false).presentationSizing(.form)
+            .presentedWindowToolbarStyle(.expanded).searchToolbarBehavior(.automatic)
+            .searchSuggestions(Visibility.automatic, for: .menu).tabBarMinimizeBehavior(.automatic)
+            .tabViewSearchActivation(.automatic).tabViewStyle(.grouped).toolbarRole(.editor)
+            .toolbarTitleDisplayMode(.inline).toolbarItemHidden().toolbarVerticalBehavior(.automatic)
+            .toolbarMinimizationBehavior(.automatic).toolbarVisibility(.visible, for: .automatic)
+            .windowToolbarFullScreenVisibility(.visible)
+        _ = view
+        let driven = try Driven(Text("Toolbar").toolbarTitleDisplayMode(.inline), size: CGSize(width: 100, height: 40))
+        #expect(driven.texts.contains("Toolbar"))
+    }
+
 }

@@ -7,8 +7,12 @@ public struct ContainerBackgroundPlacement: Sendable { public static let window 
 public enum CoordinateSpace: Hashable, Sendable {
     case local, global
     case named(String)
+    public var isLocal: Bool { self == .local }
+    public var isGlobal: Bool { self == .global }
 }
-public struct NamedCoordinateSpace: Hashable, Sendable {
+public struct NamedCoordinateSpace: Hashable, Sendable, CoordinateSpaceProtocol {
+    let name: String?
+    init(name: String? = nil) { self.name = name }
     /// The nearest scroll view's, from the corner of what it shows.
     public static let scrollView = NamedCoordinateSpace()
 }
