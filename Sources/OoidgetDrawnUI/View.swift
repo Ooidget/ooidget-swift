@@ -79,12 +79,17 @@ public struct TupleView<T>: Primitive {
     }
 }
 
-public struct _ConditionalContent<First: View, Second: View>: Primitive {
+public struct _ConditionalContent<First, Second> {
     enum Branch {
         case first(First)
         case second(Second)
     }
     let branch: Branch
+}
+extension _ConditionalContent: View where First: View, Second: View {
+    public var body: Never { fatalError("_ConditionalContent is drawn by the adapter and has no body") }
+}
+extension _ConditionalContent: Primitive where First: View, Second: View {
     func nodes(_ context: Context) -> [Node] {
         // (each branch has an identity of its own, so its state does not pass to the other)
         switch branch {

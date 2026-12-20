@@ -998,7 +998,7 @@ private struct FormattedField: View {
         #expect(row._rowValue?.name == "One")
         let built = TableRowBuilder.buildBlock(row)
         #expect(built._rowValue?.id == 1)
-        let tuple = TupleTableRowContent<Row>()
+        let tuple = TupleTableRowContent<Row, ()>()
         _ = tuple
         let constrained = Text("Row").selectionDisabled().onHover { _ in }
         _ = constrained
@@ -1306,6 +1306,46 @@ private struct FormattedField: View {
             ControlGroup(LocalizedStringKey("Title")) { Text("Group") },
             size: CGSize(width: 160, height: 50))
         #expect(driven.texts.contains("Group") || driven.texts.contains("Title"))
+    }
+
+    @Test func tableColumnAndRowBuildersWork() throws {
+        struct Item: Identifiable {
+            let id: Int
+            let name: String
+        }
+        let first = Item(id: 1, name: "One")
+        let second = Item(id: 2, name: "Two")
+        let columnA: TableColumn<Item, Never, Text, Text> = TableColumn("Name", value: \Item.name)
+        let columnB: TableColumn<Item, Never, Text, Text> = TableColumn("Again", value: \Item.name)
+        let tuple = TableColumnBuilder<Item, Never>.buildBlock(columnA, columnB)
+        #expect(tuple._columns.count == 2)
+        #expect(tuple.value.0._columns.count == 1)
+        @TableColumnBuilder<Item, Never> func conditional(_ flag: Bool) -> some TableColumnContent<Item, Never> {
+            if flag {
+                TableColumn("Name", value: \Item.name)
+            } else {
+                TableColumn("Other", value: \Item.name)
+            }
+        }
+        #expect(conditional(true)._columns.count == 1)
+        #expect(conditional(false)._columns.count == 1)
+        let rows = TableRowBuilder<Item>.buildBlock(TableRow(first), TableRow(second))
+        #expect(rows._rowValue?.id == 1)
+        #expect(rows.value.0._rowValue?.name == "One")
+        let conditionalRows: _ConditionalContent<TableRow<Item>, TableRow<Item>> = TableRowBuilder<Item>.buildEither(
+            first: TableRow(first))
+        #expect(conditionalRows._rowValue?.id == 1)
+        let keyPathTuple = TableColumnBuilder<Item, KeyPathComparator<Item>>.buildBlock(
+            TableColumn("Id", value: \Item.id) { Text("\($0.id)") },
+            TableColumn("Name", value: \Item.name) { Text($0.name) })
+        #expect(keyPathTuple._columns.count == 2)
+        let table = Table([first, second]) {
+            TableColumn("Name", value: \Item.name)
+            TableColumn("Again", value: \Item.name)
+        }
+        let driven = try Driven(table, size: CGSize(width: 260, height: 120))
+        #expect(driven.texts.contains("One") && driven.texts.contains("Two"))
+        #expect(driven.texts.contains("Name") && driven.texts.contains("Again"))
     }
 
 }

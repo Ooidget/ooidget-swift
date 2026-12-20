@@ -70,6 +70,9 @@ extension TableColumnContent {
 public struct TableColumnForEach<Data: RandomAccessCollection, ID: Hashable, Content: TableColumnContent>:
     TableColumnContent
 {
+    public typealias TableRowValue = Content.TableRowValue
+    public typealias TableColumnSortComparator = Content.TableColumnSortComparator
+    public typealias TableColumnBody = Never
     public var data: Data
     public var content: (Data.Element) -> Content
     public var _columns: [_TableColumn<Content.TableRowValue>] {
@@ -140,9 +143,14 @@ extension TableStyle where Self == InsetTableStyle {
 }
 
 /// A row's content in a table.
-@MainActor public protocol TableRowContent {
+@MainActor public protocol TableRowContent<TableRowValue> {
     associatedtype TableRowValue: Identifiable
+    associatedtype TableRowBody: TableRowContent = Never
+    var tableRowBody: TableRowBody { get }
     var _rowValue: TableRowValue? { get }
+}
+extension TableRowContent where TableRowBody == Never {
+    public var tableRowBody: Never { fatalError("Never has no table row body") }
 }
 extension TableRowContent {
     public var _rowValue: TableRowValue? { nil }
@@ -154,40 +162,79 @@ extension TableRowContent {
     ) -> some TableRowContent { self }
     public func itemProvider(_ provider: (() -> NSItemProvider?)?) -> some TableRowContent { self }
 }
+extension Never: TableRowContent {
+    public typealias TableRowBody = Never
+    public var tableRowBody: Never { fatalError("Never has no table row body") }
+    public var _rowValue: Never? { nil }
+}
+extension _ConditionalContent: TableRowContent
+where First: TableRowContent, Second: TableRowContent, First.TableRowValue == Second.TableRowValue {
+    public typealias TableRowBody = Never
+    public var tableRowBody: Never { fatalError("Never has no table row body") }
+    public var _rowValue: First.TableRowValue? {
+        switch branch {
+        case .first(let content): content._rowValue
+        case .second(let content): content._rowValue
+        }
+    }
+}
 public struct TableRow<RowValue: Identifiable>: TableRowContent {
+    public typealias TableRowBody = Never
     public let row: RowValue
     public var _rowValue: RowValue? { row }
     public init(_ row: RowValue) { self.row = row }
 }
-public struct TupleTableRowContent<RowValue: Identifiable>: TableRowContent {
-    public var value: RowValue?
-    public var _rowValue: RowValue? { value }
-    public init() {}
+public struct TupleTableRowContent<RowValue: Identifiable, T>: TableRowContent {
+    public typealias TableRowBody = Never
+    public var value: T
+    var firstValue: RowValue?
+    public var _rowValue: RowValue? { firstValue }
+    public init() where T == () {
+        value = ()
+        firstValue = nil
+    }
+    init(_ value: T, first: RowValue?) {
+        self.value = value
+        self.firstValue = first
+    }
 }
-@resultBuilder @MainActor public enum TableRowBuilder {
-    public static func buildBlock<C: TableRowContent>(_ content: C) -> C { content }
-    public static func buildExpression<C: TableRowContent>(_ content: C) -> C { content }
-    public static func buildIf<C: TableRowContent>(_ content: C?) -> C? { content }
+@resultBuilder @MainActor public enum TableRowBuilder<Value: Identifiable> {
+    public static func buildExpression<C: TableRowContent>(_ content: C) -> C where Value == C.TableRowValue {
+        content
+    }
+    public static func buildBlock<C: TableRowContent>(_ content: C) -> C where Value == C.TableRowValue {
+        content
+    }
+    public static func buildIf<C: TableRowContent>(_ content: C?) -> C? where Value == C.TableRowValue { content }
+    public static func buildEither<T: TableRowContent, F: TableRowContent>(first: T) -> _ConditionalContent<T, F>
+    where Value == T.TableRowValue, T.TableRowValue == F.TableRowValue {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<T: TableRowContent, F: TableRowContent>(second: F) -> _ConditionalContent<T, F>
+    where Value == T.TableRowValue, T.TableRowValue == F.TableRowValue {
+        _ConditionalContent(branch: .second(second))
+    }
 }
 
 extension Table {
     public init<C: TableColumnContent>(
         _ data: [Value], columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where C.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
         self.init(data, nil, nil, columns()._columns)
     }
     public init<C: TableColumnContent>(
         _ data: [Value], selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where C.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
         self.init(data, List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
+
     }
     public init<C: TableColumnContent>(
         _ data: [Value], selection: Binding<Set<Value.ID>>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where C.TableRowValue == Value {
+        @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
         self.init(data, List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
     }
 }

@@ -14,12 +14,37 @@ public struct _TableColumn<RowValue: Identifiable> {
     var most = Double.infinity
 }
 
-@MainActor public protocol TableColumnContent {
+@MainActor public protocol TableColumnContent<TableRowValue, TableColumnSortComparator> {
     associatedtype TableRowValue: Identifiable
+    associatedtype TableColumnSortComparator: SortComparator
+    associatedtype TableColumnBody: TableColumnContent = Never
+    var tableColumnBody: TableColumnBody { get }
     var _columns: [_TableColumn<TableRowValue>] { get }
 }
+extension TableColumnContent where TableColumnBody == Never {
+    public var tableColumnBody: Never { fatalError("Never has no table column body") }
+}
+extension Never: TableColumnContent {
+    public typealias TableRowValue = Never
+    public typealias TableColumnSortComparator = Never
+    public typealias TableColumnBody = Never
+    public var tableColumnBody: Never { fatalError("Never has no table column body") }
+    public var _columns: [_TableColumn<Never>] { [] }
+}
+extension Optional: TableColumnContent where Wrapped: TableColumnContent {
+    public typealias TableRowValue = Wrapped.TableRowValue
+    public typealias TableColumnSortComparator = Wrapped.TableColumnSortComparator
+    public typealias TableColumnBody = Never
+    public var tableColumnBody: Never { fatalError("Never has no table column body") }
+    public var _columns: [_TableColumn<Wrapped.TableRowValue>] { self?._columns ?? [] }
+}
 
-public struct TableColumn<RowValue: Identifiable, Sort, Content: View, Label: View>: TableColumnContent {
+public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content: View, Label: View>:
+    TableColumnContent
+{
+    public typealias TableRowValue = RowValue
+    public typealias TableColumnSortComparator = Sort
+    public typealias TableColumnBody = Never
     var column: _TableColumn<RowValue>
     public var _columns: [_TableColumn<RowValue>] { [column] }
     /// As wide as this.
@@ -53,25 +78,108 @@ extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text
         self.init(title, value: value) { Text($0[keyPath: value]) }
     }
 }
-
-public struct TupleTableColumnContent<RowValue: Identifiable>: TableColumnContent {
-    public let _columns: [_TableColumn<RowValue>]
+extension TableColumn where Sort == Never, Content == Text, Label == Text {
+    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String>) {
+        column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(Text($0[keyPath: value])) })
+    }
+    public init(_ title: Text, value: KeyPath<RowValue, String>) {
+        column = _TableColumn(title: AnyView(title), cell: { AnyView(Text($0[keyPath: value])) })
+    }
+    public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String>) {
+        column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(Text($0[keyPath: value])) })
+    }
 }
 
-@resultBuilder @MainActor public enum TableColumnBuilder<RowValue: Identifiable> {
-    public static func buildExpression<C: TableColumnContent>(_ column: C) -> C where C.TableRowValue == RowValue {
-        column
+public struct TupleTableColumnContent<RowValue: Identifiable, Sort: SortComparator, T>: TableColumnContent {
+    public typealias TableRowValue = RowValue
+    public typealias TableColumnSortComparator = Sort
+    public typealias TableColumnBody = Never
+    public var value: T
+    public let _columns: [_TableColumn<RowValue>]
+    init(_ value: T, valueType: RowValue.Type, sortType: Sort.Type) {
+        self.value = value
+        self._columns = []
     }
-    // (that each column is of this table's rows is `buildExpression`'s to say: a pack cannot say it yet)
-    public static func buildBlock<each C: TableColumnContent>(_ columns: repeat each C)
-        -> TupleTableColumnContent<RowValue>
+    init(_ value: T, columns: [_TableColumn<RowValue>]) {
+        self.value = value
+        self._columns = columns
+    }
+}
+
+extension _ConditionalContent: TableColumnContent
+where
+    First: TableColumnContent, Second: TableColumnContent, First.TableRowValue == Second.TableRowValue,
+    First.TableColumnSortComparator == Second.TableColumnSortComparator
+{
+    public typealias TableRowValue = First.TableRowValue
+    public typealias TableColumnSortComparator = First.TableColumnSortComparator
+    public typealias TableColumnBody = Never
+    public var tableColumnBody: Never { fatalError("Never has no table column body") }
+    public var _columns: [_TableColumn<First.TableRowValue>] {
+        switch branch {
+        case .first(let content): content._columns
+        case .second(let content): content._columns
+        }
+    }
+}
+
+@resultBuilder @MainActor public enum TableColumnBuilder<RowValue: Identifiable, Sort: SortComparator> {
+    public static func buildExpression<Content: View, Label: View>(
+        _ column: TableColumn<RowValue, Sort, Content, Label>
+    ) -> TableColumn<RowValue, Sort, Content, Label> { column }
+    @_disfavoredOverload public static func buildExpression<Content: View, Label: View>(
+        _ column: TableColumn<RowValue, Never, Content, Label>
+    ) -> TableColumn<RowValue, Never, Content, Label> { column }
+    public static func buildExpression<C: TableColumnContent>(_ column: C) -> C
+    where RowValue == C.TableRowValue, Sort == C.TableColumnSortComparator { column }
+    @_disfavoredOverload public static func buildExpression<C: TableColumnContent>(_ column: C) -> C
+    where RowValue == C.TableRowValue, C.TableColumnSortComparator == Never { column }
+    public static func buildBlock<C: TableColumnContent>(_ column: C) -> C
+    where RowValue == C.TableRowValue, Sort == C.TableColumnSortComparator { column }
+    @_disfavoredOverload public static func buildBlock<C: TableColumnContent>(_ column: C) -> C
+    where RowValue == C.TableRowValue, C.TableColumnSortComparator == Never { column }
+    public static func buildIf<C: TableColumnContent>(_ column: C?) -> C?
+    where RowValue == C.TableRowValue, Sort == C.TableColumnSortComparator { column }
+    @_disfavoredOverload public static func buildIf<C: TableColumnContent>(_ column: C?) -> C?
+    where RowValue == C.TableRowValue, C.TableColumnSortComparator == Never { column }
+    public static func buildEither<T: TableColumnContent, F: TableColumnContent>(first: T)
+        -> _ConditionalContent<T, F>
+    where
+        RowValue == T.TableRowValue, Sort == T.TableColumnSortComparator,
+        T.TableColumnSortComparator == F.TableColumnSortComparator,
+        T.TableRowValue == F.TableRowValue
     {
-        var all: [_TableColumn<RowValue>] = []
-        for column in repeat each columns { all += column._columns as? [_TableColumn<RowValue>] ?? [] }
-        return TupleTableColumnContent(_columns: all)
+        _ConditionalContent(branch: .first(first))
     }
-    public static func buildIf<C: TableColumnContent>(_ column: C?) -> TupleTableColumnContent<RowValue>
-    where C.TableRowValue == RowValue { TupleTableColumnContent(_columns: column?._columns ?? []) }
+    @_disfavoredOverload public static func buildEither<T: TableColumnContent, F: TableColumnContent>(first: T)
+        -> _ConditionalContent<T, F>
+    where
+        RowValue == T.TableRowValue, T.TableColumnSortComparator == Never, T.TableRowValue == F.TableRowValue,
+        F.TableColumnSortComparator == Never
+    {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<T: TableColumnContent, F: TableColumnContent>(second: F)
+        -> _ConditionalContent<T, F>
+    where
+        RowValue == T.TableRowValue, Sort == F.TableColumnSortComparator,
+        T.TableColumnSortComparator == F.TableColumnSortComparator,
+        T.TableRowValue == F.TableRowValue
+    {
+        _ConditionalContent(branch: .second(second))
+    }
+    @_disfavoredOverload public static func buildEither<T: TableColumnContent, F: TableColumnContent>(second: F)
+        -> _ConditionalContent<T, F>
+    where
+        RowValue == T.TableRowValue, T.TableColumnSortComparator == Never, T.TableRowValue == F.TableRowValue,
+        F.TableColumnSortComparator == Never
+    {
+        _ConditionalContent(branch: .second(second))
+    }
+    public static func buildLimitedAvailability<C: TableColumnContent>(_ content: C) -> C
+    where C.TableRowValue == RowValue, C.TableColumnSortComparator == Sort { content }
+    @_disfavoredOverload public static func buildLimitedAvailability<C: TableColumnContent>(_ content: C) -> C
+    where C.TableRowValue == RowValue, C.TableColumnSortComparator == Never { content }
 }
 
 public struct Table<Value: Identifiable>: Primitive {
@@ -90,22 +198,45 @@ public struct Table<Value: Identifiable>: Primitive {
         self.columns = columns
     }
     public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, sortOrder: Binding<[KeyPathComparator<Value>]>? = nil,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value {
-        self.init(Array(data), nil, sortOrder, columns()._columns)
+        _ data: D, @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), nil, nil, columns()._columns)
+    }
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort, Sort.Compared == Value {
+        self.init(Array(data), nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
     public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, selection: Binding<Value.ID?>, sortOrder: Binding<[KeyPathComparator<Value>]>? = nil,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value {
-        self.init(Array(data), List<Value.ID, EmptyView>.one(selection), sortOrder, columns()._columns)
+        _ data: D, selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
+    }
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
+        @TableColumnBuilder<Value, Sort> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort, Sort.Compared == Value {
+        self.init(
+            Array(data), List<Value.ID, EmptyView>.one(selection), Self.keyPathSortOrder(sortOrder), columns()._columns)
     }
     public init<D: RandomAccessCollection, C: TableColumnContent>(
-        _ data: D, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[KeyPathComparator<Value>]>? = nil,
-        @TableColumnBuilder<Value> columns: () -> C
-    ) where D.Element == Value, C.TableRowValue == Value {
-        self.init(Array(data), List<Value.ID, EmptyView>.several(selection), sortOrder, columns()._columns)
+        _ data: D, selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
+    }
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
+        @TableColumnBuilder<Value, Sort> columns: () -> C
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort, Sort.Compared == Value {
+        self.init(
+            Array(data), List<Value.ID, EmptyView>.several(selection), Self.keyPathSortOrder(sortOrder),
+            columns()._columns)
+    }
+
+    static func keyPathSortOrder<Sort: SortComparator>(_ binding: Binding<[Sort]>) -> Binding<
+        [KeyPathComparator<Value>]
+    >? {
+        binding as? Binding<[KeyPathComparator<Value>]>
     }
 
     func nodes(_ context: Context) -> [Node] {
