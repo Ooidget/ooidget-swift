@@ -53,7 +53,7 @@ extension Optional: _AppStorageValue where Wrapped: _AppStorageValue {
 
 /// A value kept in the user defaults under a key: read on each use, so that a change made elsewhere shows, and written as
 /// it is set. A view that sets it is drawn again.
-@propertyWrapper @MainActor public struct AppStorage<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct AppStorage<Value>: _LinkedDynamicProperty {
     @MainActor final class Slot {
         var storage: Storage<Int>?
         let read: () -> Value
@@ -125,7 +125,7 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 
 /// A value kept per window, restored with it: here the defaults under a key of its own (there is one window's state).
-@propertyWrapper @MainActor public struct SceneStorage<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct SceneStorage<Value>: _LinkedDynamicProperty {
     private var stored: AppStorage<Value>
     init(stored: AppStorage<Value>) { self.stored = stored }
     public var wrappedValue: Value {
@@ -202,7 +202,7 @@ extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
 // MARK: Gesture state and names
 
 /// State a gesture writes while it goes on, and which goes back to what it began as when the gesture ends.
-@propertyWrapper @MainActor public struct GestureState<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct GestureState<Value>: _LinkedDynamicProperty {
     private let state: State<Value>
     let initial: Value
     public init(wrappedValue: Value) {
@@ -248,7 +248,7 @@ extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
 }
 
 /// Names a namespace views are matched within (`matchedGeometryEffect`).
-@propertyWrapper @MainActor public struct Namespace: DynamicProperty {
+@propertyWrapper @MainActor public struct Namespace: _LinkedDynamicProperty {
     public struct ID: Hashable, Sendable {
         let value: UUID
     }
@@ -262,7 +262,7 @@ extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
 
 /// Which part has the keyboard focus, as a value of the app's: true or false for one field, or the value of the field in
 /// a set (an optional that is nil when none has it).
-@propertyWrapper @MainActor public struct FocusState<Value: Hashable>: DynamicProperty {
+@propertyWrapper @MainActor public struct FocusState<Value: Hashable>: _LinkedDynamicProperty {
     @MainActor public struct Binding {
         let get: () -> Value
         let set: (Value) -> Void
@@ -344,7 +344,7 @@ public struct FocusedValues: Equatable {
 }
 
 /// A value the focused window publishes, read by its menus.
-@propertyWrapper @MainActor public struct FocusedValue<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct FocusedValue<Value>: _LinkedDynamicProperty {
     private let read: @MainActor (FocusedValues) -> Value?
     public init(_ keyPath: KeyPath<FocusedValues, Value?>) { read = { $0[keyPath: keyPath] } }
     public init<K: FocusedValueKey>(_ key: K.Type) where K.Value == Value { read = { $0[key] } }

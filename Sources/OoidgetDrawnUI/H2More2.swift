@@ -96,38 +96,38 @@ extension Capsule {
     public typealias InsetShape = Capsule
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> Capsule { self }
 }
 extension Circle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
     public typealias InsetShape = Circle
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> Circle { self }
 }
 extension Ellipse {
     public typealias InsetShape = Ellipse
     public typealias AnimatableData = EmptyAnimatableData
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> Ellipse { self }
 }
 extension Rectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
     public typealias InsetShape = Rectangle
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> Rectangle { self }
 }
 extension RoundedRectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
     public typealias InsetShape = RoundedRectangle
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> RoundedRectangle { self }
 }
 extension UnevenRoundedRectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
     public typealias InsetShape = UnevenRoundedRectangle
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> UnevenRoundedRectangle { self }
 }
 
 extension ShapeStyle {
@@ -238,7 +238,7 @@ public struct PreferredColorSchemeKey: PreferenceKey {
     }
 }
 
-@propertyWrapper @MainActor public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
+@propertyWrapper @MainActor public struct ScaledMetric<Value: BinaryFloatingPoint>: _LinkedDynamicProperty {
     public var wrappedValue: Value
     public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
     public init(wrappedValue: Value, relativeTo textStyle: Font.TextStyle) { self.wrappedValue = wrappedValue }

@@ -23,7 +23,7 @@ public import OpenCombine
 }
 
 /// An object owned elsewhere, followed: the view is made again when it changes.
-@propertyWrapper @MainActor public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {
+@propertyWrapper @MainActor public struct ObservedObject<ObjectType: ObservableObject>: _LinkedDynamicProperty {
     @dynamicMemberLookup @MainActor public struct Wrapper {
         let object: ObjectType
         public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<ObjectType, Subject>)
@@ -47,7 +47,7 @@ public import OpenCombine
 }
 
 /// An object the view makes once and keeps for as long as its place does, followed.
-@propertyWrapper @MainActor public struct StateObject<ObjectType: ObservableObject>: DynamicProperty {
+@propertyWrapper @MainActor public struct StateObject<ObjectType: ObservableObject>: _LinkedDynamicProperty {
     @MainActor private final class Slot {
         var make: (() -> ObjectType)?
         var object: ObjectType?

@@ -66,13 +66,13 @@ extension AttributedTextFormatting {
     }
 
     /// A definition made of more than one definition.
-    public struct TupleDefinition<Scope: AttributeScope, Definition: AttributedTextFormattingDefinition>:
+    public struct TupleDefinition<Scope: AttributeScope, each Definition: AttributedTextFormattingDefinition>:
         AttributedTextFormattingDefinition
-    where Definition.Scope == Scope {
-        public typealias Body = TupleDefinition<Scope, Definition>
-        let definition: Definition
-        public init(definition: Definition) { self.definition = definition }
-        public var body: TupleDefinition<Scope, Definition> { self }
+    {
+        public typealias Body = TupleDefinition<Scope, repeat each Definition>
+        let definitions: (repeat each Definition)
+        public init(definition: repeat each Definition) { definitions = (repeat each definition) }
+        public var body: TupleDefinition<Scope, repeat each Definition> { self }
     }
 
     /// Combines formatting definitions into a body.
@@ -82,6 +82,13 @@ extension AttributedTextFormatting {
         where T.Scope == Scope {
             definition
         }
+        public static func buildBlock<
+            F: AttributedTextFormattingDefinition, each D: AttributedTextFormattingDefinition
+        >(
+            _ first: F, _ definition: repeat each D
+        ) -> TupleDefinition<F.Scope, F, repeat each D> {
+            TupleDefinition(definition: first, repeat each definition)
+        }
         public static func buildExpression<T: AttributedTextFormattingDefinition>(_ definition: T) -> T
         where T.Scope == Scope {
             definition
@@ -89,6 +96,16 @@ extension AttributedTextFormatting {
         public static func buildIf<T: AttributedTextFormattingDefinition>(_ definition: T?) -> T?
         where T.Scope == Scope {
             definition
+        }
+        public static func buildEither<T: AttributedTextFormattingDefinition, F: AttributedTextFormattingDefinition>(
+            first: T
+        ) -> _ConditionalContent<T, F> where Scope == T.Scope, T.Scope == F.Scope {
+            _ConditionalContent(branch: .first(first))
+        }
+        public static func buildEither<T: AttributedTextFormattingDefinition, F: AttributedTextFormattingDefinition>(
+            second: F
+        ) -> _ConditionalContent<T, F> where Scope == T.Scope, T.Scope == F.Scope {
+            _ConditionalContent(branch: .second(second))
         }
         public static func buildLimitedAvailability<T: AttributedTextFormattingDefinition>(_ definition: T)
             -> AnyDefinition<Scope> where T.Scope == Scope
@@ -193,6 +210,16 @@ extension AttributedTextFormatting {
             hasher.combine(String(describing: values))
         }
     }
+}
+
+extension _ConditionalContent: AttributedTextFormattingDefinition
+where
+    First: AttributedTextFormattingDefinition, Second: AttributedTextFormattingDefinition,
+    First.Scope == Second.Scope
+{
+    public typealias Scope = First.Scope
+    public typealias Body = _ConditionalContent<First, Second>
+    public var body: _ConditionalContent<First, Second> { self }
 }
 
 extension AttributedString {

@@ -86,6 +86,76 @@ private struct IdentifiedValue: Identifiable { let id: Int }
 
 private struct Weight: TextAttribute { let value: Int }
 
+@MainActor private struct CountingDynamicProperty: DynamicProperty {
+    var updates = 0
+    mutating func update() { updates += 1 }
+}
+
+@MainActor private struct PassiveDynamicProperty: DynamicProperty {}
+
+private struct PairDefinition: AttributedTextFormattingDefinition {
+    typealias Scope = AttributeScopes.SwiftUIAttributes
+    typealias Body = AttributedTextFormatting.TupleDefinition<
+        Scope,
+        AttributedTextFormatting.EmptyDefinition<Scope>,
+        AttributedTextFormatting.EmptyDefinition<Scope>
+    >
+    @AttributedTextFormatting.DefinitionBuilder<Scope> var body: Body {
+        AttributedTextFormatting.EmptyDefinition<Scope>()
+        AttributedTextFormatting.EmptyDefinition<Scope>()
+    }
+}
+
+private struct ConditionalDefinition: AttributedTextFormattingDefinition {
+    typealias Scope = AttributeScopes.SwiftUIAttributes
+    let first: Bool
+    @AttributedTextFormatting.DefinitionBuilder<Scope> var body: some AttributedTextFormattingDefinition<Scope> {
+        if first {
+            AttributedTextFormatting.EmptyDefinition<Scope>()
+        } else {
+            AttributedTextFormatting.EmptyDefinition<Scope>()
+        }
+    }
+}
+
+private struct SolidFill: ShapeStyle {
+    typealias Resolved = Never
+    var _color: Color { .red }
+}
+extension SolidFill: View {
+    typealias Body = _ShapeView<Rectangle, SolidFill>
+}
+
+@MainActor private struct CustomMenuStyle: MenuStyle {
+    var _kind: MenuStyleKind { .button }
+    func makeBody(configuration: Configuration) -> some View {
+        VStack {
+            configuration.label
+            Text("menu body")
+        }
+    }
+}
+
+@MainActor private struct CustomToggleStyle: ToggleStyle {
+    var _kind: ToggleKind { .button }
+    func makeBody(configuration: Configuration) -> some View {
+        VStack {
+            configuration.label
+            Text("toggle body")
+        }
+    }
+}
+
+@MainActor private struct CustomPrimitiveButtonStyle: PrimitiveButtonStyle {
+    var _kind: ButtonKind { .borderless }
+    func makeBody(configuration: Configuration) -> some View {
+        VStack {
+            configuration.label
+            Text("button body")
+        }
+    }
+}
+
 @MainActor private struct PreviewStyle: PreviewModifier {
     func body(content: Content, context: Void) -> some View { content }
 }
@@ -2651,6 +2721,129 @@ private struct FormattedField: View {
             container[SelectionAttribute.self] = 5
         }
         #expect(caretSelection.typingAttributes(in: caret)[SelectionAttribute.self] == 5)
+    }
+
+    @Test func dynamicPropertyAndTupleViewDeclarationsWork() throws {
+        var counting = CountingDynamicProperty()
+        counting.update()
+        #expect(counting.updates == 1)
+        var passive = PassiveDynamicProperty()
+        passive.update()
+        let _: any DynamicProperty = counting
+        let _: any DynamicProperty = passive
+        var state = State(wrappedValue: 3)
+        state.update()
+        let _: any DynamicProperty = state
+
+        let tuple = TupleView((Text("A"), Text("B")))
+        let shown = try Driven(VStack { tuple }, size: CGSize(width: 120, height: 80))
+        #expect(shown.texts.contains("A") && shown.texts.contains("B"))
+        #expect(tuple.value.0 is Text && tuple.value.1 is Text)
+        var changed = tuple
+        changed.value = (Text("C"), Text("D"))
+        let changedView = try Driven(VStack { changed }, size: CGSize(width: 120, height: 80))
+        #expect(changedView.texts.contains("C") && changedView.texts.contains("D"))
+        #expect(!changedView.texts.contains("A"))
+    }
+
+    @Test func shapeStyleAndInsettableShapeDeclarationsWork() throws {
+        let style = SolidFill()
+        let body: _ShapeView<Rectangle, SolidFill> = style.body
+        #expect(body.shape.path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).isEmpty == false)
+        #expect(body.style is SolidFill)
+        let explicit = _ShapeView(shape: Rectangle(), style: Color.red)
+        #expect(explicit.style == Color.red)
+        let foreground: _ShapeView<Rectangle, ForegroundStyle> = Rectangle().body
+        #expect(foreground.style is ForegroundStyle)
+        let styled = try Driven(style.frame(width: 30, height: 30), size: CGSize(width: 40, height: 40))
+        let drawn = Drawn.read(styled.host.render().bytes)
+        #expect(drawn.contains { if case .fill = $0 { true } else { false } })
+
+        let rectangle: Rectangle.InsetShape = Rectangle().inset(by: 2)
+        #expect(rectangle is Rectangle)
+        let capsule: Capsule.InsetShape = Capsule().inset(by: 2)
+        #expect(capsule is Capsule)
+        let circle: Circle.InsetShape = Circle().inset(by: 2)
+        #expect(circle is Circle)
+        let ellipse: Ellipse.InsetShape = Ellipse().inset(by: 2)
+        #expect(ellipse is Ellipse)
+        let rounded: RoundedRectangle.InsetShape = RoundedRectangle(cornerRadius: 4).inset(by: 2)
+        #expect(rounded is RoundedRectangle)
+        let uneven: UnevenRoundedRectangle.InsetShape = UnevenRoundedRectangle(topLeadingRadius: 4).inset(by: 2)
+        #expect(uneven is UnevenRoundedRectangle)
+        let border: ButtonBorderShape.InsetShape = ButtonBorderShape.roundedRectangle.inset(by: 2)
+        #expect(border is ButtonBorderShape)
+        let input: TextInputBorderShape.InsetShape = TextInputBorderShape.roundedRectangle.inset(by: 2)
+        #expect(input is TextInputBorderShape)
+        let rotated: RotatedShape<Rectangle>.InsetShape = RotatedShape(shape: Rectangle(), angle: .degrees(10))
+            .inset(by: 2)
+        #expect(rotated is RotatedShape<Rectangle>)
+        let offset: OffsetShape<Circle>.InsetShape = OffsetShape(shape: Circle(), offset: CGSize(width: 2, height: 2))
+            .inset(by: 2)
+        #expect(offset is OffsetShape<Circle>)
+        let relative: ContainerRelativeShape.InsetShape = ContainerRelativeShape().inset(by: 2)
+        #expect(relative is ContainerRelativeShape)
+    }
+
+    @Test func attributedTextFormattingDefinitionBuilderWork() throws {
+        typealias Scope = AttributeScopes.SwiftUIAttributes
+        let empty = AttributedTextFormatting.EmptyDefinition<Scope>()
+        let tuple = AttributedTextFormatting.DefinitionBuilder<Scope>.buildBlock(empty, empty)
+        #expect(type(of: tuple.body) == type(of: tuple))
+        let triple = AttributedTextFormatting.DefinitionBuilder<Scope>.buildBlock(empty, empty, empty)
+        #expect(type(of: triple.body) == type(of: triple))
+        let first:
+            _ConditionalContent<
+                AttributedTextFormatting.EmptyDefinition<Scope>, AttributedTextFormatting.EmptyDefinition<Scope>
+            > = AttributedTextFormatting.DefinitionBuilder<Scope>.buildEither(first: empty)
+        #expect(type(of: first.body) == type(of: first))
+        let second:
+            _ConditionalContent<
+                AttributedTextFormatting.EmptyDefinition<Scope>, AttributedTextFormatting.EmptyDefinition<Scope>
+            > = AttributedTextFormatting.DefinitionBuilder<Scope>.buildEither(second: empty)
+        #expect(type(of: second.body) == type(of: second))
+        let pair = PairDefinition()
+        #expect(type(of: pair.body) == type(of: pair.body.body))
+        let conditional = ConditionalDefinition(first: true)
+        _ = conditional.body
+        _ = ConditionalDefinition(first: false).body
+    }
+
+    @Test func menuToggleAndPrimitiveButtonStyleDeclarationsWork() throws {
+        let menu = CustomMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        let menuView = try Driven(menu, size: CGSize(width: 160, height: 80))
+        #expect(menuView.texts.contains("menu body"))
+
+        let toggleConfiguration = ToggleStyleConfiguration(
+            isOn: .constant(true), label: .init(view: AnyView(Text("ToggleLabel"))))
+        let toggle = CustomToggleStyle().makeBody(configuration: toggleConfiguration)
+        let toggleView = try Driven(toggle, size: CGSize(width: 160, height: 80))
+        #expect(toggleView.texts.contains("toggle body") && toggleView.texts.contains("ToggleLabel"))
+
+        let buttonConfiguration = PrimitiveButtonStyleConfiguration(
+            label: .init(view: AnyView(Text("ButtonLabel"))), role: nil, action: {})
+        let button = CustomPrimitiveButtonStyle().makeBody(configuration: buttonConfiguration)
+        let buttonView = try Driven(button, size: CGSize(width: 160, height: 80))
+        #expect(buttonView.texts.contains("button body") && buttonView.texts.contains("ButtonLabel"))
+
+        let _: EmptyView = DefaultMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        let _: EmptyView = ButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        let _: EmptyView = BorderedButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        let _: EmptyView = BorderlessButtonMenuStyle().makeBody(configuration: MenuStyleConfiguration())
+        let _: EmptyView = DefaultToggleStyle().makeBody(configuration: toggleConfiguration)
+        let _: EmptyView = ButtonToggleStyle().makeBody(configuration: toggleConfiguration)
+        let _: EmptyView = CheckboxToggleStyle().makeBody(configuration: toggleConfiguration)
+        let _: EmptyView = SwitchToggleStyle().makeBody(configuration: toggleConfiguration)
+        let _: EmptyView = DefaultButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = PlainButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = BorderedButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = BorderedProminentButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = BorderlessButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = LinkButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = AccessoryBarButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = AccessoryBarActionButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = GlassButtonStyle().makeBody(configuration: buttonConfiguration)
+        let _: EmptyView = GlassProminentButtonStyle().makeBody(configuration: buttonConfiguration)
     }
 
 }

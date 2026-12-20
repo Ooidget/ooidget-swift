@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-@propertyWrapper @MainActor public struct FocusedBinding<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct FocusedBinding<Value>: _LinkedDynamicProperty {
     let keyPath: KeyPath<FocusedValues, Binding<Value>?>
     public init(_ keyPath: KeyPath<FocusedValues, Binding<Value>?>) { self.keyPath = keyPath }
     public var wrappedValue: Value? {
@@ -18,7 +18,7 @@ import Foundation
     func link(_ context: Context, name: String) {}
 }
 
-@propertyWrapper @MainActor public struct FocusedObject<ObjectType: ObservableObject>: DynamicProperty {
+@propertyWrapper @MainActor public struct FocusedObject<ObjectType: ObservableObject>: _LinkedDynamicProperty {
     @MainActor @dynamicMemberLookup public struct Wrapper {
         let root: ObjectType
         public subscript<T>(dynamicMember keyPath: ReferenceWritableKeyPath<ObjectType, T>) -> Binding<T> {

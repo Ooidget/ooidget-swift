@@ -189,7 +189,7 @@ public struct AccessibilityRotorEntry<T: Hashable>: AccessibilityRotorContent {
 }
 
 /// State that follows which accessibility element has focus.
-@propertyWrapper @MainActor public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
+@propertyWrapper @MainActor public struct AccessibilityFocusState<Value: Hashable>: _LinkedDynamicProperty {
     @MainActor public struct Binding {
         let get: () -> Value
         let set: (Value) -> Void

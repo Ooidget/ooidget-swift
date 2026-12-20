@@ -193,7 +193,7 @@ public struct RotatedShape<Content: Shape>: Animatable, InsettableShape, Sendabl
             .concatenating(CGAffineTransform(translationX: -point.x, y: -point.y))
         return shape.path(in: rect).applying(turn)
     }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> RotatedShape<Content> { self }
 }
 
 /// A shape moved by an offset.
@@ -214,7 +214,7 @@ public struct OffsetShape<Content: Shape>: Animatable, InsettableShape, Sendable
     public func path(in rect: CGRect) -> Path {
         shape.path(in: rect).applying(CGAffineTransform(translationX: offset.width, y: offset.height))
     }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> OffsetShape<Content> { self }
 }
 
 /// A shape scaled about an anchor.
@@ -360,7 +360,7 @@ public struct ContainerRelativeShape: Animatable, InsettableShape, Sendable {
     public var _continuousCorners: Bool { true }
     public init() {}
     public func path(in rect: CGRect) -> Path { RoundedRectangle(cornerRadius: 8).path(in: rect) }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> ContainerRelativeShape { self }
 }
 
 /// How a shape paints.

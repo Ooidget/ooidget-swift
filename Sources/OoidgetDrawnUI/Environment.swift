@@ -256,7 +256,7 @@ public protocol EnvironmentKey {
 /// The kind of container a view is in, which decides how some controls look.
 enum Place { case plain, form, sidebar, list, toolbar }
 
-@propertyWrapper @MainActor public struct Environment<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct Environment<Value>: _LinkedDynamicProperty {
     @MainActor final class Slot {
         var values = EnvironmentValues()
     }

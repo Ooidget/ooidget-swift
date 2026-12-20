@@ -15,15 +15,38 @@ public protocol Shape: Sendable, View {
 }
 
 extension Shape {
-    public var body: _ShapeView<Self> { _ShapeView(shape: self) }
+    public var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle()) }
 }
 
-public protocol InsettableShape: Shape {}
+public protocol InsettableShape: Shape {
+    associatedtype InsetShape: InsettableShape
+    func inset(by amount: CGFloat) -> Self.InsetShape
+}
 
-/// A shape as a view: filled with what the environment says, as large as it is offered.
-public struct _ShapeView<S: Shape>: Primitive {
-    let shape: S
-    func nodes(_ context: Context) -> [Node] { [ShapeNode.filled(shape, nil, context)] }
+/// A shape as a view: filled with the style it is given, as large as it is offered.
+public struct _ShapeView<Content: Shape, Style: ShapeStyle>: Primitive {
+    public typealias Body = Never
+    public var shape: Content
+    public var style: Style
+    public var fillStyle: FillStyle
+
+    public init(shape: Content, style: Style, fillStyle: FillStyle = FillStyle()) {
+        self.shape = shape
+        self.style = style
+        self.fillStyle = fillStyle
+    }
+    func nodes(_ context: Context) -> [Node] {
+        if Style.self == ForegroundStyle.self {
+            return [ShapeNode.filled(shape, nil, context)]
+        }
+        return [ShapeNode.filled(shape, AnyShapeStyle(style), context)]
+    }
+}
+
+extension ShapeStyle where Self: View, Self.Body == _ShapeView<Rectangle, Self> {
+    public var body: _ShapeView<Rectangle, Self> {
+        _ShapeView(shape: Rectangle(), style: self)
+    }
 }
 
 public struct Rectangle: InsettableShape {

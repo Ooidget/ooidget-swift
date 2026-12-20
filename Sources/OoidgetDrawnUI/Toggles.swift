@@ -7,25 +7,27 @@ extension _RGBA {
 }
 
 public enum ToggleKind: Sendable { case automatic, checkbox, button, `switch` }
-public protocol ToggleStyle {
+@MainActor @preconcurrency public protocol ToggleStyle {
+    associatedtype Body: View
     typealias Configuration = ToggleStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
     var _kind: ToggleKind { get }
 }
 public struct ButtonToggleStyle: ToggleStyle {
     public init() {}
     public var _kind: ToggleKind { .button }
-    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> EmptyView { EmptyView() }
 }
 public struct CheckboxToggleStyle: ToggleStyle {
     public init() {}
     public var _kind: ToggleKind { .checkbox }
-    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> EmptyView { EmptyView() }
 }
 public struct SwitchToggleStyle: ToggleStyle {
     public init() {}
     public init(tint: Color) {}
     public var _kind: ToggleKind { .switch }
-    public func makeBody(configuration: ToggleStyleConfiguration) -> some View { EmptyView() }
+    public func makeBody(configuration: ToggleStyleConfiguration) -> EmptyView { EmptyView() }
 }
 extension ToggleStyle where Self == ButtonToggleStyle {
     public static var button: ButtonToggleStyle { .init() }

@@ -583,7 +583,7 @@ extension String {
 
     func link(_ value: Any, _ context: Context) {
         for field in Mirror(reflecting: value).children {
-            (field.value as? any DynamicProperty)?.link(context, name: field.label ?? "")
+            (field.value as? any _LinkedDynamicProperty)?.link(context, name: field.label ?? "")
         }
     }
 

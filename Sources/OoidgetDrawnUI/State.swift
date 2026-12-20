@@ -1,7 +1,15 @@
 public import Observation
 
-/// A property wrapper of a view that is tied to the host's storage before the view's body is read.
-@MainActor protocol DynamicProperty {
+/// A property wrapper of a view.
+@MainActor public protocol DynamicProperty {
+    mutating func update()
+}
+extension DynamicProperty {
+    public mutating func update() {}
+}
+
+/// A property wrapper of this module's, which the host ties to its storage before the view's body is read.
+@MainActor protocol _LinkedDynamicProperty: DynamicProperty {
     func link(_ context: Context, name: String)
 }
 
@@ -26,7 +34,7 @@ extension Equatable {
     fileprivate func isEqual(_ other: Any) -> Bool { other as? Self == self }
 }
 
-@propertyWrapper @MainActor public struct State<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct State<Value>: _LinkedDynamicProperty {
     /// Shared by the copies of one view value, so that linking a copy (a mirror's) links them all.
     @MainActor final class Slot {
         var local: Value

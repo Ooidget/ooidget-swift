@@ -25,41 +25,48 @@ extension Primitive {
     public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
     // (Apple's own shape: one overload for each count to ten. A pack of any length is far slower to solve in a long body)
     public static func buildBlock<C0: View, C1: View>(_ c0: C0, _ c1: C1) -> TupleView<(C0, C1)> {
-        TupleView([c0, c1])
+        TupleView((c0, c1), parts: [c0, c1])
     }
     public static func buildBlock<C0: View, C1: View, C2: View>(_ c0: C0, _ c1: C1, _ c2: C2) -> TupleView<(C0, C1, C2)>
-    { TupleView([c0, c1, c2]) }
+    { TupleView((c0, c1, c2), parts: [c0, c1, c2]) }
     public static func buildBlock<C0: View, C1: View, C2: View, C3: View>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3)
         -> TupleView<(C0, C1, C2, C3)>
-    { TupleView([c0, c1, c2, c3]) }
+    { TupleView((c0, c1, c2, c3), parts: [c0, c1, c2, c3]) }
     public static func buildBlock<C0: View, C1: View, C2: View, C3: View, C4: View>(
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4
-    ) -> TupleView<(C0, C1, C2, C3, C4)> { TupleView([c0, c1, c2, c3, c4]) }
+    ) -> TupleView<(C0, C1, C2, C3, C4)> { TupleView((c0, c1, c2, c3, c4), parts: [c0, c1, c2, c3, c4]) }
     public static func buildBlock<C0: View, C1: View, C2: View, C3: View, C4: View, C5: View>(
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5
-    ) -> TupleView<(C0, C1, C2, C3, C4, C5)> { TupleView([c0, c1, c2, c3, c4, c5]) }
+    ) -> TupleView<(C0, C1, C2, C3, C4, C5)> { TupleView((c0, c1, c2, c3, c4, c5), parts: [c0, c1, c2, c3, c4, c5]) }
     public static func buildBlock<C0: View, C1: View, C2: View, C3: View, C4: View, C5: View, C6: View>(
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6
-    ) -> TupleView<(C0, C1, C2, C3, C4, C5, C6)> { TupleView([c0, c1, c2, c3, c4, c5, c6]) }
+    ) -> TupleView<(C0, C1, C2, C3, C4, C5, C6)> {
+        TupleView((c0, c1, c2, c3, c4, c5, c6), parts: [c0, c1, c2, c3, c4, c5, c6])
+    }
     public static func buildBlock<C0: View, C1: View, C2: View, C3: View, C4: View, C5: View, C6: View, C7: View>(
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7
-    ) -> TupleView<(C0, C1, C2, C3, C4, C5, C6, C7)> { TupleView([c0, c1, c2, c3, c4, c5, c6, c7]) }
+    ) -> TupleView<(C0, C1, C2, C3, C4, C5, C6, C7)> {
+        TupleView((c0, c1, c2, c3, c4, c5, c6, c7), parts: [c0, c1, c2, c3, c4, c5, c6, c7])
+    }
     public static func buildBlock<
         C0: View, C1: View, C2: View, C3: View, C4: View, C5: View, C6: View, C7: View, C8: View
     >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8) -> TupleView<
         (C0, C1, C2, C3, C4, C5, C6, C7, C8)
-    > { TupleView([c0, c1, c2, c3, c4, c5, c6, c7, c8]) }
+    > { TupleView((c0, c1, c2, c3, c4, c5, c6, c7, c8), parts: [c0, c1, c2, c3, c4, c5, c6, c7, c8]) }
     public static func buildBlock<
         C0: View, C1: View, C2: View, C3: View, C4: View, C5: View, C6: View, C7: View, C8: View, C9: View
     >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9) -> TupleView<
         (C0, C1, C2, C3, C4, C5, C6, C7, C8, C9)
-    > { TupleView([c0, c1, c2, c3, c4, c5, c6, c7, c8, c9]) }
+    > {
+        TupleView(
+            (c0, c1, c2, c3, c4, c5, c6, c7, c8, c9), parts: [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9])
+    }
     public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<
         (repeat each Content)
     > {
         var parts: [any View] = []
         for part in repeat each content { parts.append(part) }
-        return TupleView(parts)
+        return TupleView((repeat each content), parts: parts)
     }
     public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
     public static func buildEither<First: View, Second: View>(first: First) -> _ConditionalContent<First, Second> {
@@ -72,10 +79,23 @@ extension Primitive {
 
 /// Several views in a row of a builder; its container lays them out.
 public struct TupleView<T>: Primitive {
-    let parts: [any View]
-    init(_ parts: [any View]) { self.parts = parts }
+    public var value: T {
+        didSet { parts = nil }
+    }
+    /// The views of a builder's block, in order where it made them; nil for a value made directly.
+    var parts: [any View]?
+
+    public init(_ value: T) {
+        self.value = value
+        parts = nil
+    }
+    init(_ value: T, parts: [any View]) {
+        self.value = value
+        self.parts = parts
+    }
     func nodes(_ context: Context) -> [Node] {
-        parts.enumerated().flatMap { context.child("\($0.offset)").resolve($0.element) }
+        let views = parts ?? Mirror(reflecting: value).children.compactMap { $0.value as? any View }
+        return views.enumerated().flatMap { context.child("\($0.offset)").resolve($0.element) }
     }
 }
 

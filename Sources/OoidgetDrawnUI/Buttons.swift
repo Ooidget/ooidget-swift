@@ -38,12 +38,14 @@ public struct KeyboardShortcut: Sendable, Equatable, Hashable {
 /// The buttons the system draws.
 public enum ButtonKind: Sendable { case automatic, bordered, prominent, borderless, plain }
 
-public protocol PrimitiveButtonStyle {
+@MainActor @preconcurrency public protocol PrimitiveButtonStyle {
+    associatedtype Body: View
     typealias Configuration = PrimitiveButtonStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
     var _kind: ButtonKind { get }
 }
 public struct DefaultButtonStyle: PrimitiveButtonStyle {
-    public init() {}
+    nonisolated public init() {}
     public var _kind: ButtonKind { .automatic }
 }
 public struct BorderedButtonStyle: PrimitiveButtonStyle {
@@ -125,7 +127,7 @@ public struct ButtonBorderShape: Equatable, Sendable, InsettableShape, Animatabl
         default: RoundedRectangle(cornerRadius: _cornerRadius).path(in: rect)
         }
     }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> ButtonBorderShape { self }
 }
 
 extension View {

@@ -40,7 +40,7 @@ public struct TextInputBorderShape: Animatable, Equatable, InsettableShape, Send
         default: RoundedRectangle(cornerRadius: 6).path(in: rect)
         }
     }
-    public func inset(by amount: CGFloat) -> some InsettableShape { self }
+    public func inset(by amount: CGFloat) -> TextInputBorderShape { self }
 }
 
 /// A text as a renderer measures it.

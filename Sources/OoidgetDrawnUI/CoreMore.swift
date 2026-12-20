@@ -125,7 +125,7 @@ public struct PreviewDevice: ExpressibleByExtendedGraphemeClusterLiteral, Expres
 public enum PreviewPlatform: Equatable, Hashable, Sendable { case iOS, macOS, tvOS, watchOS }
 
 /// A state that is created the first time it is read.
-@propertyWrapper @MainActor public struct LazyState<Value>: DynamicProperty {
+@propertyWrapper @MainActor public struct LazyState<Value>: _LinkedDynamicProperty {
     public enum Storage {
         case thunk(() -> Value)
         case value(Value)
@@ -155,7 +155,7 @@ public enum PreviewPlatform: Equatable, Hashable, Sendable { case iOS, macOS, tv
 }
 
 /// An object supplied by an ancestor view.
-@propertyWrapper @MainActor public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty {
+@propertyWrapper @MainActor public struct EnvironmentObject<ObjectType: ObservableObject>: _LinkedDynamicProperty {
     public struct Wrapper {}
     public init() {}
     public var wrappedValue: ObjectType { fatalError("EnvironmentObject has no object in this environment") }

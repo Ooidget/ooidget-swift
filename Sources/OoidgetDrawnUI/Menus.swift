@@ -1,8 +1,10 @@
 import Foundation
 
 public enum MenuStyleKind: Sendable { case automatic, button, borderlessButton }
-public protocol MenuStyle {
+@MainActor @preconcurrency public protocol MenuStyle {
+    associatedtype Body: View
     typealias Configuration = MenuStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
     var _kind: MenuStyleKind { get }
 }
 public struct ButtonMenuStyle: MenuStyle {
