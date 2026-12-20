@@ -60,6 +60,7 @@ public struct UnitPoint: Sendable {
 
 /// Something a view may be painted with.
 public protocol ShapeStyle: Sendable {
+    associatedtype Resolved
     /// The colour it comes to (a gradient's first).
     var _color: Color { get }
     var _gradient: _Gradient? { get }
@@ -213,6 +214,7 @@ extension ShapeStyle where Self == TintShapeStyle {
 /// A material: what is under a shape filled with it shows through, blurred and tinted. Where only a color can go
 /// (words, a line) it is the window's, as much of it as the material hides.
 public struct Material: ShapeStyle {
+    public typealias Resolved = Never
     let kind: _MaterialKind
     init(_ kind: _MaterialKind) { self.kind = kind }
     public var _color: Color {

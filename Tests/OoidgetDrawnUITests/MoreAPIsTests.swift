@@ -1,5 +1,6 @@
 import Combine
 import CoreData
+import CoreTransferable
 import DeveloperToolsSupport
 import Foundation
 import Observation
@@ -1992,6 +1993,67 @@ private struct FormattedField: View {
         var animationEntries = animationSchedule.entries(from: Date(), mode: .normal)
         #expect(animationEntries.next() != nil)
         _ = WiggleSymbolEffect().custom(angle: .degrees(5))
+    }
+
+    @Test func h2DrawingAndShapeDeclarationsWork() throws {
+        let angle = Angle(degrees: 30)
+        let data = try JSONEncoder().encode(angle)
+        let decoded = try JSONDecoder().decode(Angle.self, from: data)
+        #expect(abs(decoded.degrees - 30) < 0.0001)
+        var animatableAngle = angle
+        animatableAngle.animatableData += 1
+        #expect(abs(animatableAngle.radians - (angle.radians + 1)) < 0.0001)
+        var stroke = StrokeStyle(lineWidth: 1, miterLimit: 10, dashPhase: 0)
+        stroke.animatableData = AnimatablePair(2, AnimatablePair(12, 3))
+        #expect(stroke.lineWidth == 2 && stroke.miterLimit == 12 && stroke.dashPhase == 3)
+        var radii = RectangleCornerRadii(topLeading: 1, bottomLeading: 2, bottomTrailing: 3, topTrailing: 4)
+        #expect(radii[.topLeading] == 1 && radii[.bottomTrailing] == 3)
+        radii.animatableData = radii.animatableData
+        let rounded = RoundedRectangle(cornerRadius: 4)
+        var animatableRounded = rounded
+        animatableRounded.animatableData = CGSize(width: 8, height: 8).animatableData
+        #expect(animatableRounded.cornerSize == CGSize(width: 8, height: 8))
+        _ = rounded.corners(in: CGSize(width: 10, height: 10))
+        _ = rounded.inset(by: 2)
+        var uneven = UnevenRoundedRectangle(cornerRadii: radii)
+        uneven.animatableData = radii.animatableData
+        #expect(uneven.cornerRadii == radii)
+        _ = uneven.corners(in: nil)
+        _ = uneven.inset(by: 1)
+        _ = Capsule().corners(in: CGSize(width: 10, height: 10))
+        _ = Circle().corners(in: nil)
+        _ = Ellipse().inset(by: 1)
+        _ = Rectangle().corners(in: nil)
+        _ = Capsule.Corners()
+        let group = Group(Text("One")) { subviews in
+            Text("Count \(subviews.count)")
+        }
+        let _: any View = group
+        struct Effect: GeometryEffect {
+            var animatableData: CGFloat = 0
+            func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform() }
+        }
+        let effect = Effect()
+        _ = effect.effectValue(size: CGSize(width: 10, height: 10))
+        _ = effect.ignoredByLayout()
+        let horizontal = HorizontalEdge.Set(.leading)
+        let vertical = VerticalEdge.Set(.top)
+        #expect(horizontal.contains(.leading) && vertical.contains(.top))
+        let _: any TransferRepresentation = Color.transferRepresentation
+        let _: any TransferRepresentation = Image.transferRepresentation
+        _ = Image(ImageResource(name: "star"))
+        _ = Image(decorative: "star", variableValue: 0.5)
+        #expect(ColorScheme.allCases == [.light, .dark])
+        let variant = SymbolVariants.fill.circle.square.rectangle.slash
+        #expect(variant.contains(.fill))
+        _ = OverlayArrangementViewStyle().axes([.horizontal])
+        var scheme: ColorScheme?
+        PreferredColorSchemeKey.reduce(value: &scheme) { .dark }
+        #expect(scheme == .dark)
+        let metric = ScaledMetric(wrappedValue: 12.0)
+        #expect(metric.wrappedValue == 12.0)
+        let _: HierarchicalShapeStyleModifier<Color> = HierarchicalShapeStyleModifier(.red)
+        _ = Color.red.resolve(in: EnvironmentValues())
     }
 
 }
