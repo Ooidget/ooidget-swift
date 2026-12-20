@@ -106,4 +106,52 @@ private struct ValueDocument: FileDocument {
         expanded = false
         #expect(!expanded)
     }
+    @Test func tabContentModifiersAndDocumentTypesWork() async throws {
+        struct Tabs: View {
+            @State private var picked = 1
+            var body: some View {
+                TabView(selection: $picked) {
+                    Tab("One", systemImage: "circle", value: 1) { Text("one page") }
+                        .badge(3)
+                        .accessibilityLabel("First tab")
+                        .help("Opens one")
+                        .customizationID("one")
+                        .tabPlacement(.pinned)
+                        .hidden(false)
+                        .disabled(false)
+                        .contextMenu { Button("Close") {} }
+                    Tab("Two", systemImage: "circle", value: 2) { Text("two page") }
+                        .badge("new")
+                        .defaultVisibility(.automatic, for: .automatic)
+                        .springLoadingBehavior(.enabled)
+                        .swipeActions { Button("Delete") {} }
+                }
+            }
+        }
+        let view = try Driven(Tabs(), size: CGSize(width: 420, height: 300))
+        #expect(view.texts.contains("one page") && view.frame.lines.map(\.words).contains("One"))
+        // (the newer document model's value types and the reader and writer over a file wrapper)
+        let source = DocumentCreationSource(id: "template")
+        let context = DocumentCreationContext(creationSource: source)
+        #expect(context.creationSource == source && !context.description.isEmpty)
+        let read = DocumentReadConfiguration(contentType: .plainText)
+        let write = DocumentWriteConfiguration(contentType: .plainText)
+        #expect(read != DocumentReadConfiguration(contentType: .data) && write.contentType == .plainText)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("note.txt")
+        let writer = FileWrapperDocumentWriter<String>(write) { snapshot, _ in
+            FileWrapper(data: Data(snapshot.utf8))
+        }
+        try await writer.write(snapshot: "hello", to: file, previous: nil, progress: Subprogress())
+        let reader = FileWrapperDocumentReader<String>(read) { wrapper in
+            String(decoding: wrapper.data, as: UTF8.self)
+        }
+        #expect(try await reader.read(from: file, progress: Subprogress()) == "hello")
+        let configuration = URLDocumentConfiguration(fileURL: file, lastContentModificationDate: nil)
+        _ = configuration.makeFileCoordinator()
+        #expect(configuration.fileURL == file && configuration == configuration)
+    }
+
 }

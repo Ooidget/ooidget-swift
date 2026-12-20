@@ -15,6 +15,7 @@ public struct AnyTabContent<TabValue: Hashable>: Primitive, TabContent {
     let views: [AnyView]
     public init<C: TabContent>(_ content: C) where C.TabValue == TabValue { views = [AnyView(content)] }
     init(views: [AnyView]) { self.views = views }
+    init(erasing view: AnyView) { views = [view] }
     func nodes(_ context: Context) -> [Node] {
         views.enumerated().flatMap { context.child("\($0.offset)").resolve($0.element) }
     }
