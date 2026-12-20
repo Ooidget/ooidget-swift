@@ -44,12 +44,21 @@ public struct SymbolEffectOptions: Sendable {
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
+    let literal: Character?
     /// A character's key, as the host numbers it (a mark's code is not its character's).
     public init(_ character: Character) {
         code = _MacKeys.host(typing: character) ?? 0
+        literal = character
     }
     public init(extendedGraphemeClusterLiteral value: Character) { self.init(value) }
-    init(code: Int) { self.code = code }
+    init(code: Int) {
+        self.code = code
+        literal = nil
+    }
+    public var character: Character { literal ?? "?" }
+    public static let clear = KeyEquivalent(code: 0)
+    public static func == (a: KeyEquivalent, b: KeyEquivalent) -> Bool { a.code == b.code }
+    public func hash(into hasher: inout Hasher) { hasher.combine(code) }
     public static let escape = KeyEquivalent(code: VirtualKey.escape)
     public static let `return` = KeyEquivalent(code: VirtualKey.enter)
     public static let tab = KeyEquivalent(code: VirtualKey.tab)
@@ -73,6 +82,12 @@ public struct EventModifiers: OptionSet, Hashable, Sendable {
     public static let control = EventModifiers(rawValue: 2)
     public static let option = EventModifiers(rawValue: 4)
     public static let command = EventModifiers(rawValue: 8)
+    public static let capsLock = EventModifiers(rawValue: 16)
+    public static let numericPad = EventModifiers(rawValue: 32)
+    public static let function = EventModifiers(rawValue: 64)
+    public static let all: EventModifiers = [
+        .capsLock, .shift, .control, .option, .command, .numericPad, .function,
+    ]
 }
 
 public struct KeyPress: Sendable {

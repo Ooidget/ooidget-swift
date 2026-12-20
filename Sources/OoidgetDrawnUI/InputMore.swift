@@ -1,5 +1,7 @@
 import Foundation
+import OoidgetAppKit
 import OoidgetCoreGraphics
+import Spatial
 
 /// What parts of a view respond to a pointer.
 public struct ContentShapeKinds: OptionSet, Sendable {
@@ -52,15 +54,19 @@ public struct DragSession: Identifiable {
     public struct ID: Equatable, Hashable, Sendable {
         let value: Int
         public init(value: Int = 0) { self.value = value }
+        public var debugDescription: String { "DragSession.ID(\(value))" }
+        public func matches(_ dragSession: NSDraggingSession) -> Bool { false }
     }
     public enum Phase: Equatable, Hashable, Sendable {
         case initial, active, dataTransferCompleted
+        case ending(DropOperation)
         case ended(DropOperation)
         public var description: String { String(describing: self) }
     }
     public var id: ID
     public var location: CGPoint = .zero
     public var phase: Phase = .initial
+    public var draggedItemIndex: Int = 0
     public init(id: ID = ID(value: 0)) { self.id = id }
     public func draggedItemIDs<T: Hashable>(for type: T.Type) -> [T] { [] }
 }
@@ -70,8 +76,12 @@ public struct DropSession: Identifiable {
     public struct ID: Equatable, Hashable, Sendable {
         let value: Int
         public init(value: Int = 0) { self.value = value }
+        public var description: String { "DropSession.ID(\(value))" }
+        public func matches(_ dropSession: NSDraggingSession) -> Bool { false }
     }
-    public struct LocalSession {}
+    public struct LocalSession {
+        public func draggedItemIDs<ItemID: Hashable>(for type: ItemID.Type) -> [ItemID] { [] }
+    }
     public enum Phase: Equatable, Hashable, Sendable {
         case entering, active, exiting, dataTransferCompleted
         case ended(DropOperation)
@@ -109,12 +119,24 @@ public struct DragConfiguration {
     public struct OperationsWithinApp {
         public var allowMove = true
         public var allowDelete = false
+        public var allowAlias = false
         public init() {}
+        public init(allowCopy: Bool = true, allowMove: Bool = false, allowDelete: Bool = false) {
+            self.allowMove = allowMove
+            self.allowDelete = allowDelete
+        }
+        public init(allowMove: Bool = false) { self.allowMove = allowMove }
     }
     public struct OperationsOutsideApp {
         public var allowMove = true
         public var allowDelete = false
+        public var allowAlias = false
         public init() {}
+        public init(allowCopy: Bool = true, allowMove: Bool = false, allowDelete: Bool = false) {
+            self.allowMove = allowMove
+            self.allowDelete = allowDelete
+        }
+        public init(allowCopy: Bool = true) {}
     }
     public var operationsWithinApp = OperationsWithinApp()
     public var operationsOutsideApp = OperationsOutsideApp()
@@ -234,8 +256,13 @@ public struct SpatialEventCollection: Collection, Equatable {
             let value: Int
             public init(value: Int = 0) { self.value = value }
         }
-        public struct InputDevicePose: Equatable, Hashable, Sendable {}
-        public enum Kind: Equatable, Hashable, Sendable { case touch, pencil, pointer }
+        public struct InputDevicePose: Equatable, Hashable, Sendable {
+            public var altitude: Angle = .zero
+            public var azimuth: Angle = .zero
+            public var pose3D = Pose3D()
+            public init() {}
+        }
+        public enum Kind: Equatable, Hashable, Sendable { case touch, pencil, pointer, directPinch, indirectPinch }
         public enum Phase: Equatable, Hashable, Sendable { case active, ended, cancelled }
         public var id = ID(value: 0)
         public var kind = Kind.touch
@@ -245,6 +272,7 @@ public struct SpatialEventCollection: Collection, Equatable {
         public var modifierKeys = EventModifiers()
         public var chirality: Chirality?
         public var inputDevicePose: InputDevicePose?
+        public var selectionRay: Ray3D?
     }
     public struct Index: Comparable, Equatable {
         let value: Int

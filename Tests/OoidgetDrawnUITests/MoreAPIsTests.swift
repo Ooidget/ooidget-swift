@@ -4,6 +4,7 @@ import OoidgetAppKit
 import OoidgetCoreGraphics
 import OoidgetKit
 import OoidgetUTType
+import Spatial
 import Testing
 
 @testable import OoidgetDrawnUI
@@ -1020,7 +1021,7 @@ private struct FormattedField: View {
         _ = PencilSqueezeGesturePhase.cancelled
         #expect(PencilDoubleTapGestureValue().hoverPose == hover)
         _ = TouchBar { Text("Bar") }
-        let _: TouchBarItemPresence = .optional
+        let _: TouchBarItemPresence = .optional("id")
         let _: DefaultFocusEvaluationPriority = .automatic
         let trigger = 1
         let view = Text("Input").contentShape(ContentShapeKinds.interaction, Rectangle(), eoFill: true)
@@ -1053,7 +1054,7 @@ private struct FormattedField: View {
             .simultaneousGesture(TapGesture(), including: .all).simultaneousGesture(TapGesture(), isEnabled: true)
             .highPriorityGesture(TapGesture(), including: .all).highPriorityGesture(TapGesture(), isEnabled: true)
             .touchBar { Text("Bar") }.touchBar(TouchBar { Text("Bar") })
-            .touchBarCustomizationLabel(Text("Label")).touchBarItemPresence(.optional)
+            .touchBarCustomizationLabel(Text("Label")).touchBarItemPresence(.optional("id"))
             .touchBarItemPrincipal(true)
         _ = view
         let driven = try Driven(
@@ -1436,6 +1437,65 @@ private struct FormattedField: View {
         let tree = List(nodes, id: \.id, children: \Node.children) { Text($0.name) }
         let treeDriven = try Driven(tree, size: CGSize(width: 240, height: 120))
         #expect(treeDriven.texts.contains("Root"))
+    }
+
+    @Test func gesturesKeyframesAndInputTypesWork() throws {
+        let longPress = LongPressGesture(minimumDuration: 1, maximumDistance: 5, inputKinds: .all)
+        #expect(longPress.minimumDuration == 1 && longPress.maximumDistance == 5)
+        let magnify = MagnifyGesture(minimumScaleDelta: 0.1, inputKinds: .all)
+        let rotate = RotateGesture(minimumAngleDelta: .degrees(5), inputKinds: .all)
+        #expect(magnify.minimumScaleDelta == 0.1 && rotate.minimumAngleDelta == .degrees(5))
+        let magnification = MagnificationGesture(minimumScaleDelta: 0.2)
+        let rotation = RotationGesture(minimumAngleDelta: .degrees(2))
+        #expect(magnification.minimumScaleDelta == 0.2 && rotation.minimumAngleDelta == .degrees(2))
+        let tap = SpatialTapGesture(count: 2, coordinateSpace: LocalCoordinateSpace())
+        let spatialTap = SpatialTapGesture(count: 1, coordinateSpace: LocalCoordinateSpace())
+        #expect(tap.count == 2 && spatialTap.coordinateSpace == .local)
+        let spatial = SpatialEventGesture(coordinateSpace: LocalCoordinateSpace())
+        #expect(spatial.coordinateSpace == .local)
+        let any = AnyGesture(TapGesture())
+        let exclusive = ExclusiveGesture(LongPressGesture(), LongPressGesture())
+        let sequence = SequenceGesture(LongPressGesture(), LongPressGesture())
+        let simultaneous = SimultaneousGesture(LongPressGesture(), LongPressGesture())
+        let mapped = longPress.map { $0 ? 1 : 0 }
+        let modified = longPress.modifiers(.shift)
+        let ended: _EndedGesture<LongPressGesture> = longPress.onEnded { _ in }
+        let changed: _ChangedGesture<DragGesture> = DragGesture().onChanged { _ in }
+        _ = (any, exclusive, sequence, simultaneous, mapped, modified, ended, changed)
+        let value = ExclusiveGesture<LongPressGesture, LongPressGesture>.Value.second(true)
+        #expect(value == .second(true))
+        let sequenceValue = SequenceGesture<LongPressGesture, LongPressGesture>.Value.second(true, false)
+        #expect(sequenceValue == .second(true, false))
+        var simultaneousValue = SimultaneousGesture<LongPressGesture, LongPressGesture>.Value(
+            first: true, second: false)
+        simultaneousValue.second = false
+        #expect(simultaneousValue.second == false && simultaneousValue.hashValue == simultaneousValue.hashValue)
+        let paste = PasteButton(supportedContentTypes: [.plainText]) { _ in }
+        let validated = PasteButton(
+            supportedContentTypes: [.plainText], validator: { _ in "payload" }, payloadAction: { _ in })
+        let typed = PasteButton(payloadType: String.self) { _ in }
+        let legacy = PasteButton(supportedTypes: ["public.text"]) { _ in }
+        _ = (paste, validated, typed, legacy)
+        #expect(EventModifiers.all.contains(.capsLock) && EventModifiers.all.contains(.function))
+        #expect(KeyEquivalent("a").character == "a" && KeyEquivalent.clear == KeyEquivalent(code: 0))
+        let within = DragConfiguration.OperationsWithinApp(allowCopy: true, allowMove: true, allowDelete: false)
+        let outside = DragConfiguration.OperationsOutsideApp(allowCopy: true, allowMove: true, allowDelete: false)
+        #expect(within.allowMove && !within.allowDelete && !within.allowAlias && outside.allowMove)
+        #expect(DragSession.ID(value: 1).debugDescription.contains("1"))
+        #expect(DropSession.ID(value: 2).description.contains("2"))
+        #expect(DropSession.LocalSession().draggedItemIDs(for: String.self).isEmpty)
+        var event = SpatialEventCollection.Event()
+        event.kind = .indirectPinch
+        var pose = SpatialEventCollection.Event.InputDevicePose()
+        pose.altitude = .degrees(10)
+        pose.azimuth = .degrees(20)
+        pose.pose3D = Pose3D()
+        event.inputDevicePose = pose
+        event.selectionRay = Ray3D()
+        #expect(event.inputDevicePose?.altitude == .degrees(10))
+        _ = TouchBar(id: "bar") { Text("Bar") }
+        _ = TouchBarItemPresence.required("bar")
+        #expect(PencilSqueezeGesturePhase.failed == .failed)
     }
 
 }

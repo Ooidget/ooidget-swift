@@ -58,10 +58,16 @@ public enum PencilSqueezeGesturePhase: Equatable, Sendable {
     case active(PencilSqueezeGestureValue)
     case ended(PencilSqueezeGestureValue)
     case cancelled
+    case failed
 }
-public enum TouchBarItemPresence: Sendable { case `default`, optional, required }
+public enum TouchBarItemPresence: Sendable {
+    case `default`(String)
+    case optional(String)
+    case required(String)
+}
 public struct TouchBar<Content: View> {
     public init(@ViewBuilder content: () -> Content) {}
+    public init(id: String, @ViewBuilder content: () -> Content) {}
 }
 
 extension View {

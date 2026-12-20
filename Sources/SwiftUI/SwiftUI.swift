@@ -5,3 +5,4 @@
 // SwiftUI under Apple's name over the draw-list engine (README.md, "Adapters"), with AppKit, as on a Mac.
 @_exported import OoidgetAppKit
 @_exported import OoidgetDrawnUI
+@_exported import Spatial

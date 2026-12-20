@@ -270,6 +270,7 @@ extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
             get { get() }
             nonmutating set { set(newValue) }
         }
+        public var projectedValue: Binding { self }
     }
     private let state: State<Value>
 
@@ -333,7 +334,8 @@ public protocol FocusedValueKey {
     associatedtype Value
 }
 
-public struct FocusedValues {
+public struct FocusedValues: Equatable {
+    public static func == (a: FocusedValues, b: FocusedValues) -> Bool { true }
     var values: [ObjectIdentifier: Any] = [:]
     public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? {
         get { values[ObjectIdentifier(key)] as? K.Value }

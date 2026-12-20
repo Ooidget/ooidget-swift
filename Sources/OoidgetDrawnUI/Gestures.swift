@@ -11,18 +11,29 @@ import OoidgetAppKit
 
 @MainActor public protocol Gesture {
     associatedtype Value
+    associatedtype Body: Gesture = Never
+    var body: Body { get }
     func _install(_ target: GestureTarget, _ memory: GestureMemory)
+}
+extension Gesture where Body == Never {
+    public var body: Never { fatalError("Never has no gesture body") }
+}
+extension Never: Gesture {
+    public typealias Value = Never
+    public func _install(_ target: GestureTarget, _ memory: GestureMemory) {}
 }
 
 /// What a gesture keeps from one frame to the next (the views are made again each frame).
 @MainActor public final class GestureMemory {
     var taps = 0
     var lastTap = Date.distantPast
+    var longPresses = 0
     nonisolated init() {}
 }
 
 /// A drag: the pointer pressed on the view and moved.
 public struct DragGesture: Gesture {
+    public typealias Body = Never
     public struct Value: Equatable, Sendable {
         public var time: Date
         public var location: CGPoint
@@ -30,9 +41,11 @@ public struct DragGesture: Gesture {
         public var translation: CGSize {
             CGSize(width: location.x - startLocation.x, height: location.y - startLocation.y)
         }
+        public var velocity: CGSize { .zero }
     }
 
     public var minimumDistance: CGFloat
+    public var coordinateSpace: CoordinateSpace = .local
     private var changes: [@MainActor (Value) -> Void] = []
     private var ends: [@MainActor (Value) -> Void] = []
     private var resets: [@MainActor () -> Void] = []
@@ -132,6 +145,7 @@ extension CoordinateSpace: CoordinateSpaceProtocol {
 /// A click, or a number of them in quick succession.
 public struct TapGesture: Gesture {
     public typealias Value = Void
+    public typealias Body = Never
     public var count: Int
     private var ends: [@MainActor () -> Void] = []
     public init(count: Int = 1) { self.count = count }
@@ -150,10 +164,24 @@ public struct TapGesture: Gesture {
 
 /// A tap that tells where it was, in the view's own space.
 public struct SpatialTapGesture: Gesture {
+    public typealias Body = Never
     public struct Value: Equatable, Sendable { public var location: CGPoint }
     public var count: Int
+    public var coordinateSpace: CoordinateSpace = .local
     private var ends: [@MainActor (Value) -> Void] = []
     public init(count: Int = 1) { self.count = count }
+    @_disfavoredOverload public init(count: Int = 1, coordinateSpace: CoordinateSpace = .local) {
+        self.count = count
+        self.coordinateSpace = coordinateSpace
+    }
+    public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol) {
+        self.count = count
+        self.coordinateSpace = coordinateSpace._coordinateSpace
+    }
+    public init(count: Int = 1, coordinateSpace: CoordinateSpace, inputKinds: GestureInputKinds) {
+        self.count = count
+        self.coordinateSpace = coordinateSpace
+    }
     public func onEnded(_ action: @escaping @MainActor (Value) -> Void) -> SpatialTapGesture {
         var copy = self
         copy.ends.append(action)
