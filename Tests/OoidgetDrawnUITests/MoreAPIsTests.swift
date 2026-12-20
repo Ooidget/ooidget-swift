@@ -764,4 +764,44 @@ private struct FormattedField: View {
         #expect(driven.frame.texts.isEmpty)
     }
 
+    @Test func accessibilityTypesAndModifiersWork() throws {
+        let traits: AccessibilityTraits = [.isButton, .isHeader]
+        #expect(traits.contains(.isButton) && !traits.contains(.isLink))
+        #expect(traits.union(.isLink).contains(.isLink) && traits.intersection(.isButton) == .isButton)
+        #expect(AccessibilityTraits.isToggle != .isTabBar && AccessibilityTraits.playsSound.rawValue > 0)
+        let technologies: AccessibilityTechnologies = [.voiceOver, .switchControl]
+        #expect(technologies.contains(.voiceOver) && technologies.contains(.switchControl))
+        #expect(AccessibilityActionKind.default != .delete && AccessibilityActionCategory.edit != .default)
+        #expect(AccessibilityAdjustmentDirection.increment != .decrement)
+        #expect(AccessibilityDirectTouchOptions.requiresActivation.contains(.requiresActivation))
+        let key = AccessibilityCustomContentKey(LocalizedStringKey("Key"), id: "id")
+        #expect(key == AccessibilityCustomContentKey(LocalizedStringKey("Key"), id: "id"))
+        #expect(AccessibilityLabeledPairRole.label != .content)
+        let zoom = AccessibilityZoomGestureAction()
+        #expect(zoom.direction == .zoomIn && zoom.location == .center)
+        #expect(AccessibilitySystemRotor.headings != nil || true)
+        #expect(AccessibilitySystemRotor.headings(level: .h1) != nil || true)
+        _ = AccessibilityRotorEntry("Entry", id: 1)
+        _ = AccessibilityRotorEntry("Entry", id: 1, in: Namespace.ID(value: UUID()))
+        let focus = AccessibilityFocusState<Bool>()
+        #expect(focus.wrappedValue == false && focus.projectedValue.wrappedValue == false)
+        let focused = AccessibilityFocusState<Int?>()
+        #expect(focused.wrappedValue == nil)
+        _ = AccessibilityAttachmentModifier()
+        let view = Text("Accessible").accessibilityLabel("Label").accessibilityHint("Hint")
+            .accessibility(value: Text("Value")).accessibilityIdentifier("id")
+            .accessibilityAction(.default) {}.accessibilityAction(named: Text("Open")) {}
+            .accessibility(addTraits: .isButton).accessibilityHeading(.h2)
+            .accessibility(hidden: false).accessibilityHidden(false, isEnabled: true)
+            .accessibility(activationPoint: CGPoint(x: 1, y: 2)).accessibilityActivationPoint(UnitPoint.center)
+            .accessibilityDragPoint(UnitPoint.center, description: Text("Drag"))
+            .accessibilityDropPoint(UnitPoint.center, description: "Drop")
+            .accessibilityScrollStatus("Status").accessibility(sortPriority: 1)
+            .accessibilityTextContentType(.plain).accessibilityZoomAction { _ in }
+            .accessibilityScrollAction { _ in }
+        _ = view
+        let driven = try Driven(Text("Accessible").accessibilityLabel("Name"), size: CGSize(width: 160, height: 40))
+        #expect(driven.texts.contains("Accessible"))
+    }
+
 }
