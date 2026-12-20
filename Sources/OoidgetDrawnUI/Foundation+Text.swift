@@ -136,6 +136,11 @@ extension AttributeScopes {
         {
             public typealias Value = AttributedString.AdaptiveImageGlyph
             public static let name = "NSAdaptiveImageGlyph"
+            public static var inheritedByAddedText: Bool {
+                get { false }
+                set {}
+            }
+            public static var runBoundaries: AttributedString.AttributeRunBoundaries? { nil }
             public static func decode(from decoder: Decoder) throws -> AttributedString.AdaptiveImageGlyph {
                 throw DecodingError.dataCorrupted(
                     .init(codingPath: [], debugDescription: "an adaptive image glyph is not decoded"))

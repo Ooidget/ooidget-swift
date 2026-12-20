@@ -14,7 +14,7 @@ public enum Axis: Sendable {
 
 public enum ControlSize: Sendable { case mini, small, regular, large, extraLarge }
 
-public enum TextAlignment: Sendable { case leading, center, trailing }
+public enum TextAlignment: CaseIterable, Equatable, Hashable, Sendable { case leading, center, trailing }
 
 public struct Edge: Sendable, Equatable {
     let raw: Int

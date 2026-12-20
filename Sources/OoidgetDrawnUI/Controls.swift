@@ -495,6 +495,7 @@ extension ColorPicker where Label == Text {
 public struct TextEditor: NSViewRepresentable {
     let text: Binding<String>
     public init(text: Binding<String>) { self.text = text }
+    public init(text: Binding<String>, selection: Binding<TextSelection?>) { self.init(text: text) }
 
     @MainActor public final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>

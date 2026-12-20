@@ -138,6 +138,10 @@ extension NSHostingView {
     }
 }
 
+extension GraphicsContext.GradientOptions {
+    public static var `repeat`: GraphicsContext.GradientOptions { .init(rawValue: 1 << 2) }
+}
+
 extension GraphicsContext.Shading {
     /// A place in the canvas as shares of its sides, which is how a gradient has it.
     private static func share(_ point: CGPoint, _ size: CGSize) -> UnitPoint {

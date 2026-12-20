@@ -1,0 +1,171 @@
+import Foundation
+
+/// Formatting definitions an app gives attributed text.
+public enum AttributedTextFormatting {}
+
+/// A definition of formatting attributes for a scope of attributed text.
+public protocol AttributedTextFormattingDefinition<Scope> {
+    associatedtype Scope: AttributeScope
+    associatedtype Body: AttributedTextFormattingDefinition where Body.Scope == Scope
+    @AttributedTextFormatting.DefinitionBuilder<Scope> var body: Body { get }
+}
+extension AttributedTextFormattingDefinition {
+    public func constrain(_ container: inout AttributeContainer) {}
+    public func constrain(_ string: inout AttributedString) {}
+    public typealias ValueConstraint = AttributedTextFormatting.ValueConstraint
+}
+
+/// A constraint on the values of one attribute.
+public protocol AttributedTextValueConstraint: AttributedTextFormattingDefinition, Equatable, Hashable {
+    associatedtype AttributeKey: AttributedStringKey where AttributeKey.Value: Sendable
+    func constrain(_ container: inout Self.Attributes)
+}
+extension AttributedTextValueConstraint {
+    public var body: Self { self }
+    public typealias Attributes = AttributedTextFormatting.AttributeContainerProxy<Self.Scope, Self.AttributeKey>
+}
+
+extension AttributedTextFormatting {
+    /// A type-erased formatting definition for a scope.
+    public struct AnyDefinition<Scope: AttributeScope>: AttributedTextFormattingDefinition {
+        public typealias Body = AnyDefinition<Scope>
+        public init<T: AttributedTextFormattingDefinition>(_ definition: T) where T.Scope == Scope {}
+        public var body: AnyDefinition<Scope> { self }
+    }
+
+    /// A definition that constrains no attributes.
+    public struct EmptyDefinition<Scope: AttributeScope>: AttributedTextFormattingDefinition {
+        public typealias Body = EmptyDefinition<Scope>
+        public init() {}
+        public var body: EmptyDefinition<Scope> { self }
+    }
+
+    /// A definition made of more than one definition.
+    public struct TupleDefinition<Scope: AttributeScope, Definition: AttributedTextFormattingDefinition>:
+        AttributedTextFormattingDefinition
+    where Definition.Scope == Scope {
+        public typealias Body = TupleDefinition<Scope, Definition>
+        let definition: Definition
+        public init(definition: Definition) { self.definition = definition }
+        public var body: TupleDefinition<Scope, Definition> { self }
+    }
+
+    /// Combines formatting definitions into a body.
+    @resultBuilder public struct DefinitionBuilder<Scope: AttributeScope> {
+        public static func buildBlock() -> EmptyDefinition<Scope> { EmptyDefinition() }
+        public static func buildBlock<T: AttributedTextFormattingDefinition>(_ definition: T) -> T
+        where T.Scope == Scope {
+            definition
+        }
+        public static func buildExpression<T: AttributedTextFormattingDefinition>(_ definition: T) -> T
+        where T.Scope == Scope {
+            definition
+        }
+        public static func buildIf<T: AttributedTextFormattingDefinition>(_ definition: T?) -> T?
+        where T.Scope == Scope {
+            definition
+        }
+        public static func buildLimitedAvailability<T: AttributedTextFormattingDefinition>(_ definition: T)
+            -> AnyDefinition<Scope> where T.Scope == Scope
+        {
+            AnyDefinition(definition)
+        }
+    }
+
+    /// A proxy to an attribute container, constrained to one scope and attribute.
+    @dynamicMemberLookup public struct AttributeContainerProxy<Scope, Attribute>: Sendable
+    where Scope: AttributeScope, Attribute: AttributedStringKey, Attribute.Value: Sendable {
+        var value: Attribute.Value?
+
+        @dynamicMemberLookup public struct Scoped<Subscope: AttributeScope>: Sendable {
+            let proxy: AttributeContainerProxy<Scope, Attribute>
+            public subscript<K>(dynamicMember keyPath: KeyPath<Subscope, K>) -> K.Value?
+            where
+                K: AttributedStringKey,
+                K.Value: Sendable
+            {
+                get { nil }
+                set {}
+            }
+        }
+
+        public subscript<K>(key: K.Type) -> K.Value? where K: AttributedStringKey, K.Value: Sendable {
+            get { nil }
+            set {}
+        }
+        public subscript<K>(dynamicMember keyPath: KeyPath<AttributeDynamicLookup, K>) -> K.Value?
+        where K: AttributedStringKey, K.Value: Sendable {
+            get { nil }
+            set {}
+        }
+        public subscript<K>(dynamicMember keyPath: KeyPath<Scope, K>) -> K.Value?
+        where
+            K: AttributedStringKey,
+            K.Value: Sendable
+        {
+            get { nil }
+            set {}
+        }
+        public subscript(key: Attribute.Type) -> Attribute.Value? {
+            get { value }
+            set { value = newValue }
+        }
+        public subscript(dynamicMember keyPath: KeyPath<Scope, Attribute>) -> Attribute.Value? {
+            get { value }
+            set { value = newValue }
+        }
+        public subscript(dynamicMember keyPath: KeyPath<AttributeDynamicLookup, Attribute>) -> Attribute.Value? {
+            get { value }
+            set { value = newValue }
+        }
+        public subscript<S>(dynamicMember keyPath: KeyPath<Scope, S>) -> Scoped<S> where S: AttributeScope {
+            get { Scoped(proxy: self) }
+            set {}
+        }
+        public subscript<S>(dynamicMember keyPath: KeyPath<AttributeScopes, S.Type>) -> Scoped<S>
+        where S: AttributeScope {
+            get { Scoped(proxy: self) }
+            set {}
+        }
+        public subscript<S>(scope: S.Type) -> Scoped<S> where S: AttributeScope {
+            get { Scoped(proxy: self) }
+            set {}
+        }
+    }
+
+    /// A constraint that an attribute's value is one of a set, or the default.
+    public struct ValueConstraint<Scope, AttributeKey>: AttributedTextValueConstraint, Equatable, Hashable
+    where Scope: AttributeScope, AttributeKey: AttributedStringKey, AttributeKey.Value: Sendable {
+        public typealias Body = ValueConstraint<Scope, AttributeKey>
+        var values: [AttributeKey.Value?]
+        var defaultValue: AttributeKey.Value?
+
+        public init(
+            for keyPath: KeyPath<Scope, AttributeKey>, values allowedValues: Set<AttributeKey.Value?>,
+            default defaultValue: AttributeKey.Value?
+        ) {
+            values = Array(allowedValues)
+            self.defaultValue = defaultValue
+        }
+        public init(
+            for attribute: AttributeKey.Type, values allowedValues: Set<AttributeKey.Value?>,
+            default defaultValue: AttributeKey.Value?
+        ) {
+            values = Array(allowedValues)
+            self.defaultValue = defaultValue
+        }
+        public func constrain(_ container: inout Attributes) {
+            _ = container
+        }
+        public static func == (a: ValueConstraint, b: ValueConstraint) -> Bool {
+            a.values.count == b.values.count
+                && String(describing: a.defaultValue) == String(describing: b.defaultValue)
+                && String(describing: a.values) == String(describing: b.values)
+        }
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(values.count)
+            hasher.combine(String(describing: defaultValue))
+            hasher.combine(String(describing: values))
+        }
+    }
+}

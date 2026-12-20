@@ -577,9 +577,14 @@ extension LabelStyle where Self == IconOnlyLabelStyle {
     public static var iconOnly: IconOnlyLabelStyle { .init() }
 }
 
-public struct TextSelectability: Sendable {
-    public static let enabled = TextSelectability()
-    public static let disabled = TextSelectability()
+public protocol TextSelectability {
+    static var allowsSelection: Bool { get }
+}
+extension TextSelectability where Self == EnabledTextSelectability {
+    public static var enabled: EnabledTextSelectability { .init() }
+}
+extension TextSelectability where Self == DisabledTextSelectability {
+    public static var disabled: DisabledTextSelectability { .init() }
 }
 public struct SearchFieldPlacement: Sendable {
     public static let automatic = SearchFieldPlacement()

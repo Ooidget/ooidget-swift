@@ -264,6 +264,16 @@ public struct Label<Title: View, Icon: View>: Primitive {
         self.title = title()
         self.icon = icon()
     }
+    public init(_ titleKey: LocalizedStringKey, image: String) where Title == Text, Icon == Image {
+        self.init(title: { Text(titleKey) }, icon: { Image(systemName: image) })
+    }
+    public init<S: StringProtocol>(_ title: S, image: String) where Title == Text, Icon == Image {
+        self.init(title: { Text(title) }, icon: { Image(systemName: image) })
+    }
+    public init(_ configuration: LabelStyleConfiguration)
+    where Title == LabelStyleConfiguration.Title, Icon == LabelStyleConfiguration.Icon {
+        self.init(title: { configuration.title }, icon: { configuration.icon })
+    }
 
     private func styled<S: LabelStyle>(_ style: S, _ context: Context) -> Node {
         let configuration = LabelStyleConfiguration(

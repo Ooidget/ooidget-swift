@@ -38,6 +38,26 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Sendable, Eq
         where F.FormatOutput == String { insert(format.format(value)) }
         @_disfavoredOverload
         public mutating func appendInterpolation<T>(_ value: T) { insert(String(describing: value)) }
+        public mutating func appendInterpolation(accessibilityName color: Color) {
+            insert(String(describing: color))
+        }
+        public mutating func appendInterpolation<T: NSObject>(_ value: T, formatter: Formatter? = nil) {
+            insert(formatter?.string(for: value) ?? String(describing: value))
+        }
+        public mutating func appendInterpolation<T: ReferenceConvertible>(_ value: T, formatter: Formatter? = nil) {
+            insert(formatter?.string(for: value) ?? String(describing: value))
+        }
+        public mutating func appendInterpolation(_ date: Date, style: Text.DateStyle) {
+            insert(Text(date, style: style).string)
+        }
+        public mutating func appendInterpolation(
+            timerInterval: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true
+        ) {
+            insert(
+                Text(
+                    timerInterval: timerInterval, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours
+                ).string)
+        }
     }
 
     private func filled(_ text: String) -> String {
@@ -115,11 +135,15 @@ extension View {
         environment(changing: { $0.isBold = isActive })
     }
     public func italic(_ isActive: Bool = true) -> some View { environment(changing: { $0.slanted = isActive }) }
-    public func underline(_ isActive: Bool = true, color: Color? = nil) -> some View {
-        environment(changing: { $0.underline = Text.Line(isShown: isActive, color: color) })
+    public func underline(
+        _ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil
+    ) -> some View {
+        environment(changing: { $0.underline = Text.Line(isShown: isActive, pattern: pattern, color: color) })
     }
-    public func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> some View {
-        environment(changing: { $0.strikethrough = Text.Line(isShown: isActive, color: color) })
+    public func strikethrough(
+        _ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil
+    ) -> some View {
+        environment(changing: { $0.strikethrough = Text.Line(isShown: isActive, pattern: pattern, color: color) })
     }
     public func baselineOffset(_ offset: CGFloat) -> some View {
         environment(changing: { $0.baselineOffset = offset })

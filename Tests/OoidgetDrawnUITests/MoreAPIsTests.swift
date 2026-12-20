@@ -48,6 +48,25 @@ private struct Gesture: NSGestureRecognizerRepresentable {
     var body: some View { Color.clear.frame(width: 10, height: 10) }
 }
 
+private struct Renderer: TextRenderer {
+    typealias AnimatableData = EmptyAnimatableData
+    var animatableData = EmptyAnimatableData()
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {}
+    func sizeThatFits(proposal: ProposedViewSize, text: TextProxy) -> CGSize { text.sizeThatFits(proposal) }
+    var displayPadding: EdgeInsets { EdgeInsets() }
+}
+
+private struct SecureForm: View {
+    var body: some View {
+        VStack {
+            SecureField("Secret", text: .constant("abc"))
+            SecureField(text: .constant(""), prompt: Text("Hint")) { Text("Password") }
+            SecureField("Commit", text: .constant(""), onCommit: {})
+            Label("Lamp", image: "lightbulb")
+        }
+    }
+}
+
 private struct Weight: TextAttribute { let value: Int }
 
 @MainActor private struct PreviewStyle: PreviewModifier {
@@ -343,6 +362,76 @@ private struct FormattedField: View {
         #expect(OpenImmersiveSpaceAction().callAsFunction(id: "space") == .opened)
         DismissSearchAction().callAsFunction()
         RefreshAction().callAsFunction()
+    }
+
+    @Test func secureFieldsInterpolationBordersAndFormattingDefinitionsWork() throws {
+        let view = try Driven(SecureForm(), size: CGSize(width: 320, height: 200))
+        #expect(view.texts.contains("Password") && view.texts.contains("Lamp"))
+        #expect(view.texts.contains { $0.contains("Hint") || $0.contains("Secret") })
+
+        let key: LocalizedStringKey = "Value \(42, format: .number) \(Date(timeIntervalSince1970: 0), style: .date)"
+        #expect(!key.key.isEmpty)
+        let number = NSNumber(value: 7)
+        let formatter = NumberFormatter()
+        let formatted: LocalizedStringKey = "N \(number, formatter: formatter)"
+        #expect(formatted.key.contains("7"))
+        let timerKey: LocalizedStringKey =
+            "T \(timerInterval: Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 65))"
+        #expect(timerKey.key.contains("0:01:05"))
+        let colored: LocalizedStringKey = "Color \(accessibilityName: Color.red)"
+        #expect(!colored.key.isEmpty)
+
+        let border = TextInputBorderShape.roundedRectangle
+        #expect(border != .capsule && !border.path(in: CGRect(x: 0, y: 0, width: 80, height: 30)).isEmpty)
+        _ = border.inset(by: 2)
+        #expect(EmptyAnimatableData.zero.magnitudeSquared == 0)
+        let proxy = TextProxy(text: Text("Hello"))
+        #expect(proxy.sizeThatFits(ProposedViewSize(width: 200, height: 100)).height > 0)
+        let renderer = Renderer()
+        #expect(renderer.displayPadding == EdgeInsets())
+        #expect(renderer.sizeThatFits(proposal: ProposedViewSize(width: 100, height: 40), text: proxy).height > 0)
+        #expect(TextAlignment.allCases.count == 3)
+        let enabled: EnabledTextSelectability = .enabled
+        _ = enabled
+        #expect(EnabledTextSelectability.allowsSelection && !DisabledTextSelectability.allowsSelection)
+        let automatic: AutomaticTextEditorStyle = .automatic
+        let plain: PlainTextEditorStyle = .plain
+        _ = (automatic, plain)
+        _ = DefaultLabelStyle()
+        _ = ContextMenu { Text("Item") }
+        let hinge = DeviceHingeContext(hinge: DeviceHinge())
+        #expect(hinge.hinge?.angle == .zero)
+        _ = TextEditor(text: .constant(""), selection: .constant(nil as TextSelection?))
+        _ = PlaceholderTextShapeStyle()
+
+        let empty = AttributedTextFormatting.EmptyDefinition<AttributeScopes.SwiftUIAttributes>()
+        var container = AttributeContainer()
+        empty.constrain(&container)
+        let any = AttributedTextFormatting.AnyDefinition(empty)
+        _ = any.body
+        let constraint = AttributedTextFormatting.ValueConstraint<
+            AttributeScopes.SwiftUIAttributes, AttributeScopes.SwiftUIAttributes.TrackingAttribute
+        >(for: AttributeScopes.SwiftUIAttributes.TrackingAttribute.self, values: [1, 2], default: 1)
+        #expect(constraint == constraint && constraint.hashValue == constraint.hashValue)
+        constraint.constrain(&container)
+        let built = AttributedTextFormatting.DefinitionBuilder<AttributeScopes.SwiftUIAttributes>.buildBlock(empty)
+        #expect(built.body is AttributedTextFormatting.EmptyDefinition<AttributeScopes.SwiftUIAttributes>)
+        let limited = AttributedTextFormatting.DefinitionBuilder<AttributeScopes.SwiftUIAttributes>
+            .buildLimitedAvailability(empty)
+        _ = limited
+        let automaticStyle: DefaultLabelStyle = .automatic
+        _ = automaticStyle
+        #expect(SubmitLabel.done != .go && LayoutDirectionBehavior.mirrors == .mirrors(.rightToLeft))
+        #expect(GraphicsContext.GradientOptions.repeat.rawValue == 4)
+        #expect(NSTextContentType(rawValue: "email").rawValue == "email")
+        let decorated = Text("Hi").allowsTightening(true).autocorrectionDisabled().redacted(reason: .placeholder)
+            .unredacted().textInputBorderShape(.capsule).submitLabel(.done).layoutDirectionBehavior(.mirrors)
+            .textRenderer(Renderer()).contextMenu { Text("Item") }.textInputSuggestions { Text("Suggestion") }
+            .attributedTextFormattingDefinition(AttributeScopes.SwiftUIAttributes.self)
+        _ = decorated
+        let redactedView = try Driven(
+            VStack { Text("Body").redacted(reason: .placeholder) }, size: CGSize(width: 120, height: 60))
+        #expect(redactedView.texts.contains("Body"))
     }
 
 }

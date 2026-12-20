@@ -305,13 +305,51 @@ public struct SecureField<Label: View>: Primitive {
     let title: String
     let text: Binding<String>
     let prompt: Text?
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
-        self.title = String(title)
+    let labelBuilder: (() -> Label)?
+    let onCommit: (@MainActor () -> Void)?
+
+    init(
+        title: String, text: Binding<String>, prompt: Text?, labelBuilder: (() -> Label)? = nil,
+        onCommit: (@MainActor () -> Void)? = nil
+    ) {
+        self.title = title
         self.text = text
         self.prompt = prompt
+        self.labelBuilder = labelBuilder
+        self.onCommit = onCommit
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil)
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) where Label == Text {
+        self.init(title: String(title), text: text, prompt: prompt)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: prompt)
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, onCommit: @escaping @MainActor () -> Void)
+    where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil, onCommit: onCommit)
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, text: Binding<String>, onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil, onCommit: onCommit)
+    }
+    public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label) {
+        self.init(title: "", text: text, prompt: prompt, labelBuilder: label)
     }
     func nodes(_ context: Context) -> [Node] {
-        fieldNodes(title: title, text: text, prompt: prompt?.string, secure: true, context)
+        if let labelBuilder {
+            let field = fieldNode(
+                title: "", text: text, prompt: prompt?.string, secure: true, context: context, onCommit: onCommit)
+            return titled(MovedNode(field, context.placing), labelBuilder(), context)
+        }
+        return fieldNodes(
+            title: title, text: text, prompt: prompt?.string, secure: true, context, onCommit: onCommit)
     }
 }
 
