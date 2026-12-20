@@ -14,6 +14,25 @@ import Testing
 /// Text as wide and as tall as macOS 27 sets it. The numbers are the Mac's, of lines its table was not made from (tango's
 /// tasks/mac/text-widths/measure.swift).
 @MainActor @Suite struct TextFitTests {
+    @Test func reusedLinesFollowTheCurrentStyle() throws {
+        let measure = HostTextMeasure(try Driven<EmptyView>.application())
+        var style = EnvironmentValues()
+        style.lineLimit = 1
+        func lines() -> [String] {
+            TextNode(spans: [Span(text: "first middle last")], environment: style)
+                .lines(60, measure).map { $0.map(\.text).joined() }
+        }
+        let tail = lines()
+        #expect(lines() == tail && tail.first?.hasSuffix("…") == true)
+        style.truncationMode = .head
+        #expect(lines().first?.hasPrefix("…") == true)
+        style.lineLimit = nil
+        let wrapped = lines()
+        #expect(wrapped.count > 1)
+        style.tracking = 12
+        #expect(lines().count > wrapped.count)
+    }
+
     @Test func aLineIsAsWideAsOnTheMac() throws {
         let lines: [(String, Double, Int, Double)] = [
             ("Handgloves 0123", 13, 400, 104.781),

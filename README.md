@@ -380,6 +380,9 @@ the host has it.
   mesh gradient's). Mode 255 is no group: what is in it is drawn straight.
 - **`22-clear-within-clip`**: a frame of which only a part is drawn again on the graphics card is cleared only there. In a
   window with the app's own title bar, which is cleared before each frame, the rest of it turned black.
+- **`23-next-frame`**: `oo_window_next_frame` tells the app when the display can show the window's next frame, by the
+  compositor's frame callback. What an app draws itself then moves at the monitor's own rate. A timer held it to 60 frames a
+  second.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 

@@ -370,6 +370,17 @@ extension PaintCanvas {
 
 public struct GeometryProxy {
     public let size: CGSize
+    private let inScrollView: CGRect
+
+    init(_ rect: CGRect, in scrollViews: [EnclosingScroll], shift: CGPoint = .zero) {
+        size = rect.size
+        // (a scroll view says where it is laid out; what moves around it moves both)
+        let viewport = scrollViews.last?.viewport.origin ?? .zero
+        inScrollView = rect.offsetBy(dx: -shift.x - viewport.x, dy: -shift.y - viewport.y)
+    }
+
+    /// The view's place in the nearest scroll view, which changes as that is scrolled; the window with none around.
+    public func frame(in space: NamedCoordinateSpace) -> CGRect { inScrollView }
 }
 
 /// A view made of the size it is given, which is all it is offered.
@@ -384,8 +395,13 @@ public struct GeometryReader<Content: View>: Primitive {
         }
         return [
             DrawnNode(isOne: false, size) { rect, canvas in
-                context.child("geometry").single(content(GeometryProxy(size: rect.size)))
-                    .placeAligned(in: rect, .topLeading, &canvas)
+                let graph = context.graph
+                let outside = graph.makesPlaced
+                graph.makesPlaced = true
+                let node = context.child("geometry").single(
+                    content(GeometryProxy(rect, in: canvas.scrollViews, shift: canvas.shift)))
+                node.placeAligned(in: rect, .topLeading, &canvas)
+                graph.makesPlaced = outside
             }
         ]
     }

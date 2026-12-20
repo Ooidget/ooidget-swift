@@ -1,0 +1,135 @@
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -279,6 +279,11 @@
+ /* its size now, as its root's area: whole DIPs covering its pixels (rounded up: at 125% at times a unit more than it
+  * was opened at) */
+ OO_APP_API int oo_window_size(OoWindow* window, float* width, float* height);
++/* fn(ctx) once, on the UI thread, when the display can show the window's next frame: after the one that waits to be painted,
++ * if one does, else at the display's next. An app that makes a frame in it, and asks again, moves at the display's own rate.
++ * Replaces what was asked before and not told yet. A window no one sees may wait long (the compositor wants no frames of
++ * it). 1, or 0 where the display does not say (a window not shown yet, a headless one, not Wayland): pace by a timer. */
++OO_APP_API int oo_window_next_frame(OoWindow* window, void (*fn)(void* ctx), void* ctx);
+ /* the height a paragraph takes at width, in the window's face named font (NULL: the UI face) at size */
+ OO_APP_API float oo_window_text_height(OoWindow* window, const char* font, float size, float width, const char* text);
+ /* text's width as a component's script measures it - measure(text, size, family), the spec's: each character's advance in
+--- a/ooidget-native/app/src/App.cpp
++++ b/ooidget-native/app/src/App.cpp
+@@ -535,6 +535,7 @@
+     keepFrames();   // (a frame may start a motion with no input - a resize, a root shown: its frames must follow)
+     if (hwnd && canvas.picturesPending()) InvalidateRect(hwnd, nullptr, FALSE);   // (the others: in the frames that follow)
+ #if defined(__linux__)
++    if (hwnd && onNextFrame) win32ui::awaitFrame(hwnd);   // (this one may have shown nothing new)
+     // While anything moves, the next frame is asked for as this one is done: the compositor's frame callback releases it
+     // when the display wants one, so the motion runs at the display's own rate - 500 Hz on a 500 Hz monitor - and not at
+     // a timer's (the 16 ms of kFrameMs, a 10 ms floor of the timers). Nothing moving: no frame is asked for.
+@@ -1002,6 +1003,9 @@
+     case WM_GETMINMAXINFO: minimumSize(*reinterpret_cast<MINMAXINFO*>(lp)); return 0;
+     case WM_PAINT: paint(); return 0;
+     case WM_TIMER: timer(wp); return 0;
++    case kFrameShown:
++        if (const auto tell = std::exchange(onNextFrame, nullptr)) tell(onNextFrameContext);
++        return 0;
+     case kPosted: {
+         OoApp* const running = app;   // (the work may close this window)
+         running->runPosted();
+@@ -1045,6 +1049,7 @@
+     onResize = nullptr;
+     onRoot = nullptr;
+     onSlots = nullptr;
++    onNextFrame = nullptr;
+     onSlotCommand = nullptr;
+     slotInput.listen(nullptr, nullptr);
+     onClose = nullptr;
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -32,6 +32,7 @@
+ namespace ooidget_app {
+ void setError(const std::string& what);
+ inline constexpr const wchar_t* kWindowClass = L"OoidgetAppWindow";
++inline constexpr UINT kFrameShown = WM_APP + 40;   // (the display can show another frame: onNextFrame told)
+ inline constexpr UINT_PTR kFrameTimer = 1;   // (a motion running, or a caret blinking: frames on a timer)
+ inline constexpr UINT_PTR kAnimTimer = 3;   // (oo_window_animate: its window's opacity and size eased, a frame each tick)
+ inline constexpr UINT_PTR kTooltipTimer = 2;   // (the pointer resting on a part with a tooltip)
+@@ -78,6 +79,8 @@
+     void* onCloseRequestContext = nullptr;
+     void (*onSlots)(void*, const char*) = nullptr;
+     void* onSlotsContext = nullptr;
++    void (*onNextFrame)(void*) = nullptr;   // (oo_window_next_frame's, told once)
++    void* onNextFrameContext = nullptr;
+     void (*onSlotCommand)(void*, const char*, const char*) = nullptr;   // (a nested document's commands: slot, command JSON)
+     void* onSlotCommandContext = nullptr;
+     // what the app filled the root's slots with - pixel buffers (any thread may fill one) or nested documents (the UI
+--- a/ooidget-native/app/src/CApi.cpp
++++ b/ooidget-native/app/src/CApi.cpp
+@@ -577,6 +577,23 @@
+         return 0;
+     });
+ }
++OO_APP_API int oo_window_next_frame(OoWindow* window, void (*fn)(void* ctx), void* ctx)
++{
++    return guarded(0, [&]() -> int {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        window->onNextFrame = nullptr;
++#if defined(__linux__)
++        // (a slot filled just now is painted first: its own post, which says so, has not run yet)
++        if (fn && window->slotFrameAsked) InvalidateRect(window->hwnd, nullptr, FALSE);
++        if (!fn || !win32ui::tellFrame(window->hwnd, kFrameShown)) return 0;
++        window->onNextFrame = fn;
++        window->onNextFrameContext = ctx;
++        return 1;
++#else
++        return 0;
++#endif
++    });
++}
+ OO_APP_API int oo_window_resize(OoWindow* window, int w, int h)
+ {
+     return guarded(0, [&] {
+--- a/ooidget-native/compat/win32/win32ui_wayland.h
++++ b/ooidget-native/compat/win32/win32ui_wayland.h
+@@ -34,6 +34,9 @@
+ void setSmoke(HWND h, double amount);
+ // h's next paint held until the display wants a frame, though the last one changed nothing and was not shown
+ void awaitFrame(HWND h);
++// `message` posted to the window once the compositor can show its next frame: after the one to be painted, if one is, else
++// asked for now. false: a window that is not shown has none.
++bool tellFrame(HWND h, UINT message);
+ // xdg-activation: a token that lets another window (of any process) take the focus h has now - got from the last input h
+ // had; empty: the compositor gives none -, and h brought to the front with such a token
+ std::string activationToken(HWND h);
+--- a/ooidget-native/compat/win32ui_wayland.cpp
++++ b/ooidget-native/compat/win32ui_wayland.cpp
+@@ -213,6 +213,7 @@
+     double opacity = 1;   // (what setOpacity last asked: applied as the surface is made)
+     float smokeAmount = 0;
+     wl_callback* frame = nullptr;   // (the compositor showing the last frame: none painted till it has)
++    UINT frameMessage = 0;   // (posted once it has: tellFrame)
+     zwp_locked_pointer_v1* locked = nullptr;
+     std::optional<win32ui::Layer> layerAs;
+     std::set<Output*> on;   // (the outputs it is on)
+@@ -437,7 +438,9 @@
+ const wl_callback_listener kFrame = { [](void* data, wl_callback* c, uint32_t) {
+     auto* w = (Window*)data;
+     wl_callback_destroy(c);
+-    if (gWindows.count(w) && w->frame == c) w->frame = nullptr;
++    if (!gWindows.count(w) || w->frame != c) return;
++    w->frame = nullptr;
++    if (const UINT message = std::exchange(w->frameMessage, 0u)) PostMessageW(w, message, 0, 0);
+ } };
+ void Window::present(const uint32_t* px, unsigned bw, unsigned bh, size_t stride)
+ {
+@@ -2695,6 +2698,14 @@
+     w->askFrame();
+     wl_surface_commit(w->surface);
+ }
++bool win32ui::tellFrame(HWND h, UINT message)
++{
++    Window* w = W(h);
++    if (!w || w->edit || w->messageOnly || !w->surface || !w->mapped) return false;
++    w->frameMessage = message;
++    if (!w->dirty) awaitFrame(h);   // (one to be painted is committed with a callback of its own)
++    return true;
++}
+ std::string win32ui::activationToken(HWND h)
+ {
+     Window* w = W(h);

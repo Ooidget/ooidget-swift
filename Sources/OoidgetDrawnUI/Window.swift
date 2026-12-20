@@ -33,6 +33,16 @@ public import OoidgetKit
     /// The wait before a frame that asked for another of itself is shown again.
     private var pacing: Application.Timer?
     private static var frameMs: Int { 16 }
+    private static var unseenMs: Int { 250 }
+    /// A frame is being made; another was asked for meanwhile, for after an interval.
+    private var refreshing = false
+    private var waitsInterval = false
+    /// What is told at each of the display's frames.
+    private var ticks: [Int: @MainActor () -> Void] = [:]
+    private var ticksMade = 0
+    /// When the display was asked to say that it can show a frame, until it has.
+    private var displayAsked: ContinuousClock.Instant?
+    private var displayWatch: Application.Timer?
     /// Resizes in a row after which a content's size is taken to follow the window's own: a loop in the view.
     private static var resizeLimit: Int { 8 }
     private var tooltip: Application.Timer?
@@ -90,12 +100,11 @@ public import OoidgetKit
         _ application: Application, title: String, view root: Root, size: CGSize, dark: Bool? = nil,
         chrome: WindowChrome? = nil
     ) throws {
-        try self.init(application, view: root, size: size, dark: dark, chrome: chrome) { bundle in
+        try self.init(application, view: root, size: size, dark: dark, chrome: chrome, isShown: true) { bundle in
             try OoidgetKit.Window(
                 application, title: title, width: Int(size.width), height: Int(size.height), bundle: bundle,
                 root: Self.root)
         }
-        isShown = true
         view.easesWheel = application.environment["reducedMotion"]?.bool != true
         // (after the window: with none the app takes no posted work)
         try MainQueue.serve(through: application)
@@ -115,7 +124,7 @@ public import OoidgetKit
 
     private init(
         _ application: Application, view root: Root, size: CGSize, dark: Bool?, chrome: WindowChrome?,
-        open: (String) throws -> OoidgetKit.Window
+        isShown: Bool = false, open: (String) throws -> OoidgetKit.Window
     ) throws {
         guard DrawListHost.isAvailable else {
             throw OoidgetError(description: "a drawn view needs a host built with ooidget-swift's host/patches")
@@ -128,6 +137,17 @@ public import OoidgetKit
         hosting = NSHostingView(host: view)
         appKitWindow.contentView = hosting
         appKitWindow._displayWanted = { [weak self] in self?.askRefresh() }
+        self.isShown = isShown
+        if isShown {
+            appKitWindow._scheduleFrames = { [weak self] tick in
+                guard let self else { return {} }
+                self.ticksMade += 1
+                let id = self.ticksMade
+                self.ticks[id] = tick
+                self.askRefresh(after: Self.frameMs)
+                return { [weak self] in self?.ticks[id] = nil }
+            }
+        }
         appKitWindow._displayAgain = { [weak self] in self?.askRefresh(after: Self.frameMs) }
         view.hoveredTooltip = { [weak self] id in self?.restOn(id) }
         _Desktop.copy = { [weak window] in window?.copy($0) ?? false }
@@ -198,6 +218,8 @@ public import OoidgetKit
         window.onClose { [weak self] in
             MainActor.assumeIsolated {
                 self?.timers?.cancel()
+                self?.displayWatch?.cancel()
+                self?.ticks = [:]
                 self?.appKitWindow.close()
                 self?.view.close()
                 self?.onClosed?()
@@ -299,6 +321,19 @@ public import OoidgetKit
         refreshAsked = false
         guard window.isOpen else { return }
         guard !view.isDismissed else { return window.close() }
+        refreshing = true
+        waitsInterval = false
+        // (timers run last may refresh the window again, or wait in a loop of their own: this frame is the host's whole, and
+        //  the next arranged for, before they do)
+        defer {
+            refreshing = false
+            refreshed = .now
+            if window.isOpen, refreshAsked || !ticks.isEmpty {
+                refreshAsked = true
+                arrange(after: waitsInterval || !ticks.isEmpty ? Self.frameMs : 0)
+            }
+            serveTimers()
+        }
         // (the window's appearance is the view's, for the AppKit views beside it)
         appKitWindow.appearance = view.isDark ? ._dark : ._light
         takeHostSize()
@@ -315,11 +350,6 @@ public import OoidgetKit
             title = words
             window.title = title
             appKitWindow.title = title
-        }
-        // (timers run below may refresh the window again: this frame is the host's whole before they do)
-        defer {
-            refreshed = .now
-            serveTimers()
         }
         guard bytes != shown else { return }
         guard window.setSlotDrawList(Self.slot, bytes) else {
@@ -452,6 +482,11 @@ public import OoidgetKit
         for event in input.events(for: event, in: appKitWindow) {
             NSApp.sendEvent(event)
         }
+        // (a frame is on its way already: a mouse says where it is more often than a display shows a frame)
+        switch event {
+        case .move, .wheel: if displayAsked != nil { return }
+        default: break
+        }
         if refreshAsked { refreshNow() }
     }
 
@@ -472,6 +507,11 @@ public import OoidgetKit
     private func askRefresh(after ms: Int = 0) {
         guard !refreshAsked else { return }
         refreshAsked = true
+        // (asked for by the frame being made: once that one is the host's)
+        if refreshing { waitsInterval = waitsInterval || ms > 0 } else { arrange(after: ms) }
+    }
+
+    private func arrange(after ms: Int) {
         // (the host paints only when no posted work waits: a change soon after a frame waits that frame's interval out,
         //  or redraws posted one after another keep the window from being painted, and from hearing its size)
         var ms = ms
@@ -481,6 +521,8 @@ public import OoidgetKit
                 ms = max(1, Self.frameMs - Int(since / .milliseconds(1)))
             }
         }
+        // (the display says when: a monitor of 500 frames a second is given as many)
+        if ms > 0, awaitDisplay() { return }
         // (a window never shown takes no posted work: its tests refresh it)
         guard ms > 0 else {
             application.post { [weak self] in
@@ -495,15 +537,49 @@ public import OoidgetKit
         do {
             pacing?.cancel()
             pacing = try application.startTimer(ms: ms) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.refreshAsked else { return }
-                    self.refreshNow()
-                }
+                MainActor.assumeIsolated { self?.showNext() }
             }
         } catch {
             refreshAsked = false
             _Desktop._report("a frame asked for again is not shown: \(error)")
         }
+    }
+
+    /// The next frame is made when the display can show one; false where it does not say.
+    private func awaitDisplay() -> Bool {
+        guard isShown else { return false }
+        guard displayAsked == nil else { return true }
+        guard window.nextFrame({ [weak self] in MainActor.assumeIsolated { self?.showNext() } }) else { return false }
+        displayAsked = .now
+        watchDisplay()
+        return true
+    }
+
+    /// A window no one sees is asked for no frames: it makes a few a second all the same, so that what moves in it arrives.
+    private func watchDisplay() {
+        guard displayWatch == nil else { return }
+        do {
+            displayWatch = try application.startTimer(ms: Self.unseenMs) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.displayWatch = nil
+                    guard let asked = self.displayAsked else { return }
+                    if asked.duration(to: .now) < .milliseconds(Self.unseenMs - Self.frameMs) {
+                        self.watchDisplay()
+                    } else {
+                        self.showNext()
+                    }
+                }
+            }
+        } catch {
+            _Desktop._report("a window that is hidden waits to be seen: \(error)")
+        }
+    }
+
+    private func showNext() {
+        displayAsked = nil
+        for tick in Array(ticks.values) { tick() }
+        if refreshAsked { refreshNow() }
     }
 
     private func refreshNow() {

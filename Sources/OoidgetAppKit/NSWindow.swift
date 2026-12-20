@@ -60,6 +60,9 @@ public import Foundation
     /// Told when the frame just made wants another of itself, as a view marked again as it was drawn does: at the display's
     /// pace, not at once, and not for ever. Without it `_displayWanted` is told.
     public var _displayAgain: (() -> Void)?
+    /// Tells what it is given at each of the display's frames until what it gives back is called: for a view in which something
+    /// moves. Nil where the window does not know them, as for one that is not shown.
+    public var _scheduleFrames: ((@escaping @MainActor () -> Void) -> @MainActor () -> Void)?
     private var drawing = false
     /// A display asked for while the frame was drawn: the frame cannot show it.
     private var askedWhileDrawing = false

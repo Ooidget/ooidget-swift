@@ -26,6 +26,7 @@ public final class Window: @unchecked Sendable {
     // (the slots' handlers, registered by the slot wrappers' own trampolines: internal, as those files read them)
     var slotsChanged: (([String: SlotBox]) -> Void)?
     var slotInput: ((String, SlotEvent) -> Void)?
+    var frameWanted: (() -> Void)?
     var slotCommand: ((String, SlotCommand) -> Void)?
     // (the focus and the edit's keys: WindowFocus.swift's. The answer to a key is a C string the host reads before the next)
     var focusChanged: ((Focus?) -> Void)?
@@ -271,6 +272,7 @@ public final class Window: @unchecked Sendable {
         application.windows.removeAll { $0 === self }
         slotsChanged = nil
         slotInput = nil
+        frameWanted = nil
         slotCommand = nil
         focusChanged = nil
         editKeyHandler = nil

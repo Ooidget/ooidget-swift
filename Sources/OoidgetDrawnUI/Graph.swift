@@ -65,6 +65,20 @@ import OoidgetCoreGraphics
             || fades.values.contains { $0.motion.isMoving } || layout.isMoving
     }
 
+    /// Set while what a `GeometryReader` holds is made, which is as it is placed.
+    var makesPlaced = false
+    /// Something in one has state, a task or an end of its own: a view that goes from it is let go of by a whole render.
+    private var livesPlaced = false
+    func lives() { if makesPlaced { livesPlaced = true } }
+
+    /// Whether what moves is only how far scroll views are, which is found as they are placed, and no change made in the last
+    /// frame went by an animation: that frame's tree can be placed again.
+    var onlyScrolls: Bool {
+        !livesPlaced && scopes.isEmpty && fades.isEmpty && !layout.isMoving
+            && !presences.values.contains { $0.leaving || $0.motion.isMoving }
+            && !motions.contains { $0.value.motion.isMoving && !$0.key.hasSuffix(ScrollNode.offsetKey) }
+    }
+
     /// Where the value kept as `key` is now on its way to `target`, going by `animation` if that is new.
     func value(_ key: String, going target: [Double], by animation: Animation?) -> [Double] {
         guard !measuring else { return target }
@@ -102,6 +116,7 @@ import OoidgetCoreGraphics
     /// view's own content is under. Says whether it began to come in.
     func appear(_ key: String, in scope: String, _ transition: AnyTransition, by animation: Animation?) -> Bool {
         guard !measuring else { return false }
+        lives()
         var began = false
         visited.insert(key)
         var presence = presences[key] ?? Presence(transition: transition, scope: scope, born: asking)
@@ -297,6 +312,7 @@ import OoidgetCoreGraphics
 
     func storage<Value>(_ key: String, initial: @autoclosure () -> Value) -> Storage<Value> {
         visited.insert(key)
+        lives()
         if let kept = states[key] as? Storage<Value> { return kept }
         let made = Storage(initial()) { [weak self] in self?.invalidate() }
         states[key] = made
@@ -317,6 +333,7 @@ import OoidgetCoreGraphics
 
     func startOnce(_ key: String, _ action: @escaping @MainActor () async -> Void) {
         visited.insert(key)
+        lives()
         guard !measuring, running[key] == nil else { return }
         let id = UUID()
         // (it runs on this actor, so not before it is noted below)
@@ -331,6 +348,7 @@ import OoidgetCoreGraphics
     /// `appeared` once when `key` first shows; `disappeared`, as last given, when a render no longer finds it.
     func presence(_ key: String, appeared: (@MainActor () -> Void)?, disappeared: (@MainActor () -> Void)?) {
         visited.insert(key)
+        lives()
         guard !measuring else { return }
         if present[key] == nil, let appeared { afterRender.append(appeared) }
         present[key] = disappeared ?? {}
@@ -338,6 +356,7 @@ import OoidgetCoreGraphics
 
     /// The value `key` had at the render before, now `value`.
     func replace<Value>(_ key: String, with value: Value) -> Value? {
+        lives()
         visited.insert(key)
         defer { if !measuring { seen[key] = value } }
         // (nothing kept is not a kept nil: an optional's cast would make it one)
@@ -349,6 +368,7 @@ import OoidgetCoreGraphics
         asking += 1
         if !measuring { layout.begin() }
         visited = []
+        livesPlaced = false
         scopes = []
         entering = []
         members = [:]
@@ -357,6 +377,21 @@ import OoidgetCoreGraphics
         matched = [:]
         sources = [:]
         sought = []
+    }
+
+    /// The last render's tree is placed again: all that is found as views are resolved stands.
+    func beginAgain() {
+        layout.begin()
+        entering = []
+        drawn = []
+        drawn.reserveCapacity(drawnBefore.count)
+        matched = [:]
+        sought = []
+    }
+
+    func endAgain() {
+        layout.end()
+        endPlaces()
     }
 
     /// What the last render did not ask for is forgotten, its task cancelled: a view that comes back starts afresh.
@@ -378,10 +413,6 @@ import OoidgetCoreGraphics
         for key in presences.keys where visited.contains(key) {
             _ = presences[key]?.motion.value(at: now)
         }
-        // (a source placed after what follows it, or moved since: that is shown again, by where it now is)
-        if sought.contains(where: { matched[$0] != nil && matched[$0] != matchedBefore[$0] }) {
-            afterRender.append { [weak self] in self?.invalidate() }
-        }
         // (one that has come is at rest: nothing is kept for it)
         if !fades.isEmpty {
             for member in Array(fades.keys) {
@@ -390,9 +421,17 @@ import OoidgetCoreGraphics
             }
         }
         membersBefore = members
+        endPlaces()
+        renders += 1
+    }
+
+    private func endPlaces() {
+        // (a source placed after what follows it, or moved since: that is shown again, by where it now is)
+        if sought.contains(where: { matched[$0] != nil && matched[$0] != matchedBefore[$0] }) {
+            afterRender.append { [weak self] in self?.invalidate() }
+        }
         drawnBefore = drawn
         matchedBefore = matched
-        renders += 1
     }
 
     /// Everything goes: tasks cancelled, `onDisappear`s run.
@@ -431,7 +470,9 @@ extension String {
     let graph: Graph
     let interaction: Interaction
     /// Where the AppKit views among the view's parts are held.
-    let surface: NSView
+    var surface: NSView { heldSurface ?? NSView() }
+    /// (which holds the view's host, and that the last frame's tree)
+    private weak var heldSurface: NSView?
     /// For what is asked of a view's words before the views are laid out.
     var measure: any TextMeasuring = Unmeasured()
     var presentations: [Presentation] = []
@@ -452,7 +493,31 @@ extension String {
     init(graph: Graph, interaction: Interaction, surface: NSView) {
         self.graph = graph
         self.interaction = interaction
-        self.surface = surface
+        heldSurface = surface
+    }
+
+    /// What the views said to the window and the pass as they were resolved.
+    struct Parts {
+        fileprivate var presentations: [Presentation]
+        fileprivate var title, documentTitle: String?
+        fileprivate var toolbar: [ToolbarEntry]
+        fileprivate var removedToolbarItems: Set<ToolbarDefaultItemKind.Kind>
+        fileprivate var sidebarSearch: Node?
+        fileprivate var focused: FocusedValues
+        fileprivate var menuItems: [MenuItem]
+    }
+    var parts: Parts {
+        get {
+            Parts(
+                presentations: presentations, title: title, documentTitle: documentTitle, toolbar: toolbar,
+                removedToolbarItems: removedToolbarItems, sidebarSearch: sidebarSearch, focused: focused,
+                menuItems: menuItems)
+        }
+        set {
+            (presentations, title, documentTitle) = (newValue.presentations, newValue.title, newValue.documentTitle)
+            (toolbar, removedToolbarItems) = (newValue.toolbar, newValue.removedToolbarItems)
+            (sidebarSearch, focused, menuItems) = (newValue.sidebarSearch, newValue.focused, newValue.menuItems)
+        }
     }
 
     /// What is made here says nothing to the window: it is not shown.

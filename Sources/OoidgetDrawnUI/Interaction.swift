@@ -55,6 +55,8 @@ struct OpenMenu {
     var chooseFiles:
         (_ types: [UTType], _ multiple: Bool, _ done: @escaping @MainActor (Result<[URL], any Error>?) -> Void) -> Void =
             { _, _, done in done(nil) }
+    /// A wheel moved a scroll view, and nothing else changed.
+    var turned: () -> Void = {}
     /// Something changed that the next frame shows.
     var changed: () -> Void = {}
 }

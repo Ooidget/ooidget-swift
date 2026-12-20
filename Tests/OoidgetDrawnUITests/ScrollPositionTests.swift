@@ -213,7 +213,115 @@ private struct Bars: View {
     }
 }
 
+@MainActor private final class Seen {
+    var bodies = 0
+    var places: [Double] = []
+}
+
+@MainActor @Observable private final class Word { var text = "before" }
+
+/// Rows with a mark that is kept where the scroll view's top is, and how often all of it is made.
+private struct Pinned: View {
+    let seen: Seen
+    let word: Word
+    var body: some View {
+        seen.bodies += 1
+        return ScrollView {
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    ForEach(0..<30, id: \.self) { Text("\(word.text) \($0)").frame(height: 40) }
+                }
+                GeometryReader { over in mark(-over.frame(in: .scrollView).minY) }
+            }
+        }
+    }
+    private func mark(_ offset: Double) -> some View {
+        seen.places.append(offset)
+        return Rectangle().fill(Color.black).frame(width: 37, height: 5).offset(y: offset)
+    }
+}
+
+/// A line that is there only while the top of the scroll view's content is near.
+private struct Leaving: View {
+    let seen: Seen
+    var body: some View {
+        ScrollView {
+            GeometryReader { all in
+                if all.frame(in: .scrollView).minY > -30 { Text("near").onDisappear { seen.bodies += 1 } }
+            }
+            .frame(height: 900)
+        }
+    }
+}
+
 @MainActor @Suite struct ScrollPositionTests {
+    @Test func partsOfANotchBetweenTwoFramesAddUp() throws {
+        let seen = Seen()
+        let stage = try Stage(Pinned(seen: seen, word: Word()))
+        stage.rest()
+        stage.wheel(0.5)
+        stage.wheel(0.25)
+        _ = stage.driven.frame
+        #expect(seen.places.last == 30)
+    }
+
+    @Test func whatGoesAsItIsScrolledIsToldSo() throws {
+        let seen = Seen()
+        let stage = try Stage(Leaving(seen: seen))
+        stage.driven.host.easesWheel = true
+        stage.rest()
+        #expect(stage.driven.frame.texts.contains("near") && seen.bodies == 0)
+        stage.wheel(2)
+        for _ in 0..<12 {
+            _ = stage.driven.frame
+            stage.clock.now += 0.01
+        }
+        #expect(!stage.driven.frame.texts.contains("near") && seen.bodies == 1)
+    }
+
+    @Test func aScrollPlacesTheSameTreeAgain() throws {
+        let (seen, word) = (Seen(), Word())
+        let stage = try Stage(Pinned(seen: seen, word: word))
+        stage.driven.host.easesWheel = true
+        stage.rest()
+        let made = seen.bodies
+        stage.wheel(2)
+        // (it sets off at this frame)
+        _ = stage.driven.frame
+        var last = 0.0
+        for _ in 0..<6 {
+            stage.clock.now += 0.01
+            let frame = stage.driven.frame
+            let offset = try #require(seen.places.last)
+            #expect(offset > last && offset < 80)
+            last = offset
+            #expect(seen.bodies == made)
+            // (what stays where the scroll view is seen does)
+            #expect(abs(try #require(stage.bar(37)).minY) < 0.01)
+            // (made from nothing at the same moment it is the same frame)
+            let bodies = seen.bodies
+            stage.driven.host.root = Pinned(seen: seen, word: word)
+            #expect(stage.driven.frame.bytes == frame.bytes)
+            #expect(seen.bodies > bodies)
+            seen.bodies = made
+        }
+        // (a change on the way is shown, and the scroll goes on)
+        word.text = "after"
+        #expect(stage.driven.frame.texts.contains { $0.hasPrefix("after") })
+        stage.rest()
+        #expect(seen.places.last == 80)
+    }
+
+    @Test func aWheelTurnedBeforeAnAnimatedChangeIsNotAnimated() throws {
+        let (seen, word) = (Seen(), Word())
+        let stage = try Stage(Pinned(seen: seen, word: word))
+        stage.rest()
+        stage.wheel(0.5)
+        withAnimation(.linear(duration: 1)) { word.text = "after" }
+        _ = stage.driven.frame
+        #expect(seen.places.last == 20)
+    }
+
     @Test func aNotchGlidesAndSeveralGoTheWholeWay() throws {
         let said = Said()
         let stage = try Stage(Lines(model: Model(), said: said))

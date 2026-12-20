@@ -65,7 +65,8 @@ import OoidgetKit
             return
         }
         guard stopFrames == nil else { return }
-        stopFrames = _Desktop.scheduleFrames?(16) { [weak self] in self?.needsDisplay = true }
+        let tick: @MainActor () -> Void = { [weak self] in self?.needsDisplay = true }
+        stopFrames = window?._scheduleFrames?(tick) ?? _Desktop.scheduleFrames?(16, tick)
     }
 
     open override var isFlipped: Bool { true }

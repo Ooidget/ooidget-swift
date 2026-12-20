@@ -31,7 +31,7 @@ public struct RenderedFrame {
 
 /// A view tree kept alive at a size: draws it as a draw list, takes the input that falls on that, and keeps its state.
 @MainActor public final class ViewHost<Root: View>: ChangeDrawing {
-    var root: Root { didSet { changed?() } }
+    var root: Root { didSet { change() } }
     /// The view that holds the AppKit views among the parts: the `NSHostingView` that shows this, if one does.
     weak var surface: NSView? {
         didSet { if surface == nil { surface = ownSurface } }
@@ -56,6 +56,16 @@ public struct RenderedFrame {
     /// Whether state or an observed object changed since the last frame was begun.
     private var unseen = false
     private var observed = Mark()
+    /// Whether a wheel moved a scroll view since.
+    private var turned = false
+    /// The last frame's tree, while the next can differ from it only in how far its scroll views are.
+    private var kept: Kept?
+    private struct Kept {
+        let node: Node
+        let pass: Pass
+        /// What the pass held once the views were resolved, before they were placed.
+        let parts: Pass.Parts
+    }
     /// A frame is being made this moment, and the animation asked for it to go by once another can be.
     private var passing = false
     private var deferred: Animation?
@@ -69,6 +79,9 @@ public struct RenderedFrame {
     /// Read by every frame's tracking and bumped before the next, so the tracker of a frame gone by fires and goes
     /// rather than waits for the objects to change.
     private let frames = FrameCount()
+    /// The same for the last frame's tree placed again, which reads what it makes as it is placed.
+    private let placements = FrameCount()
+    private var placed = Mark()
     /// Called when the window may show something else now: state, an observed object or the pointer changed.
     var changed: (@MainActor () -> Void)?
     /// Told after each frame whether something in it is still moving, and so another is wanted at the display's pace.
@@ -108,6 +121,7 @@ public struct RenderedFrame {
         }
         graph.changed = { [weak self] in self?.wasChanged() }
         interaction.changed = { [weak self] in self?.wasChanged() }
+        interaction.turned = { [weak self] in self?.wasTurned() }
         interaction.chooseFiles = { types, multiple, done in
             Self.choose(application, types, multiple, done)
         }
@@ -115,7 +129,7 @@ public struct RenderedFrame {
     }
 
     func drawChanges() {
-        guard unseen || observed.isSet, !closed else { return }
+        guard unseen || turned || observed.isSet || placed.isSet, !closed else { return }
         // (asked for from within a frame, as an `updateNSView` may: the next one takes it)
         guard !passing else {
             deferred = Transactions.animation
@@ -158,7 +172,19 @@ public struct RenderedFrame {
 
     private func dismiss() {
         isDismissed = true
+        change()
+    }
+
+    /// Something beside where the scroll views are is another: the next frame is made anew.
+    private func change() {
+        kept = nil
         changed?()
+    }
+
+    /// A wheel moved a scroll view: all that the next frame need find out is where things are.
+    private func wasTurned() {
+        turned = true
+        if rendering { stale = true } else { changed?() }
     }
 
     /// A change is told at once, or, while a frame is being made, once it has been.
@@ -184,7 +210,7 @@ public struct RenderedFrame {
         }
         if let press = own?.press {
             press()
-            changed?()
+            change()
             return true
         }
         guard layers == 0 else { return false }
@@ -194,7 +220,7 @@ public struct RenderedFrame {
             }), item.enabled, !(typing && (item.yieldsToText || item.shortcut?.edits == true)), let action = item.action
         else { return false }
         action()
-        changed?()
+        change()
         return true
     }
 
@@ -202,7 +228,7 @@ public struct RenderedFrame {
 
     func show(_ items: [MenuItem], at point: CGPoint, closed: @escaping @MainActor () -> Void) {
         interaction.menu = OpenMenu(items: items, origin: point, closed: closed)
-        changed?()
+        change()
     }
 
     /// The frame at the size and appearance of the view that is drawing it.
@@ -233,7 +259,7 @@ public struct RenderedFrame {
             return
         }
         staleFrames += 1
-        if staleFrames <= Self.settleLimit { changed?() } else { sayUnsettled() }
+        if staleFrames <= Self.settleLimit { change() } else { sayUnsettled() }
     }
 
     private func sayUnsettled() {
@@ -249,6 +275,8 @@ public struct RenderedFrame {
 
     /// The size the view takes of a proposed one: within its least and its most, the proposed one.
     func fittingSize(_ proposal: Proposal) -> CGSize {
+        // (what the last frame's tree goes by is asked for anew here)
+        kept = nil
         let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
         pass.measure = measure
         var environment = EnvironmentValues()
@@ -318,9 +346,15 @@ public struct RenderedFrame {
         passing = true
         defer { passing = false }
         stale = false
-        let pass = Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
-        pass.measure = measure
-        pass.focusedBefore = focused
+        let again = keptTree()
+        kept = nil
+        let pass = again?.pass ?? Pass(graph: graph, interaction: interaction, surface: surface ?? ownSurface)
+        if let again {
+            pass.parts = again.parts
+        } else {
+            pass.measure = measure
+            pass.focusedBefore = focused
+        }
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
         environment.container = ContainerSize(Proposal(size))
@@ -328,23 +362,30 @@ public struct RenderedFrame {
         var canvas = PaintCanvas(
             measure: measure, appearance: isDark ? ._dark : ._light, interaction: interaction, size: size)
         // (what the views read of observed objects: a change to any asks for another frame)
-        frames.count += 1
-        let drawn = frames.count
-        unseen = false
-        // (a mark of this frame's own: a tracker of one gone by sets only its)
-        observed = Mark()
-        let signal = ChangeSignal(mark: observed) { [weak self] in
-            guard let self, self.frames.count == drawn else { return }
+        if again == nil {
+            frames.count += 1
+            unseen = false
+            // (a mark of this frame's own: a tracker of one gone by sets only its)
+            observed = Mark()
+        }
+        turned = false
+        placements.count += 1
+        placed = Mark()
+        let (drawn, number) = (frames.count, placements.count)
+        let reused = again != nil
+        let signal = ChangeSignal(mark: reused ? placed : observed) { [weak self] in
+            guard let self, self.frames.count == drawn, !reused || self.placements.count == number else { return }
             self.changed?()
         }
-        pass.animation = deferred ?? Transactions.animation
+        if again == nil { pass.animation = deferred ?? Transactions.animation }
         deferred = nil
-        graph.beginRender()
+        if again == nil { graph.beginRender() } else { graph.beginAgain() }
         interaction.seeking = interaction.scrollRequests
         interaction.scrollRequests = []
+        var made: Kept?
         withObservationTracking {
-            _ = frames.count
-            draw(pass, environment, &canvas)
+            _ = again == nil ? frames.count : placements.count
+            made = draw(pass, environment, &canvas, again)
         } onChange: {
             signal.raise()
         }
@@ -360,7 +401,7 @@ public struct RenderedFrame {
         interaction.wheeled = interaction.wheeled.filter { $0.value.isFinite && $0.value > graph.now }
         awaitWheelRest()
         graph.drewFrame(canvas.painter.bytes, canvas.pictures)
-        graph.endRender()
+        if again == nil { graph.endRender() } else { graph.endAgain() }
         // (menus read what was focused a frame ago: another frame when what is published has changed)
         let changedFocus = Set(pass.focused.values.keys) != Set(focused.values.keys)
         focused = pass.focused
@@ -371,6 +412,13 @@ public struct RenderedFrame {
         layers = pass.presentations.count
         escapes = pass.presentations.map(\.cancel)
         let title = pass.title ?? pass.documentTitle ?? ""
+        // (an AppKit view among the parts may come to another size by itself, and a sheet's are not in the tree)
+        if !closed, !stale, !interaction.scrolls.isEmpty || canvas.regions.contains(where: { $0.scroll != nil }),
+            pass.animation == nil, pass.presentations.isEmpty, canvas.natives.isEmpty, interaction.menu == nil,
+            graph.onlyScrolls
+        {
+            kept = made
+        }
         pass.finish()
         return RenderedFrame(
             bytes: canvas.painter.bytes, elements: canvas.elements, boxes: canvas.boxes, texts: canvas.texts,
@@ -378,8 +426,22 @@ public struct RenderedFrame {
             missingSymbols: canvas.missingSymbols, title: title, pictures: canvas.pictures, natives: canvas.natives)
     }
 
-    private func draw(_ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout PaintCanvas) {
-        let node = Context(pass: pass, environment: environment).single(root)
+    /// The last frame's tree, if nothing but its scroll views' places is another since: placed again it is this frame, with
+    /// nothing resolved or measured anew.
+    private func keptTree() -> Kept? {
+        guard kept != nil, turned || graph.isAnimating, !unseen, !observed.isSet, !placed.isSet,
+            interaction.scrollRequests.isEmpty, interaction.menu == nil,
+            deferred == nil,
+            Transactions.animation == nil
+        else { return nil }
+        return kept
+    }
+
+    private func draw(
+        _ pass: Pass, _ environment: EnvironmentValues, _ canvas: inout PaintCanvas, _ again: Kept?
+    ) -> Kept {
+        let node = again?.node ?? Context(pass: pass, environment: environment).single(root)
+        let kept = again ?? Kept(node: node, pass: pass, parts: pass.parts)
         let all = CGRect(origin: .zero, size: size)
         // (a Mac's window materials take their tint from the desktop behind the window, which a Wayland client cannot
         //  see: these are the opaque colors the Mac showed, over its own desktop, in tango tasks/mac/windows/r9)
@@ -398,6 +460,7 @@ public struct RenderedFrame {
         }
         // (an open menu has the window: the tooltip of what opened it does not lie over it)
         if interaction.menu == nil, let tip = interaction.tooltip { drawTooltip(tip.text, at: tip.at, &canvas) }
+        return kept
     }
 
     private func drawTooltip(_ text: String, at: CGPoint, _ canvas: inout PaintCanvas) {
@@ -433,6 +496,7 @@ public struct RenderedFrame {
     /// The view going: tasks cancelled, `onDisappear`s run.
     public func close() {
         closed = true
+        kept = nil
         graph.close()
         interaction.wheeled = [:]
         awaitWheelRest()
@@ -464,7 +528,7 @@ public struct RenderedFrame {
         }
         interaction.tooltip = nil
         hoveredTooltip?(now.first { $0.tooltip != nil }?.id)
-        changed?()
+        change()
     }
 
     /// The ids of the parts of the last frame that have a tooltip.
@@ -476,7 +540,7 @@ public struct RenderedFrame {
             let text = regions.last(where: { $0.id == id && $0.tooltip != nil })?.tooltip
         else { return }
         interaction.tooltip = (id, text, interaction.pointer)
-        changed?()
+        change()
     }
 
     private func down(_ point: CGPoint) -> Bool {
@@ -499,7 +563,7 @@ public struct RenderedFrame {
             lastLocal = at
             hit.down?(at)
         }
-        changed?()
+        change()
         return hit != nil
     }
 
@@ -525,7 +589,7 @@ public struct RenderedFrame {
         if let pressed, let now = under(point).first(where: { $0.press != nil || $0.blocks }), now.id == pressed.id {
             now.press?()
         }
-        changed?()
+        change()
         return pressed != nil
     }
 
@@ -538,7 +602,7 @@ public struct RenderedFrame {
         hover(point)
         let found = hasContext(at: point)
         under(point).first { $0.context != nil }?.context?(point)
-        changed?()
+        change()
         return found
     }
 
@@ -562,7 +626,7 @@ public struct RenderedFrame {
     func blur() {
         guard interaction.focus != nil else { return }
         interaction.focus = nil
-        changed?()
+        change()
     }
 
     /// The button or view Tab last came to, and where it was.
@@ -581,7 +645,7 @@ public struct RenderedFrame {
             stop = nil
             interaction.focus = holder(at: gone.at)
             stale = true
-            changed?()
+            change()
         }
     }
 
@@ -603,7 +667,7 @@ public struct RenderedFrame {
         let now = interaction.focus.flatMap { ids.firstIndex(of: $0) }
         interaction.focus = ids[now.map { ($0 + step + ids.count) % ids.count } ?? (step > 0 ? 0 : ids.count - 1)]
         if let focus = interaction.focus { interaction.edits[focus] = nil }
-        changed?()
+        change()
         return true
     }
 
@@ -612,7 +676,7 @@ public struct RenderedFrame {
         if interaction.menu != nil {
             if key == VirtualKey.escape {
                 interaction.menu = nil
-                changed?()
+                change()
             }
             return true
         }
@@ -626,13 +690,13 @@ public struct RenderedFrame {
         }
         if !ctrl, let shortcut = top.last(where: { $0.shortcut?.key == key && $0.shortcut?.modifiers == [] }) {
             shortcut.press?()
-            changed?()
+            change()
             return true
         }
         guard layers > 0 else { return false }
         if key == VirtualKey.escape {
             escapes[layers - 1]()
-            changed?()
+            change()
         }
         return true
     }
@@ -683,7 +747,7 @@ public struct RenderedFrame {
         case .cancel:
             captured = nil
             interaction.pressed = nil
-            changed?()
+            change()
             return true
         case .keyup, .unknown: return false
         }

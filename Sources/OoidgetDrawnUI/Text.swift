@@ -84,6 +84,7 @@ struct Unmeasured: TextMeasuring {
     }
     private let application: Application
     private var known: [Key: Double] = [:]
+    fileprivate var breaks: [TextNode.BreakKey: TextNode.Broken] = [:]
     private var saidUnmeasured = false
     /// Measures kept before they are thrown away and asked again.
     private static let kept = 20_000
@@ -133,7 +134,7 @@ extension String {
 }
 
 /// A stretch of text set one way.
-struct Span: Equatable {
+struct Span: Hashable {
     var text: String
     var font: Font?
     var bold = false
@@ -160,7 +161,7 @@ public struct Text: Primitive {
 
     public enum Case: Sendable { case uppercase, lowercase }
     /// A line under or through words, in their colour unless it has its own; `isShown` false takes one away.
-    struct Line: Equatable {
+    struct Line: Hashable {
         var isShown = true
         var color: Color?
     }
@@ -247,7 +248,7 @@ final class TextNode: Node {
     let spans: [Span]
     private let environment: EnvironmentValues
     /// Words broken into lines, and the numbers of the lines that end at a space the next one was broken at.
-    private struct Broken {
+    fileprivate struct Broken {
         var lines: [[Piece]]
         var spaced: Set<Int>
         /// What its faces were scaled by to fit.
@@ -260,6 +261,16 @@ final class TextNode: Node {
         var baseline: Double
     }
     private var laid: [(width: Double?, height: Double?, broken: Broken)] = []
+
+    /// One run at its original scale. The resolved face includes inherited weight and style.
+    fileprivate struct BreakKey: Hashable {
+        let span: Span
+        let face: Font
+        let width: Double?
+        let limit: Int?
+        let mode: Text.TruncationMode
+        let tracking, kerning: CGFloat?
+    }
 
     /// What a change of its colour goes by.
     private let mover: Mover?
@@ -431,7 +442,21 @@ final class TextNode: Node {
         let height = least < 1 ? height : nil
         // (measured and then placed at one width: broken once)
         if let known = laid.first(where: { $0.width == available && $0.height == height }) { return known.broken }
-        let broken = limited(available, height, measure)
+        let broken: Broken
+        if least == 1, spans.count == 1, spans[0].text.utf8.count <= 256, let host = measure as? HostTextMeasure {
+            let key = BreakKey(
+                span: spans[0], face: face(spans[0]), width: available, limit: environment.lineLimit,
+                mode: environment.truncationMode, tracking: environment.tracking, kerning: environment.kerning)
+            if let cached = host.breaks[key] {
+                broken = cached
+            } else {
+                broken = limited(available, height, measure)
+                if host.breaks.count >= 2048 { host.breaks.removeAll(keepingCapacity: true) }
+                host.breaks[key] = broken
+            }
+        } else {
+            broken = limited(available, height, measure)
+        }
         laid.append((available, height, broken))
         return broken
     }

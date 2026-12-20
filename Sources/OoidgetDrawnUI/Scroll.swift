@@ -18,6 +18,7 @@ final class ScrollNode: Wrapper {
         self.id = id
         self.axis = axis
         graph = context.graph
+        context.graph.lives()
         behavior = context.environment.scrolling
         animation = context.animation
         mover = context.placing
@@ -79,10 +80,11 @@ final class ScrollNode: Wrapper {
         let furthest = max(0, length - rect.size.along(axis))
         let interaction = canvas.interaction
         anchor(rect.size.along(axis), length, interaction)
-        let stored = min(max(interaction.scrolled(id, axis), 0), furthest)
+        let asIs = interaction.scrolled(id, axis)
+        let stored = min(max(asIs, 0), furthest)
         // (a `scrollTo` says how to get there; an anchor or a shorter content moves it with the change in force)
         let asked = interaction.scrollAnimations.removeValue(forKey: id)
-        let offset = graph.value(id + "/~offset", going: [stored], by: asked ?? animation)[0]
+        let offset = graph.value(id + Self.offsetKey, going: [stored], by: asked ?? animation)[0]
         // (content shorter than the view lies where the alignment anchor says)
         let lead = max(0, rect.size.along(axis) - length) * along(behavior.alignment ?? .topLeading)
         let shift = lead - offset
@@ -104,14 +106,16 @@ final class ScrollNode: Wrapper {
                 let notches = axis == .vertical ? dy : -dx
                 let eased = interaction.easesWheel && notches != 0 && notches == notches.rounded()
                 // (one more notch adds to where the last is going, so that several in a row go the whole way)
-                let from = eased ? min(max(interaction.scrolled(id, axis), 0), furthest) : offset
+                // (as do a touchpad's that come before the next frame)
+                let goes = eased || interaction.scrolled(id, axis) != asIs
+                let from = goes ? min(max(interaction.scrolled(id, axis), 0), furthest) : offset
                 let moved = min(max(from - notch * notches, 0), furthest)
                 guard moved != from else { return offset != from }
                 interaction.scroll(id, axis, to: moved)
                 if eased { interaction.scrollAnimations[id] = Self.wheelEase }
                 // (the next frame says until when)
                 if followsWheel { interaction.wheeled[id] = .infinity }
-                interaction.changed()
+                interaction.turned()
                 return true
             }
         }
@@ -175,6 +179,8 @@ final class ScrollNode: Wrapper {
         }
     }
 
+    /// (a name of its own: `/~offset` is the modifier's)
+    static let offsetKey = "/~scrolled"
     /// A wheel has no end of its own: the scrolling is over when no notch has come for this long, in seconds.
     private static let wheelRest = 0.15
     private static let wheelEase = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.17)

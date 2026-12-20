@@ -8,7 +8,10 @@ public enum CoordinateSpace: Hashable, Sendable {
     case local, global
     case named(String)
 }
-public struct NamedCoordinateSpace: Hashable, Sendable {}
+public struct NamedCoordinateSpace: Hashable, Sendable {
+    /// The nearest scroll view's, from the corner of what it shows.
+    public static let scrollView = NamedCoordinateSpace()
+}
 
 public struct ContextMenuSelection {}
 
@@ -62,7 +65,7 @@ extension View {
             let graph = context.graph
             return AroundNode(node) { node, rect, canvas in
                 node.place(rect, &canvas)
-                let now = transform(GeometryProxy(size: rect.size))
+                let now = transform(GeometryProxy(rect, in: canvas.scrollViews, shift: canvas.shift))
                 if last.value != now {
                     last.value = now
                     graph.afterRender.append { action(now) }
