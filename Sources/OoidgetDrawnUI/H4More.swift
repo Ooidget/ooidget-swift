@@ -266,9 +266,8 @@ extension SliderTickBuilder {
     {
         CombinedSliderTickContent<V>()
     }
-    public static func buildIf<T: SliderTickContent>(_ content: T?) -> some SliderTickContent<T.Value>
-    where T.Value == V {
-        CombinedSliderTickContent<V>()
+    public static func buildIf(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> {
+        content
     }
 }
 struct CombinedSliderTickContent<V: BinaryFloatingPoint>: SliderTickContent {

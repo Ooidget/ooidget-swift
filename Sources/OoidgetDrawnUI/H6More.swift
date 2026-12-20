@@ -246,13 +246,6 @@ extension TabContent {
         for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void
     ) -> some TabContent<TabValue> { self }
 }
-extension TabContentBuilder {
-    public static func buildIf<T: TabContent>(_ content: T?) -> AnyTabContent<TabValue>?
-    where T.TabValue == TabValue {
-        content.map { AnyTabContent($0) }
-    }
-}
-
 public struct TabSection<Header, Content, Footer, SelectionValue> {
     let content: Content
     let header: Header

@@ -1,4 +1,5 @@
 import Combine
+import DeveloperToolsSupport
 import Foundation
 import Observation
 import OoidgetAppKit
@@ -70,6 +71,13 @@ extension MenuBarExtra where Label == OoidgetDrawnUI.Label<Text, Image> {
     public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
         self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) {
+            OoidgetDrawnUI.Label(String(titleResource.key), systemImage: systemImage)
+        }
+    }
     public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) {
         self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
@@ -78,6 +86,14 @@ extension MenuBarExtra where Label == OoidgetDrawnUI.Label<Text, Image> {
         @ViewBuilder content: () -> Content
     ) {
         self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, isInserted: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) {
+            OoidgetDrawnUI.Label(String(titleResource.key), systemImage: systemImage)
+        }
     }
     public init<S: StringProtocol>(
         _ title: S, systemImage: String, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
@@ -89,10 +105,53 @@ extension MenuBarExtra where Label == OoidgetDrawnUI.Label<Text, Image> {
     ) {
         self.init(content: content) { OoidgetDrawnUI.Label(titleKey, image: image) }
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, image: String, isInserted: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(String(titleResource.key), image: image) }
+    }
     public init<S: StringProtocol>(
         _ title: S, image: String, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
     ) {
         self.init(content: content) { OoidgetDrawnUI.Label(title, image: image) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, image: String, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(String(titleResource.key), image: image) }
+    }
+    @_disfavoredOverload public init(
+        _ titleKey: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, image: image.name) }
+    }
+    @_disfavoredOverload public init(
+        _ titleKey: LocalizedStringKey, image: ImageResource, isInserted: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleKey, image: image.name) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, image: ImageResource, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(String(titleResource.key), image: image.name) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, image: ImageResource, isInserted: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(String(titleResource.key), image: image.name) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, image: ImageResource, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, image: image.name) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, image: ImageResource, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, image: image.name) }
     }
 }
 extension MenuBarExtra {

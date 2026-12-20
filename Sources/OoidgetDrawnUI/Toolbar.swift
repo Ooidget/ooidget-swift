@@ -29,7 +29,7 @@ public struct ToolbarItemPlacement: Sendable {
 /// What a toolbar is made of.
 @MainActor @preconcurrency public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
-    @ToolbarContentBuilder var body: Body { get }
+    @ViewBuilder var body: Body { get }
 }
 
 extension Never: ToolbarContent {}
@@ -146,18 +146,66 @@ final class OwnCapsuleNode: Wrapper {}
 
 @resultBuilder @MainActor public struct ToolbarContentBuilder {
     public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
-    public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> Content { content }
-    public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> OptionalToolbarContent<Content> {
-        OptionalToolbarContent(content: content)
+    public static func buildExpression<Content: CustomizableToolbarContent>(_ content: Content) -> Content { content }
+    public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> some ToolbarContent { content }
+    public static func buildBlock<Content: CustomizableToolbarContent>(_ content: Content)
+        -> some CustomizableToolbarContent
+    {
+        content
     }
+    public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> Content? { content }
+    public static func buildIf<Content: CustomizableToolbarContent>(_ content: Content?) -> Content? { content }
     public static func buildEither<First: ToolbarContent, Second: ToolbarContent>(first: First)
-        -> ConditionalToolbarContent<First, Second>
-    { ConditionalToolbarContent(branch: .first(first)) }
+        -> _ConditionalContent<First, Second>
+    { _ConditionalContent(branch: .first(first)) }
     public static func buildEither<First: ToolbarContent, Second: ToolbarContent>(second: Second)
-        -> ConditionalToolbarContent<First, Second>
-    { ConditionalToolbarContent(branch: .second(second)) }
-    public static func buildLimitedAvailability<Content: ToolbarContent>(_ content: Content) -> Content { content }
+        -> _ConditionalContent<First, Second>
+    { _ConditionalContent(branch: .second(second)) }
+    public static func buildEither<First: CustomizableToolbarContent, Second: CustomizableToolbarContent>(
+        first: First
+    ) -> _ConditionalContent<First, Second> {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<First: CustomizableToolbarContent, Second: CustomizableToolbarContent>(
+        second: Second
+    ) -> _ConditionalContent<First, Second> {
+        _ConditionalContent(branch: .second(second))
+    }
+    public static func buildLimitedAvailability(_ content: any ToolbarContent) -> some ToolbarContent {
+        TupleToolbarContent(parts: [content])
+    }
+    public static func buildLimitedAvailability(_ content: any CustomizableToolbarContent)
+        -> some CustomizableToolbarContent
+    {
+        TupleCustomizableToolbarContent(parts: [content])
+    }
 }
+
+extension Optional: ToolbarContent where Wrapped: ToolbarContent {
+    public typealias Body = Never
+    public var body: Never { fatalError("Optional toolbar content is drawn by the adapter") }
+}
+extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
+extension Optional: ToolbarPrimitive where Wrapped: ToolbarContent {
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        self.map { context.child("some").toolbarEntries($0, ofSidebar: ofSidebar) } ?? []
+    }
+}
+extension _ConditionalContent: ToolbarContent where First: ToolbarContent, Second: ToolbarContent {
+    public typealias Body = Never
+    public var body: Never { fatalError("Conditional toolbar content is drawn by the adapter") }
+}
+extension _ConditionalContent: CustomizableToolbarContent
+where First: CustomizableToolbarContent, Second: CustomizableToolbarContent {}
+extension _ConditionalContent: ToolbarPrimitive where First: ToolbarContent, Second: ToolbarContent {
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        switch branch {
+        case .first(let content): context.child("first").toolbarEntries(content, ofSidebar: ofSidebar)
+        case .second(let content): context.child("second").toolbarEntries(content, ofSidebar: ofSidebar)
+        }
+    }
+}
+extension Never: CustomizableToolbarContent {}
 
 public struct TupleToolbarContent: ToolbarContent, ToolbarPrimitive {
     let parts: [any ToolbarContent]

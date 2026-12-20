@@ -50,18 +50,36 @@ public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: SliderTickConte
 
 /// Builds a slider's ticks from the ticks and tick contents written in it.
 @resultBuilder public struct SliderTickBuilder<V: BinaryFloatingPoint> {
-    public static func buildBlock() -> [SliderTick<V>] { [] }
-    public static func buildBlock<T: SliderTickContent>(_ content: T) -> T.Body where T.Value == V { content.body }
-    public static func buildBlock(_ first: [SliderTick<V>], _ rest: [SliderTick<V>]...) -> [SliderTick<V>] {
-        first + rest.flatMap { $0 }
+    public static func buildBlock() -> some SliderTickContent<V> { CombinedSliderTickContent<V>() }
+    public static func buildBlock(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> { content }
+    public static func buildBlock<C0: SliderTickContent, C1: SliderTickContent>(_ c0: C0, _ c1: C1)
+        -> some SliderTickContent<V>
+    where C0.Value == V, C1.Value == V {
+        CombinedSliderTickContent<V>()
     }
-    public static func buildExpression<T: SliderTickContent>(_ content: T) -> T.Body where T.Value == V {
-        content.body
+    public static func buildExpression(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> {
+        content
     }
-    public static func buildExpression(_ tick: SliderTick<V>) -> [SliderTick<V>] { [tick] }
-    public static func buildOptional(_ content: [SliderTick<V>]?) -> [SliderTick<V>] { content ?? [] }
-    public static func buildEither<T: SliderTickContent>(first: T) -> T.Body where T.Value == V { first.body }
-    public static func buildEither<T: SliderTickContent>(second: T) -> T.Body where T.Value == V { second.body }
+    public static func buildEither<T: SliderTickContent, F: SliderTickContent>(first: T) -> _ConditionalContent<T, F>
+    where V == T.Value, T.Body == F.Body {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<T: SliderTickContent, F: SliderTickContent>(second: F) -> _ConditionalContent<T, F>
+    where V == T.Value, T.Body == F.Body {
+        _ConditionalContent(branch: .second(second))
+    }
+}
+
+extension _ConditionalContent: SliderTickContent
+where First: SliderTickContent, Second: SliderTickContent, First.Body == Second.Body {
+    public typealias Value = First.Value
+    public typealias Body = First.Body
+    public var body: First.Body {
+        switch branch {
+        case .first(let content): content.body
+        case .second(let content): content.body
+        }
+    }
 }
 
 extension SliderTick: Hashable where V: Hashable {}

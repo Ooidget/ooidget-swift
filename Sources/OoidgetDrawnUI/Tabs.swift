@@ -12,6 +12,10 @@ extension Tab: TabContent {
 extension Optional: TabContent where Wrapped: TabContent {
     public typealias TabValue = Wrapped.TabValue
 }
+extension _ConditionalContent: TabContent
+where First: TabContent, Second: TabContent, First.TabValue == Second.TabValue {
+    public typealias TabValue = First.TabValue
+}
 
 /// Any tab content, as the tab view keeps it.
 public struct AnyTabContent<TabValue: Hashable>: Primitive, TabContent {
@@ -26,72 +30,133 @@ public struct AnyTabContent<TabValue: Hashable>: Primitive, TabContent {
 
 /// Builds the tabs and groups of tabs of a tab view from the views written in it.
 @MainActor @resultBuilder public struct TabContentBuilder<TabValue: Hashable> {
-    public struct Content<C: TabContent>: View where C.TabValue == TabValue {
+    public struct Content<C: TabContent>: View {
         let content: C
         public init(_ content: C) { self.content = content }
         public var body: some View { content }
     }
-    public static func buildExpression<C: TabContent>(_ content: C) -> AnyTabContent<TabValue>
-    where C.TabValue == TabValue {
+    public static func buildExpression(_ content: some TabContent<TabValue>) -> some TabContent<TabValue> {
+        content
+    }
+    public static func buildBlock(_ content: some TabContent<TabValue>) -> some TabContent<TabValue> {
+        content
+    }
+    public static func buildIf(_ content: (some TabContent<TabValue>)?) -> (some TabContent<TabValue>)? {
+        content
+    }
+    public static func buildEither<T: TabContent, F: TabContent>(first: T) -> _ConditionalContent<T, F>
+    where TabValue == T.TabValue, T.TabValue == F.TabValue {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<T: TabContent, F: TabContent>(second: F) -> _ConditionalContent<T, F>
+    where TabValue == T.TabValue, T.TabValue == F.TabValue {
+        _ConditionalContent(branch: .second(second))
+    }
+    public static func buildLimitedAvailability<T: TabContent>(_ content: T) -> AnyTabContent<T.TabValue> {
         AnyTabContent(content)
     }
-    public static func buildOptional(_ component: AnyTabContent<TabValue>?) -> AnyTabContent<TabValue> {
-        component ?? AnyTabContent<TabValue>(views: [])
+    public static func buildOptional<T: TabContent>(_ component: T?) -> AnyTabContent<TabValue>
+    where T.TabValue == TabValue {
+        guard let component else { return AnyTabContent(views: []) }
+        return AnyTabContent(views: erase(component))
     }
-    public static func buildEither<T: TabContent>(first: T) -> AnyTabContent<TabValue> where T.TabValue == TabValue {
-        AnyTabContent(first)
+    public static func buildArray<T: TabContent>(_ components: [T]) -> AnyTabContent<TabValue>
+    where T.TabValue == TabValue {
+        AnyTabContent(views: components.flatMap(erase))
     }
-    public static func buildEither<T: TabContent>(second: T) -> AnyTabContent<TabValue> where T.TabValue == TabValue {
-        AnyTabContent(second)
+    private static func erase<T: TabContent>(_ content: T) -> [AnyView] where T.TabValue == TabValue {
+        if let any = content as? AnyTabContent<TabValue> { return any.views }
+        return [AnyView(content)]
     }
-    public static func buildLimitedAvailability(_ component: AnyTabContent<TabValue>) -> AnyTabContent<TabValue> {
-        component
+    public static func buildBlock<C0: TabContent, C1: TabContent>(_ c0: C0, _ c1: C1) -> some TabContent<TabValue>
+    where TabValue == C0.TabValue, C0.TabValue == C1.TabValue {
+        AnyTabContent(views: erase(c0) + erase(c1))
     }
-    public static func buildArray(_ components: [AnyTabContent<TabValue>]) -> AnyTabContent<TabValue> {
-        AnyTabContent(views: components.flatMap(\.views))
+    public static func buildBlock<C0: TabContent, C1: TabContent, C2: TabContent>(_ c0: C0, _ c1: C1, _ c2: C2)
+        -> some TabContent<TabValue>
+    where TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue {
+        AnyTabContent(views: erase(c0) + erase(c1) + erase(c2))
     }
-    public static func buildBlock(_ c0: AnyTabContent<TabValue>) -> AnyTabContent<TabValue> {
-        AnyTabContent(views: [c0].flatMap(\.views))
+    public static func buildBlock<C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3
+    ) -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue
+    {
+        AnyTabContent(views: erase(c0) + erase(c1) + erase(c2) + erase(c3))
     }
-    public static func buildBlock(_ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>) -> AnyTabContent<
-        TabValue
-    > { AnyTabContent(views: [c0, c1].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
-        _ c6: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
-        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
-        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>, _ c8: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7, c8].flatMap(\.views)) }
-    public static func buildBlock(
-        _ c0: AnyTabContent<TabValue>, _ c1: AnyTabContent<TabValue>, _ c2: AnyTabContent<TabValue>,
-        _ c3: AnyTabContent<TabValue>, _ c4: AnyTabContent<TabValue>, _ c5: AnyTabContent<TabValue>,
-        _ c6: AnyTabContent<TabValue>, _ c7: AnyTabContent<TabValue>, _ c8: AnyTabContent<TabValue>,
-        _ c9: AnyTabContent<TabValue>
-    ) -> AnyTabContent<TabValue> { AnyTabContent(views: [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9].flatMap(\.views)) }
+    public static func buildBlock<C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4
+    ) -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue
+    {
+        AnyTabContent(views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4))
+    }
+    public static func buildBlock<
+        C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5) -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue
+    {
+        AnyTabContent(views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4) + erase(c5))
+    }
+    public static func buildBlock<
+        C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent,
+        C6: TabContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue,
+        C5.TabValue == C6.TabValue
+    {
+        AnyTabContent(views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4) + erase(c5) + erase(c6))
+    }
+    public static func buildBlock<
+        C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent,
+        C6: TabContent, C7: TabContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7)
+        -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue,
+        C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue
+    {
+        AnyTabContent(
+            views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4) + erase(c5) + erase(c6) + erase(c7))
+    }
+    public static func buildBlock<
+        C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent,
+        C6: TabContent, C7: TabContent, C8: TabContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8)
+        -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue,
+        C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue, C7.TabValue == C8.TabValue
+    {
+        AnyTabContent(
+            views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4) + erase(c5) + erase(c6) + erase(c7)
+                + erase(c8))
+    }
+    public static func buildBlock<
+        C0: TabContent, C1: TabContent, C2: TabContent, C3: TabContent, C4: TabContent, C5: TabContent,
+        C6: TabContent, C7: TabContent, C8: TabContent, C9: TabContent
+    >(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9)
+        -> some TabContent<TabValue>
+    where
+        TabValue == C0.TabValue, C0.TabValue == C1.TabValue, C1.TabValue == C2.TabValue,
+        C2.TabValue == C3.TabValue, C3.TabValue == C4.TabValue, C4.TabValue == C5.TabValue,
+        C5.TabValue == C6.TabValue, C6.TabValue == C7.TabValue, C7.TabValue == C8.TabValue,
+        C8.TabValue == C9.TabValue
+    {
+        AnyTabContent(
+            views: erase(c0) + erase(c1) + erase(c2) + erase(c3) + erase(c4) + erase(c5) + erase(c6) + erase(c7)
+                + erase(c8) + erase(c9))
+    }
 }
 
 /// A tab's place in its tab view, where the system treats it in a way of its own.
@@ -537,14 +602,14 @@ extension TabView {
     /// Tabs and groups of tabs, each with the selection's own value.
     public init<C: TabContent>(
         selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C
-    ) where Content == TabContentBuilder<SelectionValue>.Content<C>, C.TabValue == SelectionValue {
+    ) where Content == TabContentBuilder<SelectionValue>.Content<C> {
         self.init(selection: selection) { TabContentBuilder<SelectionValue>.Content(content()) }
     }
 }
 extension TabView where SelectionValue == Never {
     /// Tabs that keep the tab view's own choice of which one is shown.
     public init<C: TabContent>(@TabContentBuilder<Never> content: () -> C)
-    where Content == TabContentBuilder<Never>.Content<C>, C.TabValue == Never {
+    where Content == TabContentBuilder<Never>.Content<C> {
         self.init(selection: nil) { TabContentBuilder<Never>.Content(content()) }
     }
 }

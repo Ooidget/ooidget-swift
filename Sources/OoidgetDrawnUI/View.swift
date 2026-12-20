@@ -21,8 +21,8 @@ extension Primitive {
 
 @resultBuilder @MainActor public struct ViewBuilder {
     public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
-    public static func buildBlock() -> EmptyView { EmptyView() }
-    public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
+    public static func buildBlock() -> EmptyContent { EmptyContent() }
+    public static func buildBlock<Content>(_ content: Content) -> Content { content }
     // (Apple's own shape: one overload for each count to ten. A pack of any length is far slower to solve in a long body)
     public static func buildBlock<C0: View, C1: View>(_ c0: C0, _ c1: C1) -> TupleView<(C0, C1)> {
         TupleView((c0, c1), parts: [c0, c1])
@@ -61,18 +61,21 @@ extension Primitive {
         TupleView(
             (c0, c1, c2, c3, c4, c5, c6, c7, c8, c9), parts: [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9])
     }
-    public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<
-        (repeat each Content)
-    > {
+    @_disfavoredOverload public static func buildBlock<each Content: View>(_ content: repeat each Content)
+        -> TupleView<(repeat each Content)>
+    {
         var parts: [any View] = []
         for part in repeat each content { parts.append(part) }
         return TupleView((repeat each content), parts: parts)
     }
-    public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
-    public static func buildEither<First: View, Second: View>(first: First) -> _ConditionalContent<First, Second> {
+    public static func buildBlock<each Content>(_ content: repeat each Content) -> TupleContent<repeat each Content> {
+        TupleContent((repeat each content))
+    }
+    public static func buildIf<Content>(_ content: Content?) -> Content? { content }
+    public static func buildEither<First, Second>(first: First) -> _ConditionalContent<First, Second> {
         _ConditionalContent(branch: .first(first))
     }
-    public static func buildEither<First: View, Second: View>(second: Second) -> _ConditionalContent<First, Second> {
+    public static func buildEither<First, Second>(second: Second) -> _ConditionalContent<First, Second> {
         _ConditionalContent(branch: .second(second))
     }
 }

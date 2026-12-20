@@ -3787,6 +3787,201 @@ private struct ConcatNonModifier {}
         let _: DefaultCoordinatorViewController.Coordinator = controllerContext.coordinator
     }
 
+    @Test func menuBarExtraLocalizedAndImageResourceInitializersWork() {
+        let resource = LocalizedStringResource("Extra")
+        let plain = MenuBarExtra(resource) { Text("Item") }
+        let inserted = MenuBarExtra(resource, isInserted: .constant(true)) { Text("Item") }
+        let system = MenuBarExtra(resource, systemImage: "star") { Text("Item") }
+        let systemInserted = MenuBarExtra(resource, systemImage: "star", isInserted: .constant(true)) { Text("Item") }
+        let image = MenuBarExtra(resource, image: "star") { Text("Item") }
+        let imageInserted = MenuBarExtra(resource, image: "star", isInserted: .constant(true)) { Text("Item") }
+        let imageResource = ImageResource(name: "star")
+        let keyImage = MenuBarExtra(LocalizedStringKey("Extra"), image: imageResource) { Text("Item") }
+        let keyImageInserted = MenuBarExtra(
+            LocalizedStringKey("Extra"), image: imageResource, isInserted: .constant(false)
+        ) { Text("Item") }
+        let resourceImage = MenuBarExtra(resource, image: imageResource) { Text("Item") }
+        let resourceImageInserted = MenuBarExtra(resource, image: imageResource, isInserted: .constant(false)) {
+            Text("Item")
+        }
+        let stringImage = MenuBarExtra("Extra" as String, image: imageResource) { Text("Item") }
+        let stringImageInserted = MenuBarExtra("Extra" as String, image: imageResource, isInserted: .constant(false)) {
+            Text("Item")
+        }
+        _ = (
+            plain, inserted, system, systemInserted, image, imageInserted, keyImage, keyImageInserted,
+            resourceImage, resourceImageInserted, stringImage, stringImageInserted
+        )
+    }
+
+    @Test func viewBuilderPackBlocksAndTupleContentRender() throws {
+        let empty: EmptyContent = ViewBuilder.buildBlock()
+        #expect(empty is EmptyView)
+        let unconstrained = ViewBuilder.buildBlock(42)
+        #expect(unconstrained == 42)
+        let optionalUnconstrained = ViewBuilder.buildIf(Optional(42))
+        #expect(optionalUnconstrained == 42)
+        let firstUnconstrained: _ConditionalContent<Int, String> = ViewBuilder.buildEither(first: 1)
+        let secondUnconstrained: _ConditionalContent<Int, String> = ViewBuilder.buildEither(second: "two")
+        _ = (firstUnconstrained, secondUnconstrained)
+        let packed = ViewBuilder.buildBlock(1, 2, 3)
+        #expect(packed.content.0 == 1 && packed.content.1 == 2 && packed.content.2 == 3)
+
+        let rendered = try Driven(
+            VStack { TupleContent(Text("One"), Text("Two")) }, size: CGSize(width: 140, height: 80))
+        #expect(rendered.texts.contains("One") && rendered.texts.contains("Two"))
+        let tupleCommands = TupleContent(
+            CommandMenu("Alpha") { Button("First") {} }, CommandMenu("Beta") { Button("Second") {} })
+        var menus: [_CommandMenu] = []
+        tupleCommands._menus(&menus)
+        #expect(menus.map(\.title) == ["Alpha", "Beta"])
+
+        let limitedView: AnyView = ViewBuilder.buildLimitedAvailability(Text("Limited"))
+        let limitedToolbar: any ToolbarContent = ViewBuilder.buildLimitedAvailability(ToolbarItem { Text("T") })
+        let limitedCustom: any CustomizableToolbarContent = ViewBuilder.buildLimitedAvailability(
+            ToolbarTitleMenu<EmptyView>())
+        let limitedCommands: any Commands = ViewBuilder.buildLimitedAvailability(
+            CommandMenu("Menu") { Button("Item") {} })
+        let toolbarPack: any ToolbarContent = ViewBuilder.buildBlock(
+            ToolbarItem { Text("A") }, ToolbarItem { Text("B") })
+        let customPack: any CustomizableToolbarContent = ViewBuilder.buildBlock(
+            ToolbarTitleMenu<EmptyView>(), ToolbarTitleMenu<EmptyView>())
+        let commandsPack: any Commands = ViewBuilder.buildBlock(
+            CommandMenu("One") { Button("A") {} }, CommandMenu("Two") { Button("B") {} })
+        let rotorEntries = (
+            AccessibilityRotorEntry<Int>(Text("A"), id: 1), AccessibilityRotorEntry<Int>(Text("B"), id: 2)
+        )
+        let rotorPack: any AccessibilityRotorContent = ViewBuilder.buildBlock(rotorEntries.0, rotorEntries.1)
+        let optionalEntry: AccessibilityRotorEntry<Int>? = rotorEntries.0
+        let rotorOptional: any AccessibilityRotorContent = ViewBuilder.buildIf(optionalEntry)
+        _ = (
+            limitedView, limitedToolbar, limitedCustom, limitedCommands, toolbarPack, customPack, commandsPack,
+            rotorPack, rotorOptional
+        )
+    }
+
+    @Test func toolbarContentBuilderOpaqueAndConditionalBuildersWork() throws {
+        let item = ToolbarItem { Text("T") }
+        let single: any ToolbarContent = ToolbarContentBuilder.buildBlock(item)
+        let optional = ToolbarContentBuilder.buildIf(item)
+        #expect(optional != nil)
+        let first: _ConditionalContent<ToolbarItem<(), Text>, ToolbarItem<(), Text>> =
+            ToolbarContentBuilder.buildEither(first: item)
+        let second: _ConditionalContent<ToolbarItem<(), Text>, ToolbarItem<(), Text>> =
+            ToolbarContentBuilder.buildEither(second: item)
+        _ = (single, first, second)
+
+        let title = ToolbarTitleMenu<EmptyView>()
+        let customSingle: any CustomizableToolbarContent = ToolbarContentBuilder.buildBlock(title)
+        let customOptional = ToolbarContentBuilder.buildIf(title)
+        #expect(customOptional != nil)
+        let customFirst: _ConditionalContent<ToolbarTitleMenu<EmptyView>, ToolbarTitleMenu<EmptyView>> =
+            ToolbarContentBuilder.buildEither(first: title)
+        let customSecond: _ConditionalContent<ToolbarTitleMenu<EmptyView>, ToolbarTitleMenu<EmptyView>> =
+            ToolbarContentBuilder.buildEither(second: title)
+        let limitedToolbar: any ToolbarContent = ToolbarContentBuilder.buildLimitedAvailability(item)
+        let limitedCustom: any CustomizableToolbarContent = ToolbarContentBuilder.buildLimitedAvailability(title)
+        _ = (customSingle, customFirst, customSecond, limitedToolbar, limitedCustom)
+
+        let optionalContent: any ToolbarContent = Optional(item)
+        let optionalCustom: any CustomizableToolbarContent = Optional(title)
+        let conditionalContent: any ToolbarContent = first
+        let conditionalCustom: any CustomizableToolbarContent = customFirst
+        _ = (optionalContent, optionalCustom, conditionalContent, conditionalCustom)
+
+        struct ConditionalToolbar: View {
+            let picksFirst: Bool
+            let showsOptional: Bool
+            var body: some View {
+                NavigationSplitView {
+                    Text("side")
+                } detail: {
+                    Text("detail")
+                }
+                .toolbar {
+                    if picksFirst {
+                        ToolbarItem(placement: .primaryAction) { Button("First") {} }
+                    } else {
+                        ToolbarItem(placement: .primaryAction) { Button("Second") {} }
+                    }
+                    if showsOptional {
+                        ToolbarItem(placement: .primaryAction) { Button("Optional") {} }
+                    }
+                }
+            }
+        }
+        let shown = try Driven(
+            ConditionalToolbar(picksFirst: true, showsOptional: true), size: CGSize(width: 700, height: 300))
+        _ = try shown.element("First")
+        let shownLabels = shown.frame.elements.map(\.label)
+        #expect(shownLabels.contains("Optional") && !shownLabels.contains("Second"))
+        let hidden = try Driven(
+            ConditionalToolbar(picksFirst: false, showsOptional: false), size: CGSize(width: 700, height: 300))
+        _ = try hidden.element("Second")
+        let hiddenLabels = hidden.frame.elements.map(\.label)
+        #expect(!hiddenLabels.contains("Optional") && !hiddenLabels.contains("First"))
+    }
+
+    @Test func tabContentBuilderOpaqueAndConditionalBuildersWork() throws {
+        let tab = Tab("One", value: 1) { Text("one page") }
+        let other = Tab("Two", value: 2) { Text("two page") }
+        let expression: any TabContent<Int> = TabContentBuilder<Int>.buildExpression(tab)
+        let single: any TabContent<Int> = TabContentBuilder<Int>.buildBlock(tab)
+        let two: any TabContent<Int> = TabContentBuilder<Int>.buildBlock(tab, other)
+        #expect(two is AnyTabContent<Int>)
+        let optionalTab: (any TabContent<Int>)? = TabContentBuilder<Int>.buildIf(tab)
+        #expect(optionalTab != nil)
+        let first: _ConditionalContent<Tab<Int, Text, DefaultTabLabel>, Tab<Int, Text, DefaultTabLabel>> =
+            TabContentBuilder<Int>.buildEither(first: tab)
+        let second: _ConditionalContent<Tab<Int, Text, DefaultTabLabel>, Tab<Int, Text, DefaultTabLabel>> =
+            TabContentBuilder<Int>.buildEither(second: other)
+        let limited = TabContentBuilder<Int>.buildLimitedAvailability(tab)
+        #expect(limited is AnyTabContent<Int>)
+        _ = (expression, single, first, second)
+
+        struct ConditionalTabs: View {
+            let picksFirst: Bool
+            var body: some View {
+                TabView(selection: .constant(1)) {
+                    if picksFirst {
+                        Tab("One", systemImage: "1.circle", value: 1) { Text("one page") }
+                    } else {
+                        Tab("Two", systemImage: "2.circle", value: 2) { Text("two page") }
+                    }
+                    Tab("Three", systemImage: "3.circle", value: 3) { Text("three page") }
+                }
+            }
+        }
+        let shown = try Driven(ConditionalTabs(picksFirst: true), size: CGSize(width: 420, height: 300))
+        #expect(shown.texts.contains("one page"))
+        #expect(shown.frame.lines.map(\.words).contains("Three"))
+        let hidden = try Driven(ConditionalTabs(picksFirst: false), size: CGSize(width: 420, height: 300))
+        #expect(hidden.texts.contains("two page"))
+    }
+
+    @Test func sliderTickBuilderOpaqueAndConditionalBuildersWork() throws {
+        let empty = SliderTickBuilder<Double>.buildBlock()
+        #expect(empty.body.isEmpty)
+        let tick = SliderTick(0.5)
+        let single = SliderTickBuilder<Double>.buildBlock(tick)
+        #expect(Array(single.body).map(\.value) == [0.5])
+        let expression = SliderTickBuilder<Double>.buildExpression(tick)
+        #expect(Array(expression.body).map(\.value) == [0.5])
+        let buildIfContent = SliderTickBuilder<Double>.buildIf(tick)
+        #expect(Array(buildIfContent.body).map(\.value) == [0.5])
+        let other = SliderTick(0.75)
+        let first: _ConditionalContent<SliderTick<Double>, SliderTick<Double>> =
+            SliderTickBuilder<Double>.buildEither(first: tick)
+        #expect(Array(first.body).map(\.value) == [0.5])
+        let second: _ConditionalContent<SliderTick<Double>, SliderTick<Double>> =
+            SliderTickBuilder<Double>.buildEither(second: other)
+        #expect(Array(second.body).map(\.value) == [0.75])
+        let two = SliderTickBuilder<Double>.buildBlock(tick, other)
+        #expect(two.body.isEmpty)
+        let driven = try Driven(TickDocument(), size: CGSize(width: 200, height: 80))
+        #expect(driven.texts.contains { $0.hasPrefix("value ") })
+    }
+
 }
 
 private struct TaggedIndex: Comparable, Hashable, Sendable {

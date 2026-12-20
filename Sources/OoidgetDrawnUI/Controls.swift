@@ -182,7 +182,7 @@ extension Slider {
         @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
         @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() },
         @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() },
-        @SliderTickBuilder<V> ticks: () -> [SliderTick<V>],
+        @SliderTickBuilder<V> ticks: () -> some SliderTickContent<V>,
         onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
         self.init(

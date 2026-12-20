@@ -12,13 +12,56 @@ public typealias EmptyContent = EmptyView
 
 extension ViewBuilder {
     public static func buildLimitedAvailability<T: View>(_ content: T) -> AnyView { AnyView(content) }
-    public static func buildLimitedAvailability<C: ToolbarContent>(_ content: C) -> some ToolbarContent { content }
-    public static func buildLimitedAvailability<C: CustomizableToolbarContent>(_ content: C)
-        -> some CustomizableToolbarContent
+    @_disfavoredOverload public static func buildLimitedAvailability(_ content: any ToolbarContent)
+        -> some ToolbarContent
     {
-        content
+        TupleToolbarContent(parts: [content])
     }
-    public static func buildLimitedAvailability<C: Commands>(_ content: C) -> some Commands { content }
+    @_disfavoredOverload public static func buildLimitedAvailability(
+        _ content: any CustomizableToolbarContent
+    ) -> some CustomizableToolbarContent {
+        TupleCustomizableToolbarContent(parts: [content])
+    }
+    @_disfavoredOverload public static func buildLimitedAvailability(_ content: any Commands) -> some Commands {
+        _CommandList(commands: [content])
+    }
+    @_disfavoredOverload public static func buildBlock<each Content: ToolbarContent>(_ content: repeat each Content)
+        -> some ToolbarContent
+    {
+        var parts: [any ToolbarContent] = []
+        for part in repeat each content { parts.append(part) }
+        return TupleToolbarContent(parts: parts)
+    }
+    @_disfavoredOverload public static func buildBlock<each Content: CustomizableToolbarContent>(
+        _ content: repeat each Content
+    ) -> some CustomizableToolbarContent {
+        var parts: [any ToolbarContent] = []
+        for part in repeat each content { parts.append(part) }
+        return TupleCustomizableToolbarContent(parts: parts)
+    }
+    @_disfavoredOverload public static func buildBlock<each Content: Commands>(_ content: repeat each Content)
+        -> some Commands
+    {
+        var commands: [any Commands] = []
+        for part in repeat each content { commands.append(part) }
+        return _CommandList(commands: commands)
+    }
+    @_disfavoredOverload public static func buildBlock<each Content: AccessibilityRotorContent>(
+        _ content: repeat each Content
+    ) -> some AccessibilityRotorContent {
+        TupleContent((repeat each content))
+    }
+    @_disfavoredOverload public static func buildIf<Content: AccessibilityRotorContent>(_ content: Content?)
+        -> some AccessibilityRotorContent
+    {
+        AccessibilityOptionalRotorContent(content: content)
+    }
+}
+
+struct AccessibilityOptionalRotorContent<Content: AccessibilityRotorContent>: AccessibilityRotorContent {
+    let content: Content?
+    typealias Body = Never
+    var body: Never { fatalError("Accessibility rotor content is drawn by the adapter") }
 }
 
 public struct IndexedIdentifierCollection<Base: Collection, ID: Hashable>: Collection {
@@ -80,16 +123,49 @@ extension SubscriptionView: Primitive {
 }
 
 public struct TupleContent<each Content> {
-    public typealias Body = Never
     public var content: (repeat each Content)
     public init(_ content: (repeat each Content)) { self.content = content }
     @_disfavoredOverload public init(_ content: repeat each Content) { self.init((repeat each content)) }
     public var body: Never { fatalError("TupleContent is drawn by the adapter") }
 }
-extension TupleContent: View where repeat each Content: View {}
-extension TupleContent: ToolbarContent where repeat each Content: ToolbarContent {}
-extension TupleContent: Commands where repeat each Content: Commands {}
-extension TupleContent: AccessibilityRotorContent where repeat each Content: AccessibilityRotorContent {}
+extension TupleContent: View where repeat each Content: View {
+    public typealias Body = Never
+}
+extension TupleContent: Primitive where repeat each Content: View {
+    func nodes(_ context: Context) -> [Node] {
+        var nodes: [Node] = []
+        var index = 0
+        for part in repeat each content {
+            nodes += context.child("\(index)").resolve(part)
+            index += 1
+        }
+        return nodes
+    }
+}
+extension TupleContent: ToolbarContent where repeat each Content: ToolbarContent {
+    public typealias Body = Never
+}
+extension TupleContent: ToolbarPrimitive where repeat each Content: ToolbarContent {
+    func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {
+        var entries: [ToolbarEntry] = []
+        var index = 0
+        for part in repeat each content {
+            entries += context.child("\(index)").toolbarEntries(part, ofSidebar: ofSidebar)
+            index += 1
+        }
+        return entries
+    }
+}
+extension TupleContent: CustomizableToolbarContent where repeat each Content: CustomizableToolbarContent {}
+extension TupleContent: Commands where repeat each Content: Commands {
+    public typealias Body = Never
+    public func _menus(_ into: inout [_CommandMenu]) {
+        for part in repeat each content { part._menus(&into) }
+    }
+}
+extension TupleContent: AccessibilityRotorContent where repeat each Content: AccessibilityRotorContent {
+    public typealias Body = Never
+}
 
 public struct DebugReplaceableView: View {
     public init() {}

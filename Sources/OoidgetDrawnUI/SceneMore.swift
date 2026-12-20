@@ -153,6 +153,8 @@ public struct MenuBarExtra<Content: View, Label: View>: Scene {
     public var body: Never { return _noBody() }
     public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {}
     public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) where Label == Text {}
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content)
+    where Label == Text {}
     public init(_ title: Text, @ViewBuilder content: () -> Content) where Label == Text {}
     public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) where Label == Text {}
     public init(_ titleKey: LocalizedStringKey, image: String, @ViewBuilder content: () -> Content)
@@ -161,6 +163,9 @@ public struct MenuBarExtra<Content: View, Label: View>: Scene {
     where Label == OoidgetDrawnUI.Label<Text, Image> {}
     public init(_ titleKey: LocalizedStringKey, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content)
     where Label == Text {}
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) where Label == Text {}
     public init<S: StringProtocol>(_ title: S, isInserted: Binding<Bool>, @ViewBuilder content: () -> Content)
     where Label == Text {}
 }
