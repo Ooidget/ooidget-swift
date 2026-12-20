@@ -1,0 +1,193 @@
+import Foundation
+import OoidgetAppKit
+
+extension TableColumn where Label == Text {
+    public func width() -> TableColumn { self }
+}
+extension TableColumn where Sort == Never, Label == Text {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping (RowValue) -> Content) {
+        column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) })
+    }
+    public init(_ title: Text, @ViewBuilder content: @escaping (RowValue) -> Content) {
+        column = _TableColumn(title: AnyView(title), cell: { AnyView(content($0)) })
+    }
+}
+extension TableColumn where Sort: SortComparator, RowValue == Sort.Compared, Label == Text {
+    public init(
+        _ titleKey: LocalizedStringKey, sortUsing comparator: Sort,
+        @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) })
+    }
+    public init(
+        _ title: Text, sortUsing comparator: Sort, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(title: AnyView(title), cell: { AnyView(content($0)) })
+    }
+    public init<S: StringProtocol>(
+        _ title: S, sortUsing comparator: Sort, @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(content($0)) })
+    }
+}
+extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
+    public init<V: Comparable & Sendable>(
+        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, V> & Sendable,
+        @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(
+            title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
+    }
+    public init<V: Comparable & Sendable>(
+        _ title: Text, value: KeyPath<RowValue, V> & Sendable,
+        @ViewBuilder content: @escaping (RowValue) -> Content
+    ) {
+        column = _TableColumn(
+            title: AnyView(title), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
+    }
+}
+extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
+    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable) {
+        self.init(titleKey, value: value) { Text($0[keyPath: value]) }
+    }
+    public init(_ title: Text, value: KeyPath<RowValue, String> & Sendable) {
+        self.init(title, value: value) { Text($0[keyPath: value]) }
+    }
+}
+
+extension TableColumnContent {
+    public func alignment(_ alignment: TableColumnAlignment) -> some TableColumnContent {
+        self
+    }
+    public func customizationID(_ id: String) -> some TableColumnContent { self }
+    public func defaultVisibility(_ visibility: Visibility) -> some TableColumnContent { self }
+    public func disabledCustomizationBehavior(_ behavior: TableColumnCustomizationBehavior) -> some TableColumnContent {
+        self
+    }
+}
+
+/// Repeating columns for each element of a collection.
+public struct TableColumnForEach<Data: RandomAccessCollection, ID: Hashable, Content: TableColumnContent>:
+    TableColumnContent
+{
+    public var data: Data
+    public var content: (Data.Element) -> Content
+    public var _columns: [_TableColumn<Content.TableRowValue>] {
+        data.flatMap { content($0)._columns }
+    }
+    public init(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.content = content
+    }
+}
+extension TableColumnForEach where Data.Element: Identifiable, ID == Data.Element.ID {
+    public init(_ data: Data, content: @escaping (Data.Element) -> Content) {
+        self.init(data, id: \.id, content: content)
+    }
+}
+extension TableColumnForEach where Data == Range<Int>, ID == Int {
+    public init(_ range: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) {
+        self.init(range, id: \.self, content: content)
+    }
+}
+
+/// A table's user customization of its columns.
+public struct TableColumnCustomization<RowValue: Identifiable>: Codable, Equatable {
+    var visibility: [String: Visibility] = [:]
+    public init() {}
+    public subscript(visibility id: String) -> Visibility {
+        get { visibility[id] ?? .automatic }
+        set { visibility[id] = newValue }
+    }
+    public mutating func resetOrder() {}
+    public init(from decoder: Decoder) throws {}
+    public func encode(to encoder: Encoder) throws {}
+    public static func == (a: TableColumnCustomization, b: TableColumnCustomization) -> Bool {
+        a.visibility.mapValues { String(describing: $0) } == b.visibility.mapValues { String(describing: $0) }
+    }
+}
+
+public struct AutomaticTableStyle: TableStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
+}
+public struct BorderedTableStyle: TableStyle {
+    public var alternatesRowBackgrounds = false
+    public init() {}
+    public init(alternatesRowBackgrounds: Bool) { self.alternatesRowBackgrounds = alternatesRowBackgrounds }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
+}
+public struct InsetTableStyle: TableStyle {
+    public var alternatesRowBackgrounds = false
+    public init() {}
+    public init(alternatesRowBackgrounds: Bool) { self.alternatesRowBackgrounds = alternatesRowBackgrounds }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
+}
+extension TableStyle where Self == AutomaticTableStyle {
+    public static var automatic: AutomaticTableStyle { .init() }
+}
+extension TableStyle where Self == BorderedTableStyle {
+    public static var bordered: BorderedTableStyle { .init() }
+    public static func bordered(alternatesRowBackgrounds: Bool) -> BorderedTableStyle {
+        .init(alternatesRowBackgrounds: alternatesRowBackgrounds)
+    }
+}
+extension TableStyle where Self == InsetTableStyle {
+    public static var inset: InsetTableStyle { .init() }
+    public static func inset(alternatesRowBackgrounds: Bool) -> InsetTableStyle {
+        .init(alternatesRowBackgrounds: alternatesRowBackgrounds)
+    }
+}
+
+/// A row's content in a table.
+@MainActor public protocol TableRowContent {
+    associatedtype TableRowValue: Identifiable
+    var _rowValue: TableRowValue? { get }
+}
+extension TableRowContent {
+    public var _rowValue: TableRowValue? { nil }
+    public func selectionDisabled(_ disabled: Bool = true) -> some TableRowContent { self }
+    public func onHover(perform action: @escaping (Bool) -> Void) -> some TableRowContent { self }
+    public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TableRowContent { self }
+    public func contextMenu<M: View, P: View>(
+        @ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P
+    ) -> some TableRowContent { self }
+    public func itemProvider(_ provider: (() -> NSItemProvider?)?) -> some TableRowContent { self }
+}
+public struct TableRow<RowValue: Identifiable>: TableRowContent {
+    public let row: RowValue
+    public var _rowValue: RowValue? { row }
+    public init(_ row: RowValue) { self.row = row }
+}
+public struct TupleTableRowContent<RowValue: Identifiable>: TableRowContent {
+    public var value: RowValue?
+    public var _rowValue: RowValue? { value }
+    public init() {}
+}
+@resultBuilder @MainActor public enum TableRowBuilder {
+    public static func buildBlock<C: TableRowContent>(_ content: C) -> C { content }
+    public static func buildExpression<C: TableRowContent>(_ content: C) -> C { content }
+    public static func buildIf<C: TableRowContent>(_ content: C?) -> C? { content }
+}
+
+extension Table {
+    public init<C: TableColumnContent>(
+        _ data: [Value], columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value> columns: () -> C
+    ) where C.TableRowValue == Value {
+        self.init(data, nil, nil, columns()._columns)
+    }
+    public init<C: TableColumnContent>(
+        _ data: [Value], selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value> columns: () -> C
+    ) where C.TableRowValue == Value {
+        self.init(data, List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
+    }
+    public init<C: TableColumnContent>(
+        _ data: [Value], selection: Binding<Set<Value.ID>>,
+        columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value> columns: () -> C
+    ) where C.TableRowValue == Value {
+        self.init(data, List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
+    }
+}

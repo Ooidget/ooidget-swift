@@ -31,3 +31,7 @@ extension NSView {
         case never, onSetNeedsDisplay, duringViewResize, beforeViewResize, crossfade
     }
 }
+
+@MainActor open class NSItemProvider: NSObject {
+    public override init() { super.init() }
+}

@@ -965,4 +965,42 @@ private struct FormattedField: View {
         #expect(hosting.validateUserInterfaceItem(NSValidatedUserInterfaceItem()))
     }
 
+    @Test func tableColumnExtensionsAndRowBuildersWork() throws {
+        struct Row: Identifiable {
+            let id: Int
+            let name: String
+        }
+        let column = TableColumn<Row, Never, Text, Text>(LocalizedStringKey("Name")) { Text($0.name) }
+        let sortColumn = TableColumn<Row, KeyPathComparator<Row>, Text, Text>(LocalizedStringKey("Name"), value: \.name)
+        let widthColumn = TableColumn<Row, Never, Text, Text>("Name") { Text($0.name) }.width(20)
+        _ = (column, sortColumn, widthColumn)
+        let forEach = TableColumnForEach([1, 2, 3], id: \.self) { index in
+            TableColumn<Row, Never, Text, Text>("Column \(index)") { Text($0.name) }
+        }
+        _ = forEach
+        let customization = TableColumnCustomization<Row>()
+        var mutable = customization
+        mutable[visibility: "name"] = .visible
+        #expect(mutable[visibility: "name"] == .visible)
+        #expect(mutable == mutable)
+        mutable.resetOrder()
+        #expect(mutable[visibility: "name"] == .visible)
+        let _: BorderedTableStyle = .bordered(alternatesRowBackgrounds: true)
+        let _: InsetTableStyle = .inset
+        let _: AutomaticTableStyle = .automatic
+        let row = TableRow(Row(id: 1, name: "One"))
+        #expect(row._rowValue?.name == "One")
+        let built = TableRowBuilder.buildBlock(row)
+        #expect(built._rowValue?.id == 1)
+        let tuple = TupleTableRowContent<Row>()
+        _ = tuple
+        let constrained = Text("Row").selectionDisabled().onHover { _ in }
+        _ = constrained
+        let table = Table([Row(id: 1, name: "One")], columnCustomization: .constant(customization)) {
+            TableColumn("Name", value: \.name)
+        }
+        let driven = try Driven(table.frame(width: 200, height: 100), size: CGSize(width: 220, height: 120))
+        #expect(driven.texts.contains("One"))
+    }
+
 }
