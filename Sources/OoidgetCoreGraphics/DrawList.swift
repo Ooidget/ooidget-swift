@@ -81,9 +81,46 @@ package struct Painter {
     /// The shadows the next item casts, the outermost first, and how much of it is seen.
     private var casts: [Cast] = []
     private var fade = 1.0
+    /// How the next item is put onto what is under it, and how many were put other than over it.
+    private var blend = Blend.normal
+    private var blended = 0
+    /// The groups open that may have to be one picture (`beginPicture`): `blended` when each began.
+    private var pictures: [Int] = []
+    private struct Mode {
+        var at: Int
+        var blend: Blend
+        /// What is written there when the blend goes further out: a mask cuts all there is in the group it is in, so the
+        /// group of what is masked stays.
+        var without = Blend.none
+    }
+    /// What is masked, open.
+    private struct Masked {
+        /// How many items were open round its own.
+        var items: Int
+        /// Where the mode of its outermost group is written, and the mode asked for round it.
+        var mode: Mode
+        /// What is masked round it, when this is put there by itself.
+        var outer: Int?
+        /// The blends asked for in it and where each is written, and whether a thing in it is put there by none.
+        var blends: [Mode] = []
+        var isPlain = false
+    }
+    private var masked: [Masked] = []
+    /// For each mask open, whether a group was kept round its item.
+    private var kept: [Bool] = []
+    /// What is masked round the next thing, when that is put there by itself and not in another thing.
+    private var maskedRound: Int? {
+        guard let last = masked.indices.last, !items[masked[last].items...].contains(where: \.isThing) else {
+            return nil
+        }
+        return last
+    }
+    private mutating func note(_ blend: Mode?, in outer: Int) {
+        if let blend { masked[outer].blends.append(blend) } else { masked[outer].isPlain = true }
+    }
     /// For each item open, what was in force round it, whether a group of the list fades it, and how far its shadows reach
     /// in the coordinates of the whole list.
-    private var items: [(casts: [Cast], fade: Double, isFaded: Bool, reach: Double)] = []
+    private var items: [(casts: [Cast], fade: Double, isFaded: Bool, reach: Double, blend: Blend, isThing: Bool)] = []
     /// For each fade open, how much was seen round it.
     private var faded: [Double] = []
     /// The fade of the command being written, when its own colours take it.
@@ -111,9 +148,21 @@ package struct Painter {
     }
     /// A clip, a blur, a turn or a projection: it casts a shadow as one, and the fade goes on to each thing in it. (A scale
     /// lets shadows through too, and does not scale them.)
-    private mutating func beginHolder() { open(fading: false) }
-    private mutating func open(fading: Bool) {
-        items.append((casts, fade, fading, casts.isEmpty ? 0 : Self.reach(casts) * stretch.most))
+    /// `lets`: what is in it is put onto what is under it, each thing as the blend in force says (else all of it as one).
+    private mutating func beginHolder(lets blends: Bool = false) {
+        open(fading: false, isThing: !(blends && casts.isEmpty))
+    }
+    /// `isThing`: it is put onto what is under it, and does not only hold things that are.
+    private mutating func open(fading: Bool, isThing: Bool = true) {
+        if isThing, let outer = maskedRound {
+            note(blend == .normal ? nil : Mode(at: bytes.count + 1, blend: blend), in: outer)
+        }
+        items.append((casts, fade, fading, casts.isEmpty ? 0 : Self.reach(casts) * stretch.most, blend, isThing))
+        if isThing, blend != .normal {
+            pushGroup(blend)
+            blended += 1
+            blend = .normal
+        }
         if fading { pushOpacity(fade) }
         for c in casts { pushShadow(c.colour, sigma: c.sigma, dx: c.dx, dy: c.dy) }
         casts = []
@@ -124,7 +173,116 @@ package struct Painter {
         (casts, fade) = (item.casts, item.fade)
         for _ in casts { popShadow() }
         if item.isFaded { popOpacity() }
+        if item.isThing, item.blend != .normal { popGroup() }
+        blend = item.blend
     }
+    /// How a group is put onto what is under it, by the host's numbers (its Blend.h).
+    package enum Blend: UInt8 {
+        case normal, multiply, screen, overlay, darken, lighten, colourDodge, colourBurn, hardLight
+        case difference = 10
+        case exclusion, hue, saturation, colour, luminosity, plusLighter
+        /// Core Graphics' soft light, which is not a page's.
+        case softLight, plusDarker, sourceAtop, destinationOver, destinationOut
+        /// What is under it is kept as far as it covers: a mask.
+        case destinationIn
+        /// No group: what is in it is drawn as if it were not there. (What a group turned out not to be needed for: its
+        /// bytes stay, since those after them are known by their places.)
+        case none = 255
+    }
+    /// Each item drawn until `popBlend` is put onto what is under it by this, as on the Mac; a blend asked for inside
+    /// another is the one in force.
+    package mutating func pushBlend(_ next: Blend) -> Blend {
+        defer { blend = next }
+        return blend
+    }
+    package mutating func popBlend(_ before: Blend) { blend = before }
+
+    /// What follows until `popGroup` is one picture, put by `blend` onto what is under it.
+    private mutating func pushGroup(_ blend: Blend) {
+        command(.pushGroup)
+        integer(blend.rawValue)
+        groups.append(Group(at: bytes.count))
+        for _ in 0..<4 { number(0) }
+    }
+    private mutating func popGroup() {
+        command(.popGroup)
+        guard let group = groups.popLast(), !group.area.isNull else { return }
+        // (one that is none reaches nowhere said: it stays the same as what is in it moves)
+        guard bytes[group.at - 1] != Blend.none.rawValue else { return }
+        write(reach: inForce(group.area), at: group.at)
+    }
+    /// An area of the list's own coordinates in those now in force, with the pixel its edge is softened over.
+    private func inForce(_ area: CGRect) -> CGRect {
+        area.applying((transforms.last ?? .identity).inverted()).insetBy(dx: -1, dy: -1).integral
+    }
+
+    /// What follows until `endPicture` is one item, and one picture to a blend in it: what is under it is not blended with.
+    package mutating func beginPicture() {
+        beginItem()
+        pictures.append(blended)
+        pushGroup(.none)
+    }
+    package mutating func endPicture() {
+        // (only with a blend in it is a picture of it needed)
+        if let before = pictures.popLast(), blended > before, let group = groups.last {
+            bytes[group.at - 1] = Blend.normal.rawValue
+        }
+        popGroup()
+        endItem()
+    }
+
+    /// What follows until `endMasked` is one item, seen as far as what is drawn between `beginMask` and `endMasked` covers.
+    package mutating func beginMasked() {
+        let outer = maskedRound
+        let round = blend
+        // (a blend that goes out through the mask goes out through the item's shadows and fade too: a group for it, round
+        //  those)
+        let keeps = round == .normal && (!casts.isEmpty || fade < 1)
+        let at = bytes.count + 1
+        if keeps { pushGroup(.none) }
+        kept.append(keeps)
+        items.append(([], 1, false, 0, .normal, true))  // (what is opened now is noted when the mask begins)
+        beginItem()
+        items.remove(at: items.count - 2)
+        // (with nothing round it, what is masked is itself the outermost)
+        let mode =
+            keeps || round != .normal
+            ? Mode(at: at, blend: round) : Mode(at: bytes.count + 1, blend: .normal, without: .normal)
+        pushGroup(.normal)
+        masked.append(Masked(items: items.count, mode: mode, outer: outer))
+    }
+    package mutating func beginMask() {
+        if let content = masked.popLast() {
+            var mode = content.mode
+            // (a blend in what is masked goes out through the mask, as on the Mac. Only where all of it is blended by one
+            //  mode; else each is blended with what of it is under it)
+            if !content.isPlain, let blend = content.blends.first?.blend,
+                content.blends.allSatisfy({ $0.blend == blend })
+            {
+                for inner in content.blends { bytes[inner.at] = inner.without.rawValue }
+                mode.blend = blend
+                bytes[mode.at] = blend.rawValue
+            }
+            if let outer = content.outer { note(mode.blend == .normal ? nil : mode, in: outer) }
+        }
+        pushGroup(.destinationIn)
+        groups[groups.count - 1].outer = groups.dropLast().map(\.area)
+    }
+    package mutating func endMasked() {
+        guard groups.count >= 2 else { return }
+        let mask = groups[groups.count - 1]
+        // (the groups round it reach as far as what is masked does, where the mask covers it)
+        for index in mask.outer.indices { groups[index].area = mask.outer[index] }
+        let content = groups.count - 2
+        let seen = groups[content].area.intersection(mask.area)
+        groups[content].area = seen
+        groups[content + 1].area = seen
+        popGroup()
+        popGroup()
+        endItem()
+        if kept.popLast() == true { popGroup() }
+    }
+
     /// Each item drawn until `popCast` casts this shadow, its colour changed as those open round it say and not by those in it.
     package mutating func pushCast(_ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
         casts.append(Cast(colour: ColourEffect.apply(colourEffects, to: c), sigma: sigma, dx: dx, dy: dy))
@@ -185,7 +343,7 @@ package struct Painter {
         case pushTransform = 1
         case popTransform, pushOpacity, popOpacity, clip, unclip, fill, stroke, shadow, text, image
         case backdrop, glass, pushBlur, popBlur, pushProject, popProject, pushShadow, popShadow
-        case fittedText
+        case fittedText, pushGroup, popGroup
     }
 
     private mutating func command(_ command: Command) { bytes.append(command.rawValue) }
@@ -235,47 +393,80 @@ package struct Painter {
         colour(c)
     }
 
-    package mutating func fill(_ shape: ListPath, _ c: _RGBA) {
-        beginColours()
-        defer { endItem() }
-        reaches(Self.box(shape))
-        command(.fill)
-        path(shape)
-        solid(c)
-    }
-    package mutating func fill(_ shape: ListPath, from: CGPoint, to: CGPoint, stops: [(Double, _RGBA)]) {
-        // (the host takes 1 to 255 stops: a gradient of none paints nothing, and one of more is cut)
-        let stops = stops.prefix(Int(UInt8.max))
-        guard !stops.isEmpty else { return }
-        beginColours()
-        defer { endItem() }
-        reaches(Self.box(shape))
-        command(.fill)
-        path(shape)
-        integer(UInt8(1))
-        for value in [from.x, from.y, to.x, to.y] { number(Double(value)) }
-        integer(UInt8(stops.count))
-        for (at, c) in stops {
-            number(at)
-            colour(c)
+    /// What a shape is filled or a line drawn with (the draw list's paints).
+    package enum Paint {
+        case solid(_RGBA)
+        case linear(from: CGPoint, to: CGPoint, stops: [(Double, _RGBA)])
+        /// Out from a centre, to a radius across and one down.
+        case radial(centre: CGPoint, radiusX: Double, radiusY: Double, stops: [(Double, _RGBA)])
+        /// Round a centre, from an angle over another (radians, from x towards y, in a square stretched to the size); past it the end's colour, then the
+        /// start's.
+        case sweep(centre: CGPoint, in: CGSize, start: Double, span: Double, stops: [(Double, _RGBA)])
+        /// Rows of colours over a box, the first and last of each on its edges.
+        case pixels(CGRect, columns: Int, rows: Int, [_RGBA])
+
+        /// Whether the host takes it and it may be seen.
+        var paints: Bool {
+            switch self {
+            case .solid: true
+            case .linear(_, _, let stops), .radial(_, _, _, let stops), .sweep(_, _, _, _, let stops): !stops.isEmpty
+            case .pixels(let box, let columns, let rows, let colours):
+                columns > 1 && rows > 1 && columns * rows <= 1 << 18 && colours.count == columns * rows
+                    && box.width > 0 && box.height > 0
+            }
         }
+    }
+    private mutating func paint(_ paint: Paint) {
+        func numbers(_ values: [Double]) { for value in values { number(value) } }
+        // (the host takes 1 to 255 stops: a gradient of more is cut)
+        func write(_ stops: [(Double, _RGBA)]) {
+            let stops = stops.prefix(Int(UInt8.max))
+            integer(UInt8(stops.count))
+            for (at, c) in stops {
+                number(at)
+                colour(c)
+            }
+        }
+        switch paint {
+        case .solid(let c): solid(c)
+        case .linear(let from, let to, let stops):
+            integer(UInt8(1))
+            numbers([Double(from.x), Double(from.y), Double(to.x), Double(to.y)])
+            write(stops)
+        case .radial(let centre, let radiusX, let radiusY, let stops):
+            integer(UInt8(radiusX == radiusY ? 2 : 3))
+            numbers([Double(centre.x), Double(centre.y), radiusX])
+            if radiusX != radiusY { number(radiusY) }
+            write(stops)
+        case .sweep(let centre, let size, let start, let span, let stops):
+            integer(UInt8(4))
+            numbers([Double(centre.x), Double(centre.y), start, span, Double(size.width), Double(size.height)])
+            write(stops)
+        case .pixels(let box, let columns, let rows, let colours):
+            integer(UInt8(5))
+            numbers([Double(box.minX), Double(box.minY), Double(box.width), Double(box.height)])
+            integer(UInt16(columns))
+            integer(UInt16(rows))
+            for c in colours { colour(c) }
+        }
+    }
+
+    package mutating func fill(_ shape: ListPath, _ paint: Paint) {
+        guard paint.paints else { return }
+        beginColours()
+        defer { endItem() }
+        reaches(Self.box(shape))
+        command(.fill)
+        path(shape)
+        self.paint(paint)
+    }
+    package mutating func fill(_ shape: ListPath, _ c: _RGBA) { fill(shape, .solid(c)) }
+    package mutating func fill(_ shape: ListPath, from: CGPoint, to: CGPoint, stops: [(Double, _RGBA)]) {
+        fill(shape, .linear(from: from, to: to, stops: stops))
     }
     /// A fill fading from a centre out to a radius, through the stops.
     package mutating func fill(_ shape: ListPath, centre: CGPoint, radius: Double, stops: [(Double, _RGBA)]) {
-        let stops = stops.prefix(Int(UInt8.max))
-        guard !stops.isEmpty else { return }
-        beginColours()
-        defer { endItem() }
-        reaches(Self.box(shape))
-        command(.fill)
-        path(shape)
-        integer(UInt8(2))
-        for value in [Double(centre.x), Double(centre.y), radius] { number(value) }
-        integer(UInt8(stops.count))
-        for (at, c) in stops {
-            number(at)
-            colour(c)
-        }
+        fill(shape, .radial(centre: centre, radiusX: radius, radiusY: radius, stops: stops))
     }
     /// How a line ends and how it turns: the values are the draw list's own (DrawList.h).
     package enum Cap: UInt8 { case butt, round, square }
@@ -283,6 +474,12 @@ package struct Painter {
 
     /// A line `width` wide along the outline.
     package mutating func stroke(_ shape: ListPath, _ c: _RGBA, width: Double, cap: Cap = .round, join: Join = .round) {
+        stroke(shape, .solid(c), width: width, cap: cap, join: join)
+    }
+    package mutating func stroke(
+        _ shape: ListPath, _ paint: Paint, width: Double, cap: Cap = .round, join: Join = .round
+    ) {
+        guard paint.paints else { return }
         beginColours()
         defer { endItem() }
         reaches(Self.box(shape).insetBy(dx: -width, dy: -width))
@@ -291,7 +488,7 @@ package struct Painter {
         number(width)
         integer(cap.rawValue)
         integer(join.rawValue)
-        solid(c)
+        self.paint(paint)
     }
     package mutating func shadow(_ shape: ListPath, _ c: _RGBA, sigma: Double, dx: Double, dy: Double) {
         beginColours()
@@ -362,7 +559,7 @@ package struct Painter {
         string(name)
     }
     package mutating func clip(_ shape: ListPath) {
-        beginHolder()
+        beginHolder(lets: true)
         command(.clip)
         path(shape)
     }
@@ -396,7 +593,7 @@ package struct Painter {
             }
         } else {
             scaled.append(nil)
-            beginHolder()
+            beginHolder(lets: true)
         }
         command(.pushTransform)
         for value in [t.a, t.b, t.c, t.d, t.tx, t.ty] { number(value) }

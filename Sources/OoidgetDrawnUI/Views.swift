@@ -136,7 +136,7 @@ public struct Image: Primitive {
             SymbolNode(
                 name: symbol, size: (environment.font ?? .body).size,
                 color: environment.foreground?._color ?? .primary, tint: environment.tint,
-                mover: context.placing)
+                mover: context.placing, gradient: environment.foreground.flatMap { $0._gradient == nil ? nil : $0 })
         ]
     }
 }
@@ -206,7 +206,12 @@ final class SymbolNode: Node {
     let color: Color
     let tint: Color?
     let mover: Mover?
-    init(name: String, size: Double, color: Color, tint: Color?, mover: Mover? = nil) {
+    /// The gradient it is drawn in, over its room.
+    let gradient: AnyShapeStyle?
+    init(
+        name: String, size: Double, color: Color, tint: Color?, mover: Mover? = nil, gradient: AnyShapeStyle? = nil
+    ) {
+        self.gradient = gradient
         self.name = name
         font = size
         self.color = color
@@ -232,6 +237,9 @@ final class SymbolNode: Node {
         let drawn = Self.side(font) * min(1, Double(rect.width / room.width), Double(rect.height / room.height))
         let square = CGRect(
             x: Double(rect.midX) - drawn / 2, y: Double(rect.midY) - drawn / 2, width: drawn, height: drawn)
+        if let gradient, canvas.emphasis == nil {
+            return canvas.symbol(name, square, canvas.paint(gradient, in: rect, tint: tint))
+        }
         canvas.symbol(name, square, canvas.ink(color, tint: tint))
     }
     override func baseline(_ size: CGSize, _ measure: TextMeasuring) -> Double { Double(size.height) * 0.8 }

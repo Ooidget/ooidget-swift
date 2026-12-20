@@ -375,6 +375,9 @@ the host has it.
   (tracking), digits of one width when asked, and what is then left of the width shared by the gaps. The shaping step does
   it, which the CPU and the card share, so a line is one command however it is spaced. Linux's layouts only: elsewhere the
   words are drawn as the face sets them (`tools/gl_text.sh` compares the CPU's frame with the card's).
+- **`21-blended-groups`**: draw commands for a picture put onto what is under it by a blend mode (`pushGroup`, `popGroup`),
+  which a mask is made of too, and three paints: a gradient in an ellipse, one that sweeps round a point, and pixels (a
+  mesh gradient's). Mode 255 is no group: what is in it is drawn straight.
 
 The aim is for each to land in ooidget-native, and the patch here to go.
 

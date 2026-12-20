@@ -34,7 +34,7 @@ struct Outline {
         self.init(rect, radius: radius, continuous: shape._continuousCorners)
         guard radius < 0 else { return }
         // (a shape of its own, a circle say: no radius to give)
-        path = ListPath(cgPath: shape.path(in: rect).cgPath)
+        path = ListPath(cgPath: shape.placed(in: rect).cgPath)
         self.radius = -1
     }
 }

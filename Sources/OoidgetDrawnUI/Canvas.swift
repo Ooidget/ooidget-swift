@@ -76,11 +76,18 @@ import OoidgetCoreGraphics
     }
     /// A line inside the rectangle's edge.
     mutating func border(_ rect: CGRect, _ color: _RGBA, radius: Double, continuous: Bool = false, width: Double = 1) {
-        guard color.alpha > 0 else { return }
+        border(rect, .solid(color), radius: radius, continuous: continuous, width: width)
+    }
+    mutating func border(
+        _ rect: CGRect, _ paint: Painter.Paint, radius: Double, continuous: Bool = false, width: Double
+    ) {
+        if case .solid(let color) = paint, color.alpha <= 0 { return }
         // (the line takes the curve of the edge it is inside, not what the smaller box would have room for)
         let inner = rect.insetBy(dx: width / 2, dy: width / 2)
         painter.stroke(
-            .rounded(inner, radius - width / 2, continuous: continuous, grownBy: -width / 2), color, width: width)
+            .rounded(inner, radius - width / 2, continuous: continuous, grownBy: -width / 2), paint, width: width,
+            // (a corner with no rounding left in the middle of the line is a sharp one)
+            join: radius > width / 2 ? .round : .miter)
     }
     mutating func line(from: CGPoint, to: CGPoint, _ color: _RGBA, width: Double) {
         painter.stroke(
@@ -113,6 +120,26 @@ import OoidgetCoreGraphics
         painter.beginItem()
         draw(&self)
         painter.endItem()
+    }
+    /// As `asOne`, and what is blended in it is so with the rest of it only, not with what is under it.
+    mutating func asPicture(_ draw: (inout PaintCanvas) -> Void) {
+        painter.beginPicture()
+        draw(&self)
+        painter.endPicture()
+    }
+
+    /// What `draw` draws is seen as far as what `mask` draws covers it, the two each one picture. What the mask places takes
+    /// no input and is no element; with `keeps` it is (words, whose mask is what they are).
+    mutating func masked(
+        keeps: Bool = false, _ draw: (inout PaintCanvas) -> Void, by mask: (inout PaintCanvas) -> Void
+    ) {
+        painter.beginMasked()
+        draw(&self)
+        painter.beginMask()
+        let before = (regions, elements, boxes, texts, lines, natives)
+        mask(&self)
+        if !keeps { (regions, elements, boxes, texts, lines, natives) = before }
+        painter.endMasked()
     }
 
     /// What is drawn by `draw` is put through a transform of the plane (a scale, a turn), as are the parts it places.

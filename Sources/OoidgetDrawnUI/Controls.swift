@@ -334,9 +334,15 @@ public struct TextEditor: NSViewRepresentable {
 /// What a canvas's renderer draws with: shapes filled and lined in a colour or style, in the canvas's own space.
 @MainActor public struct GraphicsContext {
     public struct Shading: Sendable {
-        let style: AnyShapeStyle
-        public static func color(_ color: Color) -> Shading { Shading(style: AnyShapeStyle(color)) }
-        public static func style<S: ShapeStyle>(_ style: S) -> Shading { Shading(style: AnyShapeStyle(style)) }
+        /// The style over a canvas of a size.
+        let style: @Sendable (CGSize) -> AnyShapeStyle
+        /// Whether its places are the canvas's own; else it runs over the box of what it paints.
+        var isOfCanvas = false
+        public static func color(_ color: Color) -> Shading { style(color) }
+        public static func style<S: ShapeStyle>(_ style: S) -> Shading {
+            let style = AnyShapeStyle(style)
+            return Shading { _ in style }
+        }
     }
     var ops: [(Path, Shading, StrokeStyle?, FillStyle)] = []
 
@@ -379,7 +385,8 @@ public struct Canvas<Symbols: View>: Primitive {
                         for (path, shading, stroke, fill) in drawing.ops {
                             let moved = path.offsetBy(dx: rect.minX, dy: rect.minY)
                             canvas.paintPath(
-                                moved, shading.style, stroke: stroke, eoFill: fill.isEOFilled, tint: tint, in: rect)
+                                moved, shading.style(rect.size), stroke: stroke, eoFill: fill.isEOFilled, tint: tint,
+                                in: shading.isOfCanvas ? rect : moved.boundingRect)
                         }
                     }
                 })

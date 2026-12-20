@@ -81,30 +81,42 @@ public struct UnitPoint: Sendable {
 public protocol ShapeStyle: Sendable {
     /// The colour it comes to (a gradient's first).
     var _color: Color { get }
-    var _gradient: LinearGradient? { get }
+    var _gradient: _Gradient? { get }
     /// Which material; nil for a style that paints.
     var _material: _MaterialKind? { get }
-    /// A gradient out from a point.
-    var _radial: RadialGradient? { get }
+    /// For a level of the style in force, how much of that is seen.
+    var _share: Double? { get }
 }
 
 extension ShapeStyle {
-    public var _gradient: LinearGradient? { nil }
+    public var _gradient: _Gradient? { nil }
     public var _material: _MaterialKind? { nil }
-    public var _radial: RadialGradient? { nil }
-    public func opacity(_ value: Double) -> AnyShapeStyle { AnyShapeStyle(_color.opacity(value)) }
+    public var _share: Double? { nil }
+    public func opacity(_ value: Double) -> AnyShapeStyle { AnyShapeStyle(self, opacity: value) }
 }
 
 public struct AnyShapeStyle: ShapeStyle {
     public let _color: Color
-    public let _gradient: LinearGradient?
+    public let _gradient: _Gradient?
     public let _material: _MaterialKind?
-    public let _radial: RadialGradient?
+    public let _share: Double?
     public init<S: ShapeStyle>(_ style: S) {
         _color = style._color
         _gradient = style._gradient
         _material = style._material
-        _radial = style._radial
+        _share = style._share
+    }
+    /// The style seen through: every colour of a gradient; a material comes to its colour.
+    init<S: ShapeStyle>(_ style: S, opacity: Double) {
+        _color = style._color.opacity(opacity)
+        _gradient = style._gradient?.opacity(opacity)
+        _material = nil
+        _share = style._share.map { $0 * opacity }
+    }
+    /// The style a shape is painted with where `foreground` is the one in force: a level is so much of that.
+    func painted(_ foreground: AnyShapeStyle?) -> AnyShapeStyle {
+        guard let _share, let foreground, foreground._share == nil, foreground._material == nil else { return self }
+        return _share == 1 ? foreground : AnyShapeStyle(foreground, opacity: _share)
     }
 }
 
@@ -116,6 +128,9 @@ public struct Color: ShapeStyle, Hashable {
     }
     let source: Source
     var alpha = 1.0
+    /// Which end of its own gradient it is (`Color.gradient`), if any.
+    var end: GradientEnd?
+    enum GradientEnd: Hashable, Sendable { case top, bottom }
 
     init(_ source: Source) { self.source = source }
     public init(nsColor: NSColor) { self.init(.system(nsColor)) }
@@ -143,7 +158,11 @@ public struct Color: ShapeStyle, Hashable {
             rgba = (tint.flatMap { $0.source == .tint ? nil : $0 } ?? .accentColor).resolve(appearance, tint: nil)
         }
         rgba.alpha *= alpha
-        return rgba
+        return switch end {
+        case nil: rgba
+        case .top: ColorMix.lighter(rgba)
+        case .bottom: ColorMix.base(rgba)
+        }
     }
 
     public static let clear = Color(nsColor: .clear)
@@ -157,6 +176,11 @@ public struct Color: ShapeStyle, Hashable {
     public static let indigo = Color(nsColor: .systemIndigo)
     public static let purple = Color(nsColor: .systemPurple)
     public static let gray = Color(nsColor: .systemGray)
+    public static let mint = Color(nsColor: .systemMint)
+    public static let teal = Color(nsColor: .systemTeal)
+    public static let cyan = Color(nsColor: .systemCyan)
+    public static let pink = Color(nsColor: .systemPink)
+    public static let brown = Color(nsColor: .systemBrown)
     // (Apple's name)
     // swift-format-ignore: DontRepeatTypeInStaticProperties
     public static let accentColor = Color(nsColor: .controlAccentColor)
@@ -177,16 +201,25 @@ extension ShapeStyle where Self == Color {
     public static var green: Color { .green }
     public static var blue: Color { .blue }
     public static var purple: Color { .purple }
+    public static var indigo: Color { .indigo }
+    public static var gray: Color { .gray }
+    public static var mint: Color { .mint }
+    public static var teal: Color { .teal }
+    public static var cyan: Color { .cyan }
+    public static var pink: Color { .pink }
+    public static var brown: Color { .brown }
 }
 
 public struct HierarchicalShapeStyle: ShapeStyle {
     public let _color: Color
+    /// How much is seen of the style in force, of which it is a level: of red, `.secondary` is half of red.
+    public let _share: Double?
 }
 extension ShapeStyle where Self == HierarchicalShapeStyle {
-    public static var primary: HierarchicalShapeStyle { .init(_color: .primary) }
-    public static var secondary: HierarchicalShapeStyle { .init(_color: .secondary) }
-    public static var tertiary: HierarchicalShapeStyle { .init(_color: .tertiary) }
-    public static var quaternary: HierarchicalShapeStyle { .init(_color: .quaternary) }
+    public static var primary: HierarchicalShapeStyle { .init(_color: .primary, _share: 1) }
+    public static var secondary: HierarchicalShapeStyle { .init(_color: .secondary, _share: 0.5) }
+    public static var tertiary: HierarchicalShapeStyle { .init(_color: .tertiary, _share: 0.25) }
+    public static var quaternary: HierarchicalShapeStyle { .init(_color: .quaternary, _share: 0.2) }
 }
 
 public struct TintShapeStyle: ShapeStyle {
@@ -208,44 +241,6 @@ public struct Material: ShapeStyle {
 }
 extension ShapeStyle where Self == Material {
     public static var bar: Material { .init(.bar) }
-}
-
-public struct Gradient: Sendable {
-    public var stops: [Stop] = []
-    public init(stops: [Stop]) { self.stops = stops }
-    public init(colors: [Color]) {
-        let last = CGFloat(max(colors.count - 1, 1))
-        stops = colors.enumerated().map { Stop(color: $1, location: CGFloat($0) / last) }
-    }
-    public struct Stop: Sendable {
-        public var color: Color
-        public var location: CGFloat
-        public init(color: Color, location: CGFloat) {
-            self.color = color
-            self.location = location
-        }
-    }
-}
-
-public struct LinearGradient: ShapeStyle {
-    let stops: [Gradient.Stop]
-    let start, end: UnitPoint
-    public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {
-        let last = CGFloat(max(colors.count - 1, 1))
-        stops = colors.enumerated().map { Gradient.Stop(color: $1, location: CGFloat($0) / last) }
-        start = startPoint
-        end = endPoint
-    }
-    public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) {
-        self.stops = stops
-        start = startPoint
-        end = endPoint
-    }
-    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {
-        self.init(stops: gradient.stops, startPoint: startPoint, endPoint: endPoint)
-    }
-    public var _color: Color { stops.first?.color ?? .clear }
-    public var _gradient: LinearGradient? { self }
 }
 
 /// A text style: size, weight and design; the sizes are those of the Mac's text styles.

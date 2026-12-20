@@ -62,29 +62,11 @@ extension ShapeStyle where Self == Material {
     public static var ultraThickMaterial: Material { .init(.ultraThick) }
 }
 extension ShapeStyle where Self == HierarchicalShapeStyle {
-    public static var separator: HierarchicalShapeStyle { .init(_color: .separator) }
-    public static var fill: HierarchicalShapeStyle { .init(_color: Color(nsColor: .tertiarySystemFill)) }
+    public static var separator: HierarchicalShapeStyle { .init(_color: .separator, _share: nil) }
+    public static var fill: HierarchicalShapeStyle { .init(_color: Color(nsColor: .tertiarySystemFill), _share: nil) }
 }
 extension ShapeStyle where Self == Color {
     public static var background: Color { Color(nsColor: .windowBackgroundColor) }
-}
-
-/// A gradient out from a point, from `startRadius` to `endRadius`.
-public struct RadialGradient: ShapeStyle {
-    let stops: [Gradient.Stop]
-    let center: UnitPoint
-    let startRadius, endRadius: CGFloat
-    public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {
-        self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius)
-    }
-    public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {
-        stops = gradient.stops
-        self.center = center
-        self.startRadius = startRadius
-        self.endRadius = endRadius
-    }
-    public var _color: Color { stops.first?.color ?? .clear }
-    public var _radial: RadialGradient? { self }
 }
 
 extension Alignment {

@@ -1,0 +1,889 @@
+--- a/ooidget-core/Blend.h
++++ b/ooidget-core/Blend.h
+@@ -10,7 +10,10 @@
+ 
+ namespace ooidget_ui::blend {
+ 
+-enum class Mode { Normal, Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn, HardLight, SoftLight, Difference, Exclusion, Hue, Saturation, Color, Luminosity, PlusLighter };
++enum class Mode { Normal, Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn, HardLight, SoftLight, Difference, Exclusion, Hue, Saturation, Color, Luminosity, PlusLighter,
++    // (not a page's: Core Graphics' own, which a Mac's blendMode has too, and what a mask is made of. GentleLight is its soft light)
++    GentleLight, PlusDarker, SourceAtop, DestinationOver, DestinationOut, DestinationIn };
++constexpr int kModes = (int)Mode::DestinationIn + 1;
+ 
+ // a blend member's value: its mode, normal for anything else (an unknown keyword, an expression's odd result)
+ inline Mode modeOf(std::string_view s)
+@@ -28,7 +31,8 @@
+ inline const char* nameOf(Mode m)
+ {
+     static constexpr const char* names[] = { "normal",     "multiply",   "screen",    "overlay", "darken",     "lighten", "color-dodge", "color-burn",  "hard-light",
+-                                             "soft-light", "difference", "exclusion", "hue",     "saturation", "color",   "luminosity",  "plus-lighter" };
++                                             "soft-light", "difference", "exclusion", "hue",     "saturation", "color",   "luminosity",  "plus-lighter",
++                                             "gentle-light", "plus-darker", "source-atop", "destination-over", "destination-out", "destination-in" };
+     return names[(int)m];
+ }
+ 
+@@ -55,6 +59,7 @@
+     case Mode::ColorBurn: return colorBurn(b, s);
+     case Mode::HardLight: return s <= .5 ? b * 2 * s : separable(Mode::Screen, b, 2 * s - 1);
+     case Mode::SoftLight: return softLight(b, s);
++    case Mode::GentleLight: return (1 - 2 * s) * b * b + 2 * s * b;
+     case Mode::Difference: return std::abs(b - s);
+     case Mode::Exclusion: return b + s - 2 * b * s;
+     default: return s;
+@@ -109,6 +114,17 @@
+         for (int k = 0; k < 4; ++k) out[k] = (uint8_t)std::min(255, src[k] + dst[k]);
+         return;
+     }
++    if (m == Mode::PlusDarker) {   // (1 less what both are short of white)
++        out[3] = (uint8_t)std::min(255, src[3] + dst[3]);
++        for (int k = 0; k < 3; ++k) out[k] = (uint8_t)std::max(0, src[k] + dst[k] + out[3] - src[3] - dst[3]);
++        return;
++    }
++    if (m >= Mode::SourceAtop) {   // (how much of each is kept, by the other's alpha)
++        const int s = m == Mode::SourceAtop ? dst[3] : m == Mode::DestinationOver ? 255 - dst[3] : 0;
++        const int d = m == Mode::DestinationOver ? 255 : m == Mode::DestinationIn ? src[3] : 255 - src[3];
++        for (int k = 0; k < 4; ++k) out[k] = (uint8_t)std::min(255, (src[k] * s + dst[k] * d + 127) / 255);
++        return;
++    }
+     const auto un = [](const uint8_t* p, double a, int k) { return a > 0 ? std::min(1.0, p[k] / 255.0 / a) : 0.0; };
+     const Rgb cs{ un(src, as, 0), un(src, as, 1), un(src, as, 2) }, cb{ un(dst, ab, 0), un(dst, ab, 1), un(dst, ab, 2) };
+     Rgb bl = cs;
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -3119,7 +3119,11 @@
+     const auto cornerOf = [this](size_t from) {
+         std::pair<int, int> at{ 0, 0 };
+         for (size_t i = from; i < groupDepth; ++i)
+-            if (groups[i].cast && !groups[i].onCard) at.first += groups[i].cast->x, at.second += groups[i].cast->y;
++        {
++            if (groups[i].onCard) continue;
++            if (groups[i].cast) at.first += groups[i].cast->x, at.second += groups[i].cast->y;
++            if (groups[i].blended) at.first += groups[i].blended->x, at.second += groups[i].blended->y;
++        }
+         return at;
+     };
+     for (size_t i = 0; i < groupDepth; ++i) {
+@@ -3255,6 +3259,7 @@
+     g.onCard = false;
+     g.projection.reset();
+     g.cast.reset();
++    g.blended.reset();
+     g.margin = 0;
+     return g;
+ }
+@@ -3436,6 +3441,106 @@
+     g.cast = cast;
+     return true;
+ }
++bool Canvas::pushBlend(uint8_t mode, Rect r)
++{
++    if (sk() || !target || !d2dDevice || mode >= blend::kModes) return false;
++    D2D1_MATRIX_3X2_F view;
++    target->GetTransform(&view);
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    if (!targetBitmap(under)) return false;
++    const float s = scale;
++    const int margin = beyondWindow();
++    const auto reach = r.w > 0 && r.h > 0 ? castReach(view, s, r, under->GetPixelSize(), (float)margin) : std::nullopt;
++    // (none of it to be seen: a pixel of it, which is laid nowhere)
++    const DeviceSpan at = reach.value_or(DeviceSpan{ 0, 0, 1, 1 });
++    Group::Blended box{ view, at.x0, at.y0, at.x1 - at.x0, at.y1 - at.y0, reach.has_value() };
++#if OOIDGET_UI_GL
++    if (auto* card = d2dshim::gpu::cardOf(*target.Get())) {
++        card->pushBlended({ box.x, box.y, box.w, box.h }, { mode, box.shown, opaqueTarget(under.Get()) });
++        Group& layer = groupAt(mode, r, false, true);
++        layer.onCard = true;
++        layer.margin = margin;
++        ++groupDepth;
++        return true;
++    }
++#endif
++    float dpiX = 96, dpiY = 96;
++    target->GetDpi(&dpiX, &dpiY);
++    Group& g = groupAt(mode, r, false, false);
++    // (in steps of 64 pixels, as a projected layer's)
++    if (!groupSurface(g, D2D1::SizeU((UINT)(box.w + 63) / 64 * 64, (UINT)(box.h + 63) / 64 * 64), dpiX, dpiY)) return false;
++    D2D1_MATRIX_3X2_F shifted = view;
++    shifted._31 -= (float)box.x / s, shifted._32 -= (float)box.y / s;
++    openGroup(g, shifted, dpiX, dpiY);
++    g.blended = box;
++    return true;
++}
++// popGroup's group put by its mode onto what the layer it is in holds; the clips there cut the change it makes.
++void Canvas::popComposited(const Group& g, const D2D1_MATRIX_3X2_F& view)
++{
++    const Group::Blended& box = *g.blended;
++    if (!box.shown) return;
++    // (what the clips leave of it: no pixel beyond is worked out)
++    const Rect left = clipBoxes.empty() ? Rect{ -1e30f, -1e30f, 2e30f, 2e30f } : clipBoxes.back();
++    const int x0 = (int)std::max((float)box.x, std::floor(left.x)), y0 = (int)std::max((float)box.y, std::floor(left.y));
++    const int x1 = (int)std::min((float)(box.x + box.w), std::ceil(left.x + left.w)), y1 = (int)std::min((float)(box.y + box.h), std::ceil(left.y + left.h));
++    if (x1 <= x0 || y1 <= y0) return;
++    float dx = 96, dy = 96;
++    target->GetDpi(&dx, &dy);
++    const float k = dx / 96;
++    const D2D1_RECT_F to = D2D1::RectF((float)x0 / k, (float)y0 / k, (float)x1 / k, (float)y1 / k);
++    const D2D1_RECT_F from = D2D1::RectF((float)(x0 - box.x) / k, (float)(y0 - box.y) / k, (float)(x1 - box.x) / k, (float)(y1 - box.y) / k);
++    if (!g.mode) {
++        target->SetTransform(D2D1::Matrix3x2F::Identity());
++        target->DrawBitmap(g.bitmap.Get(), to, 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &from);
++        target->SetTransform(view);
++        return;
++    }
++    const UINT W = (UINT)(x1 - x0), H = (UINT)(y1 - y0);
++    const size_t n = (size_t)W * H;
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> under;
++    std::vector<uint8_t> src;
++    if (!targetBitmap(under) || !readBack(g.bitmap.Get(), x0 - box.x, y0 - box.y, W, H, src)) return;
++    std::vector<uint32_t> back(n);
++#ifdef __linux__
++    target->CopyInnermost(x0, y0, W, H, back.data());
++#else
++    std::vector<uint8_t> bytes;
++    target->Flush();
++    if (!readBack(under.Get(), x0, y0, W, H, bytes)) return;
++    memcpy(back.data(), bytes.data(), bytes.size());
++#endif
++    if (under->GetPixelFormat().alphaMode == D2D1_ALPHA_MODE_IGNORE)
++        for (auto& v : back) v |= 0xff000000u;   // (an opaque window: its alpha whatever it holds)
++    filteredPixels += (uint64_t)n;
++    std::vector<uint32_t> out(n);
++    const auto mode = (ooidget_ui::blend::Mode)g.mode;
++    ooidget_ui::bands::forEach((int)H, std::max(1, 8192 / (int)W), [&](int rowBegin, int rowEnd) {
++        // (a run of pixels alike over pixels alike, as most of a window is, is worked out once)
++        uint32_t lastSource = 0, lastBack = 0, lastOut = 0;
++        for (size_t i = (size_t)rowBegin * W, end = (size_t)rowEnd * W; i < end; ++i) {
++            uint32_t s;
++            memcpy(&s, &src[i * 4], 4);
++            if (s != lastSource || back[i] != lastBack) {
++                const uint32_t b = back[i];
++                const uint8_t from4[4] = { (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(s >> 24) };
++                const uint8_t onto4[4] = { (uint8_t)(b >> 16), (uint8_t)(b >> 8), (uint8_t)b, (uint8_t)(b >> 24) };
++                uint8_t o[4];
++                ooidget_ui::blend::pixel(mode, from4, onto4, o);
++                lastSource = s, lastBack = b;
++                lastOut = (uint32_t)o[3] << 24 | (uint32_t)o[0] << 16 | (uint32_t)o[1] << 8 | o[2];
++            }
++            out[i] = lastOut;
++        }
++    });
++    Microsoft::WRL::ComPtr<ID2D1Bitmap1> made;
++    if (FAILED(target->CreateBitmap(D2D1::SizeU(W, H), out.data(), W * 4, premultiplied(D2D1_BITMAP_OPTIONS_NONE, dx, dy), made.GetAddressOf()))) return;
++    target->SetTransform(D2D1::Matrix3x2F::Identity());
++    target->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
++    target->DrawBitmap(made.Get(), to, 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
++    target->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
++    target->SetTransform(view);
++}
+ // The shadow of a group's pixels (premultiplied BGRA), the group's size: last frame's when its shape is the same.
+ ID2D1Bitmap1* Canvas::castShadow(const Group::Cast& cast, const std::vector<uint8_t>& bytes)
+ {
+@@ -3505,6 +3610,7 @@
+     clipBoxes.pop_back();
+     if (g.projection) view = g.projection->view;   // (its surface's own was shifted to its corner)
+     if (g.cast) view = g.cast->view;
++    if (g.blended) view = g.blended->view;
+     target->SetTransform(view);
+     float dx = 96, dy = 96;
+     target->GetDpi(&dx, &dy);
+@@ -3517,6 +3623,10 @@
+         return;
+     }
+     if (g.cast) return popCast(g, view);
++    if (g.blended) {
++        target->SetTransform(view);
++        return popComposited(g, view);
++    }
+     if (g.filter) {   // (filtered: its pixels over the area it reaches, blurred and put through the matrix, laid over what is under it)
+         target->SetTransform(view);
+         popFiltered(g, view, dx, dy);
+--- a/ooidget-native/Canvas.h
++++ b/ooidget-native/Canvas.h
+@@ -267,6 +267,11 @@
+     // at `alpha`, blurred by sigma and moved by dx, dy (layout units), over area r (all the two can reach). Under a view
+     // turned in the plane too. false: no group here - drawn straight, with no shadow; popGroup is then not called.
+     bool pushShadow(float sigma, float dx, float dy, uint32_t colour, float alpha, Rect r);
++    // A group of any blend mode (Blend.h's, those past a page's too), under any view: what is drawn until popGroup, put as one
++    // onto what its surroundings (the group or layer it is in) hold, over area r (all it can reach; nothing of it is drawn
++    // beyond, and a mode that clears what it does not cover clears there). false: no group here - drawn straight; popGroup
++    // is then not called.
++    bool pushBlend(uint8_t mode, Rect r);
+     // A backdrop (effects.md, Backdrop and glass): what is drawn so far under the outline (points, layout units) - and as far
+     // round it as the blur reaches - blurred by sigma (layout units), put through the colour matrix (4 x 5, straight sRGB
+     // RGBA, Backdrop.h) and laid back inside the outline. The Skia frame blurs with Skia's own blur, as Chrome does.
+@@ -734,6 +739,13 @@
+             float alpha;
+         };
+         std::optional<Cast> cast;
++        // (a group put by a mode onto what is under it: its surface's box)
++        struct Blended {
++            D2D1_MATRIX_3X2_F view;   // (as Projected's)
++            int x, y, w, h;
++            bool shown;   // (false: nothing of it can be seen)
++        };
++        std::optional<Blended> blended;
+         int margin = 0;   // (on the card, whose groups are all in the window's pixels: how far beyond the window it is kept)
+     };
+     // The shadows the last frame cast, on the CPU: each blurred again only when the shape it is of changed
+@@ -749,6 +761,7 @@
+     int beyondWindow() const { return groupDepth ? groups[groupDepth - 1].margin : 0; }   // (how far off the window what is drawn now still counts)
+     ID2D1Bitmap1* castShadow(const Group::Cast& cast, const std::vector<uint8_t>& bytes);   // (null: nothing to cast, or not made)
+     void popCast(const Group& g, const D2D1_MATRIX_3X2_F& view);
++    void popComposited(const Group& g, const D2D1_MATRIX_3X2_F& view);
+     struct FrameDump;
+     D2D1_SIZE_U windowSize() const;   // (the window's, whatever groups are open: one's surface on the CPU may be as small as what it holds)
+     bool targetBitmap(Microsoft::WRL::ComPtr<ID2D1Bitmap1>& out) const;   // (what the target draws into, as a bitmap)
+--- a/ooidget-native/app/src/DrawList.cpp
++++ b/ooidget-native/app/src/DrawList.cpp
+@@ -1,6 +1,8 @@
+ // Replays a slot's draw list (DrawList.h) on the canvas.
+ #include "DrawList.h"
+ #include "App.h"   // (FaceScope)
++#include "Blend.h"
++#include "DisplayP3.h"
+ #include <limits>
+ #include <algorithm>
+ #include <array>
+@@ -23,9 +25,12 @@
+ };
+ 
+ struct ListPaint {
++    float across = 1, down = 1;   // the sides of a square stretched, in which a sweep has its angles
+     uint8_t kind = 0;
+     uint32_t colour = 0;
+-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // (radial: centre x0 y0, radius x1)
++    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // (radial: centre x0 y0, radius x1 - and y1 down; sweeping: from angle x1 over y1; pixels: a box)
++    uint32_t columns = 0, rows = 0;
++    std::vector<uint32_t> pixels;
+     std::vector<D2D1_GRADIENT_STOP> stops;
+ };
+ 
+@@ -90,14 +95,99 @@
+         return made;
+     }
+ 
++    // straight 0xRRGGBBAA as a bitmap's premultiplied 0xAARRGGBB
++    static uint32_t premultiplied(uint32_t rgba)
++    {
++        const uint32_t a = rgba & 255;
++        const auto part = [&](int shift) { return (((rgba >> shift) & 255) * a + 127) / 255; };
++        return a << 24 | part(24) << 16 | part(16) << 8 | part(8);
++    }
++    // a brush of pixels (premultiplied sRGB), `to` their places: kept only for this call
++    template <class F> void withPixels(std::vector<uint32_t>& px, uint32_t w, uint32_t h, const D2D1_MATRIX_3X2_F& to, F&& draw) const
++    {
++        if (c.holdsP3()) backdrop::p3::convert(px.data(), px.size(), true);
++        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
++        Microsoft::WRL::ComPtr<ID2D1BitmapBrush1> brush;
++        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
++        if (FAILED(c.target->CreateBitmap(D2D1::SizeU(w, h), px.data(), w * 4, props, bitmap.GetAddressOf()))) return;
++        if (FAILED(c.target->CreateBitmapBrush(bitmap.Get(), D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(1, to), brush.GetAddressOf()))) return;
++        draw(static_cast<ID2D1Brush*>(brush.Get()));
++    }
++    // colours that sweep round a point: each pixel of the area by its angle, at the screen's own pixels (fewer for an area
++    // past kMostPixels)
++    template <class F> void withSweep(const ListPaint& paint, Rect area, F&& draw) const
++    {
++        if (!(area.w > 0 && area.h > 0)) return;
++        D2D1_MATRIX_3X2_F view;
++        c.target->GetTransform(&view);
++        const float grown = c.pixelScale() * std::sqrt(std::abs(view._11 * view._22 - view._12 * view._21));
++        const float fine = std::min(std::max(grown, .01f), std::sqrt((float)ooidget_app::kMostPixels / (area.w * area.h)));
++        const uint32_t w = (uint32_t)std::clamp(std::ceil(area.w * fine), 1.f, 8192.f), h = (uint32_t)std::clamp(std::ceil(area.h * fine), 1.f, 8192.f);
++        const float stepX = area.w / (float)w, stepY = area.h / (float)h;
++        // (the last few are kept: one that stands still is worked out once)
++        struct Kept {
++            std::vector<float> key;
++            std::vector<uint32_t> px;
++        };
++        static thread_local std::array<Kept, 4> kept;
++        static thread_local size_t turnOf = 0;
++        std::vector<float> key{ paint.x0, paint.y0, paint.x1, paint.y1, paint.across, paint.down, area.x, area.y, area.w, area.h, (float)w, (float)h };
++        for (const auto& stop : paint.stops) key.insert(key.end(), { stop.position, stop.color.r, stop.color.g, stop.color.b, stop.color.a });
++        for (const Kept& one : kept)
++            if (one.key == key) {
++                auto px = one.px;
++                return withPixels(px, w, h, { stepX, 0, 0, stepY, area.x, area.y }, draw);
++            }
++        constexpr int kRamp = 1024;
++        std::array<uint32_t, kRamp + 1> ramp;
++        for (int i = 0; i <= kRamp; ++i) ramp[(size_t)i] = premultiplied(at(paint.stops, (float)i / kRamp));
++        std::vector<uint32_t> px((size_t)w * h);
++        constexpr float turn = 6.28318530718f;
++        for (uint32_t y = 0; y < h; ++y)
++            for (uint32_t x = 0; x < w; ++x) {
++                const float angle = std::atan2((area.y + ((float)y + .5f) * stepY - paint.y0) * paint.across, (area.x + ((float)x + .5f) * stepX - paint.x0) * paint.down) - paint.x1;
++                float from = angle - std::floor(angle / turn) * turn;   // (0 to a turn past the start)
++                if (paint.y1 > turn) from += std::floor((paint.y1 - from) / turn) * turn;   // (of more than a turn, the last one shows)
++                // (past the end it is the end's colour as far as half of what is left of the turn, then the start's)
++                const float t = paint.y1 > 0 && from <= paint.y1 ? from / paint.y1 : from < (paint.y1 + turn) / 2 ? 1.f : 0.f;
++                px[(size_t)y * w + x] = ramp[(size_t)(t * kRamp + .5f)];
++            }
++        kept[turnOf++ % kept.size()] = { std::move(key), px };
++        withPixels(px, w, h, { stepX, 0, 0, stepY, area.x, area.y }, draw);
++    }
++    static uint32_t at(const std::vector<D2D1_GRADIENT_STOP>& stops, float t)
++    {
++        const auto rgba = [](const D2D1_COLOR_F& c) {
++            const auto part = [](float v) { return (uint32_t)(std::clamp(v, 0.f, 1.f) * 255 + .5f); };
++            return part(c.r) << 24 | part(c.g) << 16 | part(c.b) << 8 | part(c.a);
++        };
++        // (of two stops at one place, the later one's colour from there on)
++        size_t next = 0;
++        while (next < stops.size() && stops[next].position <= t) ++next;
++        if (!next) return rgba(stops.front().color);
++        if (next == stops.size()) return rgba(stops.back().color);
++        const auto &a = stops[next - 1], &b = stops[next];
++        const float k = (t - a.position) / (b.position - a.position);
++        return rgba({ a.color.r + (b.color.r - a.color.r) * k, a.color.g + (b.color.g - a.color.g) * k, a.color.b + (b.color.b - a.color.b) * k, a.color.a + (b.color.a - a.color.a) * k });
++    }
++
+     // the brush of a paint, handed to `draw`; nothing drawn when the canvas has none to give
+-    template <class F> void with(const ListPaint& paint, F&& draw) const
++    // (`area`: the box of what it paints)
++    template <class F> void with(const ListPaint& paint, Rect area, F&& draw) const
+     {
+         if (paint.kind == 0) {
+             c.colour(paint.colour >> 8, (paint.colour & 255) / 255.f);
+             draw(static_cast<ID2D1Brush*>(c.brush.Get()));
+             return;
+         }
++        if (paint.kind == 5) {
++            std::vector<uint32_t> px(paint.pixels.size());
++            for (size_t i = 0; i < px.size(); ++i) px[i] = premultiplied(paint.pixels[i]);
++            const float w = paint.x1 / (float)(paint.columns - 1), h = paint.y1 / (float)(paint.rows - 1);
++            return withPixels(px, paint.columns, paint.rows, { w, 0, 0, h, paint.x0 - w / 2, paint.y0 - h / 2 }, draw);
++        }
++        if (paint.stops.empty()) return;
++        if (paint.kind == 4) return withSweep(paint, area, draw);
+         Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stops;
+         if (FAILED(c.target->CreateGradientStopCollection(paint.stops.data(), (UINT32)paint.stops.size(), stops.GetAddressOf()))) return;
+         if (paint.kind == 1) {
+@@ -105,14 +195,14 @@
+             return;
+         }
+         Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> radial;
+-        const D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES props{ { paint.x0, paint.y0 }, { 0, 0 }, paint.x1, paint.x1 };
++        const D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES props{ { paint.x0, paint.y0 }, { 0, 0 }, paint.x1, paint.kind == 3 ? paint.y1 : paint.x1 };
+         if (SUCCEEDED(c.target->CreateRadialGradientBrush(props, stops.Get(), radial.GetAddressOf()))) draw(static_cast<ID2D1Brush*>(radial.Get()));
+     }
+ 
+     void fill(const ListPath& path, const ListPaint& paint) const
+     {
+         const auto shape = geometry(path);
+-        with(paint, [&](ID2D1Brush* b) { c.target->FillGeometry(shape.Get(), b); });
++        with(paint, path.bounds(), [&](ID2D1Brush* b) { c.target->FillGeometry(shape.Get(), b); });
+     }
+ 
+     void stroke(const ListPath& path, const ListStroke& line, const ListPaint& paint) const
+@@ -124,7 +214,9 @@
+         const auto props = D2D1::StrokeStyleProperties(cap, cap, cap, joins[std::min<int>(line.join, 2)], 10.f);
+         if (FAILED(c.factory->CreateStrokeStyle(props, nullptr, 0, style.GetAddressOf()))) return;
+         const auto shape = geometry(path);
+-        with(paint, [&](ID2D1Brush* b) { c.target->DrawGeometry(shape.Get(), b, line.width, style.Get()); });
++        Rect area = path.bounds();
++        area = { area.x - line.width, area.y - line.width, area.w + 2 * line.width, area.h + 2 * line.width };
++        with(paint, area, [&](ID2D1Brush* b) { c.target->DrawGeometry(shape.Get(), b, line.width, style.Get()); });
+     }
+ 
+     // the decoded bitmap of a picture taken back (Canvas::pictureSize's key)
+@@ -177,6 +269,12 @@
+         if (value < 0 || value > kShadowSigmaLimit) throw std::invalid_argument("a draw list's shadow blurs out of range");
+         return value;
+     }
++    uint8_t mode()
++    {
++        const auto value = take<uint8_t>();
++        if (value >= ooidget_ui::blend::kModes && value != kNoGroup) throw std::invalid_argument("a draw list has an unknown blend mode");
++        return value;
++    }
+     std::string string()
+     {
+         const auto n = take<uint32_t>();
+@@ -204,9 +302,17 @@
+             paint.colour = take<uint32_t>();
+             return paint;
+         }
+-        if (paint.kind > 2) throw std::invalid_argument("a draw list has an unknown paint");
++        if (paint.kind > 5) throw std::invalid_argument("a draw list has an unknown paint");
+         paint.x0 = number(), paint.y0 = number(), paint.x1 = number();
+-        if (paint.kind == 1) paint.y1 = number();
++        if (paint.kind != 2) paint.y1 = number();
++        if (paint.kind == 4) paint.across = number(), paint.down = number();
++        if (paint.kind == 5) {
++            paint.columns = take<uint16_t>(), paint.rows = take<uint16_t>();
++            if (paint.columns < 2 || paint.rows < 2 || paint.columns * paint.rows > kMostPixels) throw std::invalid_argument("a draw list's pixels are too few or too many");
++            paint.pixels.resize((size_t)paint.columns * paint.rows);
++            std::memcpy(paint.pixels.data(), bytes(paint.pixels.size() * 4), paint.pixels.size() * 4);
++            return paint;
++        }
+         paint.stops.resize(take<uint8_t>());
+         for (auto& stop : paint.stops) {
+             stop.position = number();
+@@ -266,6 +372,8 @@
+         case Command::popProject: return pop(Command::pushProject);
+         case Command::pushShadow: return pushShadow(in);
+         case Command::popShadow: return pop(Command::pushShadow);
++        case Command::pushGroup: return pushGroup(in);
++        case Command::popGroup: return pop(Command::pushGroup);
+         }
+         throw std::invalid_argument("a draw list has an unknown command");
+     }
+@@ -275,7 +383,7 @@
+     {
+         if (pushed == Command::pushTransform) c.popTransform();
+         else if (pushed == Command::pushOpacity) c.popOpacity();
+-        else if (pushed == Command::pushBlur || pushed == Command::pushProject || pushed == Command::pushShadow) {
++        else if (pushed == Command::pushBlur || pushed == Command::pushProject || pushed == Command::pushShadow || pushed == Command::pushGroup) {
+             if (grouped_.back()) c.popGroup();
+             grouped_.pop_back();
+         } else c.unclip();
+@@ -443,6 +551,15 @@
+         open_.push_back(Command::pushShadow);
+     }
+ 
++    // (a canvas that has no groups draws what follows as it is)
++    void pushGroup(Reader& in)
++    {
++        const auto mode = in.mode();
++        const float x = in.number(), y = in.number(), w = in.number(), h = in.number();
++        grouped_.push_back(mode != kNoGroup && c.pushBlend(mode, { x, y, w, h }));
++        open_.push_back(Command::pushGroup);
++    }
++
+     std::vector<bool> grouped_;
+ 
+     Canvas& c;
+@@ -477,6 +594,8 @@
+     case Command::pushBlur: numbers(4), in.sigma(); return;
+     case Command::pushProject: numbers(13); return;
+     case Command::pushShadow: numbers(4), in.sigma(), numbers(2), in.take<uint32_t>(); return;
++    case Command::pushGroup: in.mode(), numbers(4); return;
++    case Command::popGroup:
+     case Command::popShadow:
+     case Command::popProject:
+     case Command::popBlur:
+@@ -497,11 +616,12 @@
+     case Command::popBlur: return Command::pushBlur;
+     case Command::popProject: return Command::pushProject;
+     case Command::popShadow: return Command::pushShadow;
++    case Command::popGroup: return Command::pushGroup;
+     default: return std::nullopt;
+     }
+ }
+ bool isPush(Command command)
+-{ return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur || command == Command::pushProject || command == Command::pushShadow; }
++{ return command == Command::pushTransform || command == Command::pushOpacity || command == Command::clip || command == Command::pushBlur || command == Command::pushProject || command == Command::pushShadow || command == Command::pushGroup; }
+ }
+ 
+ void validateList(const uint8_t* bytes, size_t length)
+@@ -584,13 +704,14 @@
+             const Span reach = measure(n.command, m, inner);
+             n.own = n.end = in_.at();
+             n.box = reach;
++            const bool straight = n.command == Command::pushGroup && n.begin[sizeof(Command)] == kNoGroup;
+             if (isPush(n.command)) {
+                 n.held = read(inner, n.command, depth + 1);
+                 if (broken) return out;
+                 n.end = popped_;
+                 Span held;
+                 for (const Node& h : n.held) held.add(h.box);
+-                if (n.command == Command::pushBlur || n.command == Command::pushProject || n.command == Command::pushShadow) effects.push_back(n.box);
++                if (n.command == Command::pushBlur || n.command == Command::pushProject || n.command == Command::pushShadow || (n.command == Command::pushGroup && !straight)) effects.push_back(n.box);
+                 else if (n.command == Command::clip) n.box = { std::max(held.x0, reach.x0), std::max(held.y0, reach.y0), std::min(held.x1, reach.x1), std::min(held.y1, reach.y1) };
+                 else n.box = held;
+             } else if (n.command == Command::glass || n.command == Command::backdrop) effects.push_back(n.box);
+@@ -679,6 +800,12 @@
+             in_.sigma(), in_.number(), in_.number(), in_.take<uint32_t>();
+             return spanOf(m, r, kEdge);
+         }
++        case Command::pushGroup: {
++            in_.mode();
++            Rect r;
++            r.x = in_.number(), r.y = in_.number(), r.w = in_.number(), r.h = in_.number();
++            return spanOf(m, r, kEdge);
++        }
+         case Command::pushOpacity: in_.number(); return {};
+         case Command::pushProject: return projected(m, kEdge);
+         default: throw std::invalid_argument("a draw list has an unknown command");
+@@ -726,7 +853,7 @@
+     for (size_t i = head; i < head + na; ++i) {
+         const Node &was = a[i], &is = b[i];
+         if (was.same(is)) continue;
+-        if (was.samePush(is) && is.command != Command::pushBlur && is.command != Command::pushProject && is.command != Command::pushShadow) changed(was.held, is.held, damage);
++        if (was.samePush(is) && is.command != Command::pushBlur && is.command != Command::pushProject && is.command != Command::pushShadow && (is.command != Command::pushGroup || is.begin[sizeof(Command)] == kNoGroup)) changed(was.held, is.held, damage);
+         else damage.add(was.box), damage.add(is.box);
+     }
+ }
+--- a/ooidget-native/app/src/DrawList.h
++++ b/ooidget-native/app/src/DrawList.h
+@@ -6,7 +6,10 @@
+ //   path:  u8 evenOdd, u32 verbs, then each u8 verb and its points
+ //          (0 move x y, 1 line x y, 2 quad cx cy x y, 3 cubic c1x c1y c2x c2y x y, 4 close)
+ //   paint: u8 kind: 0 colour; 1 linear x0 y0 x1 y1 stops; 2 radial cx cy radius stops
+-//          (stops: u8 count, then each position and colour)
++//          (stops: u8 count, then each position and colour); 3 elliptical cx cy rx ry stops; 4 sweeping round cx cy from
++//          angle a over s (radians, from x towards y; in a square stretched to w h) w h stops, held at the ends' colours past it; 5 pixels x y w h, u16
++//          columns and rows (at least 2, kMostPixels in all), and their colours row by row: each at its place from edge to
++//          edge, blended between
+ #pragma once
+ #include "Canvas.h"
+ #include <cstddef>
+@@ -41,8 +44,14 @@
+     popShadow,
+     fittedText,   // x, baseline, size, u16 weight, u8 (1 italic, 2 digits of one width), colour, width, tracking, string family,
+     // string text: text whose line is `width` wide, all its characters with `tracking` after them in it
++    pushGroup,   // u8 mode (Blend.h's numbers, or kNoGroup), x y w h (all it can reach): what follows, put by the mode onto what the group or
++    // layer it is in holds, as one picture. A mask: a group of mode 0, its last part one of destination-in over the same area
++    popGroup,
+ };
+ 
++// A group's mode that is no group: what it holds is drawn straight.
++constexpr uint8_t kNoGroup = 255;
++
+ // The encoded pictures (PNG, JPEG) the lists name.
+ struct ListAssets {
+     std::map<std::string, std::vector<unsigned char>> pictures;
+@@ -53,6 +62,8 @@
+ constexpr float kListLimit = 1e7f;
+ // The most a shadow may blur.
+ constexpr float kShadowSigmaLimit = 1000.f;
++// The most pixels a paint of them holds.
++constexpr uint32_t kMostPixels = 1u << 18;
+ 
+ // `bytes` read through without drawing. Throws std::invalid_argument, saying why, for a list that is cut short, holds an
+ // unknown command, a number out of range, or a pop that does not match the last push.
+--- a/ooidget-native/app/tests/ListDamageTest.cpp
++++ b/ooidget-native/app/tests/ListDamageTest.cpp
+@@ -111,6 +111,29 @@
+     };
+     check(around(listDamage(casting(1), casting(2)), { 80, 80, 90, 90 }), "in a group that casts a shadow: its reach");
+ 
++    // and one put by a mode onto what is under it: a change in it, or under part of it, draws all of it again
++    const auto blended = [&](uint32_t under, uint32_t colour) {
++        List l;
++        l.fill(small, under).command(Command::pushGroup).put<uint8_t>(1).numbers({ 90, 90, 80, 80 }).fill(small, colour).command(Command::popGroup);
++        return l.bytes;
++    };
++    check(around(listDamage(blended(1, 1), blended(1, 2)), { 90, 90, 80, 80 }), "in a blended group: its reach");
++    check(around(listDamage(blended(1, 1), blended(2, 1)), { 90, 90, 80, 80 }), "under a blended group: its reach");
++
++    // a group that is none is drawn straight: only what changed in it
++    const auto straight = [&](uint32_t colour) {
++        List l;
++        l.command(Command::pushGroup).put<uint8_t>(ooidget_app::kNoGroup).numbers({ 0, 0, 0, 0 }).fill(small, colour).fill(far, 1).command(Command::popGroup);
++        return l.bytes;
++    };
++    const auto bare = [&](uint32_t colour) {
++        List l;
++        l.fill(small, colour).fill(far, 1);
++        return l.bytes;
++    };
++    const Rect inNone = listDamage(straight(1), straight(2)), inBare = listDamage(bare(1), bare(2));
++    check(inNone.x == inBare.x && inNone.y == inBare.y && inNone.w == inBare.w && inNone.h == inBare.h, "in a group that is none: what changed");
++
+     // nested past what is looked into: all over
+     const auto deep = [&](uint32_t colour) {
+         List l;
+--- a/ooidget-native/compat/d2dshim_cairo.cpp
++++ b/ooidget-native/compat/d2dshim_cairo.cpp
+@@ -2823,6 +2823,13 @@
+         layOver((const UINT32*)s.bmp->px.data(), (int)s.bmp->w, (int)s.bmp->h, s.ox, s.oy, x, y, w, h, into);
+     }
+ }
++void ID2D1DeviceContext::CopyInnermost(int x, int y, unsigned w, unsigned h, UINT32* into)
++{
++    if (impl->surfaces.empty() || !impl->surfaces.back().bmp) return;
++    Surface& s = impl->surfaces.back();
++    finished(s.bmp.Get());
++    layOver((const UINT32*)s.bmp->px.data(), (int)s.bmp->w, (int)s.bmp->h, s.ox, s.oy, x, y, w, h, into);
++}
+ void ID2D1DeviceContext::GetTarget(ID2D1Image** t) const
+ {
+     *t = target.Get();
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -420,6 +420,8 @@
+     std::unique_ptr<ooidget_ui::projection::Matrix> project;
+     // (one that casts a shadow: laid under it as it is popped - the clips put aside likewise)
+     std::unique_ptr<Shade> shade;
++    // (one put by a mode onto what the one below holds - the clips put aside likewise)
++    std::unique_ptr<Blend> blend;
+     std::vector<Clip> outer;
+ };   // (x, y, w, h: the part of the frame it covers - its texture as big)
+ auto& gTargets = *new std::set<GlTarget*>;   // (the window targets - never destroyed: a static canvas's bitmaps go at exit, after it would be)
+@@ -599,6 +601,7 @@
+     void pushFiltered(PixelBox reach, const Frost& f, const Path* mask) override;
+     void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) override;
+     void pushCast(PixelBox reach, const Shade& s) override;
++    void pushBlended(PixelBox reach, const Blend& b) override;
+     bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) override;
+     Rect clipBounds() const override;
+     void bitmapGone(ID2D1Bitmap1* b);
+@@ -629,6 +632,8 @@
+     void popFiltered(Layer l);
+     void popProjected(Layer l);
+     void popCast(Layer l);
++    void popBlended(Layer l);
++    void replace(const Fb& made, PixelBox box);
+     void readPixels(const Fb& f, int w, int h, std::vector<uint8_t>& into);
+     void readFloats(const Fb& f, int w, int h, std::vector<float>& into);
+     void cutCorners(float radius);
+@@ -774,7 +779,7 @@
+     // (in a projected layer, or one that casts a shadow, all of that, which may reach beyond the window: what is seen
+     // turned back onto it, or casts onto it)
+     for (auto it = layers.rbegin(); it != layers.rend(); ++it)
+-        if (it->project || it->shade) {
++        if (it->project || it->shade || it->blend) {
+             r = { (float)it->x, (float)it->y, (float)it->w, (float)it->h };
+             break;
+         }
+@@ -1417,6 +1422,7 @@
+     if (l.filter) return popFiltered(std::move(l));
+     if (l.project) return popProjected(std::move(l));
+     if (l.shade) return popCast(std::move(l));
++    if (l.blend) return popBlended(std::move(l));
+     segment();
+     composite(l);
+     flush();   // (its framebuffer back to the pool once this is drawn: flushed now)
+@@ -1635,6 +1641,83 @@
+     unspare(made);
+     unspare(l.fb);
+ }
++void GlTarget::pushBlended(PixelBox reach, const Blend& b)
++{
++    if (!inFrame) return;
++    flush();
++    Layer l;
++    l.x = reach.x;
++    l.y = reach.y;
++    l.w = std::max(1, reach.w);
++    l.h = std::max(1, reach.h);
++    l.blend = std::make_unique<Blend>(b);
++    l.outer = std::exchange(clips, {});
++    l.fb = spare(l.w * ss, l.h * ss);
++    layers.push_back(std::move(l));
++    segment();
++    glClearColor(0, 0, 0, 0);
++    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++}
++// what is in the box, replaced by the picture (its pixels 0, 0, box.w x box.h) as far as the clips let it show: first
++// what was there taken out by their coverage, then the picture added by it
++void GlTarget::replace(const Fb& made, PixelBox box)
++{
++    segment();
++    for (const bool out : { true, false }) {
++        setup({}, false, 0);
++        if (out) nvgGlobalCompositeBlendFunc(vg, NVG_ZERO, NVG_ONE_MINUS_SRC_ALPHA);
++        else nvgGlobalCompositeBlendFunc(vg, NVG_ONE, NVG_ONE);
++        nvgBeginPath(vg);
++        nvgRect(vg, (float)box.x, (float)box.y, (float)box.w, (float)box.h);
++        if (out) nvgFillColor(vg, nvgRGBAf(1, 1, 1, 1));
++        else nvgFillPaint(vg, nvgImagePattern(vg, (float)box.x, (float)box.y, (float)made.w, (float)made.h, 0, made.image, 1));
++        nvgFill(vg);
++    }
++    nearest(made, true);
++    flush();
++    nearest(made, false);
++    segment();
++}
++void GlTarget::popBlended(Layer l)
++{
++    clips = std::move(l.outer);
++    if (l.fb && l.blend->shown && !l.blend->mode) {   // (laid over what is below, as one)
++        segment();
++        composite(l);
++        flush();
++        segment();
++        return unspare(l.fb);
++    }
++    const Rect covered = intersection(clipBounds(), { (float)l.x, (float)l.y, (float)l.w, (float)l.h });
++    PixelBox box;
++    if (!covered.empty()) {
++        box.x = (int)std::floor(covered.x), box.y = (int)std::floor(covered.y);
++        box.w = (int)std::ceil(covered.x + covered.w) - box.x, box.h = (int)std::ceil(covered.y + covered.h) - box.y;
++    }
++    const Fb made = l.fb && l.blend->shown && box.w > 0 && box.h > 0 ? spare(box.w, box.h) : Fb();
++    const auto seen = made ? dev.effects.box(box.w, box.h, {}) : nullptr;
++    const auto over = made ? dev.effects.box(box.w, box.h, {}) : nullptr;
++    if (seen && over) {
++        // (what it is put onto: the layer it is in, and what is under that while a layer is only a mask's, as a clip is)
++        size_t from = layers.size();
++        const auto isClip = [](const Layer& a) { return a.opacity >= .999f && !a.filter && !a.project && !a.shade && !a.blend; };
++        while (from > 0 && isClip(layers[from - 1])) --from;
++        const auto put = [&](const Fb& fb, float x, float y, float fw, float fh) {
++            dev.effects.put(*seen, { textureOf(vg, fb), fb.w, fb.h, 0, 0, (float)fb.w, (float)fb.h }, x - (float)box.x, y - (float)box.y, fw, fh, true);
++        };
++        if (!from) {
++            put(frame, 0, 0, (float)w, (float)h);
++            if (l.blend->opaque) dev.effects.opaque(*seen);
++        }
++        for (size_t i = from ? from - 1 : 0; i < layers.size(); ++i) put(layers[i].fb, (float)layers[i].x, (float)layers[i].y, (float)(layers[i].fb.w / ss), (float)(layers[i].fb.h / ss));
++        const float k = (float)ss;
++        dev.effects.put(*over, { textureOf(vg, l.fb), l.fb.w, l.fb.h, (float)(box.x - l.x) * k, (float)(box.y - l.y) * k, (float)box.w * k, (float)box.h * k }, 0, 0, (float)box.w, (float)box.h, false);
++        dev.effects.blend(*over, *seen, l.blend->mode, pictureOf(made));
++        replace(made, box);
++    } else segment();
++    unspare(made);
++    unspare(l.fb);
++}
+ bool GlTarget::effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf)
+ {
+     auto* source = bitmap ? static_cast<GlTarget*>((Target*)bitmap->gpu) : nullptr;
+--- a/ooidget-native/compat/d2dshim_gl.h
++++ b/ooidget-native/compat/d2dshim_gl.h
+@@ -100,6 +100,10 @@
+     float sigma, dx, dy;
+     D2D1_COLOR_F colour;
+ };
++struct Blend {   // (a layer put by a mode, Blend.h's, onto what the one below holds; not shown: laid nowhere; opaque: the frame's alpha is 1)
++    int mode = 0;
++    bool shown = true, opaque = false;
++};
+ struct Bend {   // (refraction towards the inside, within width of the outline - x, y from the box's corner; amount 0: none)
+     float amount = 0, width = 0;
+     std::vector<float> outline;
+@@ -155,6 +159,8 @@
+     virtual void pushProjected(PixelBox reach, const ooidget_ui::projection::Matrix& device) = 0;
+     // A layer the size of `reach`; popLayer lays its shadow within the clips, then the layer over it
+     virtual void pushCast(PixelBox reach, const Shade& s) = 0;
++    // A layer the size of `reach`; popLayer puts it onto what the layer below holds by the mode, within the clips
++    virtual void pushBlended(PixelBox reach, const Blend& b) = 0;
+     // A card bitmap's pixels `from`, blurred by the boxes (a colour: their alpha in it - a shadow), drawn at xf, a
+     // pixel a pixel. false: the bitmap is not on the card
+     virtual bool effect(ID2D1Bitmap1* bitmap, PixelBox from, const Boxes& boxes, const D2D1_COLOR_F* colour, Xf xf) = 0;
+--- a/ooidget-native/compat/d2dshim_gl_effects.cpp
++++ b/ooidget-native/compat/d2dshim_gl_effects.cpp
+@@ -3,6 +3,7 @@
+ // of a Gaussian of the same variance.
+ #include "d2dshim_gl_effects.h"
+ #include "../BackdropFilter.h"
++#include "Blend.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
+@@ -159,6 +160,67 @@
+                                   "  o = c * cover;\n"
+                                   "}\n";
+ 
++// (Blend.h's modes by their numbers there, on premultiplied pixels)
++const char* const kBlend = HEAD "uniform sampler2D over, under;\n"
++                                "uniform int mode, pad;\n"
++                                "float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }\n"
++                                "float sat(vec3 c) { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }\n"
++                                "vec3 setLum(vec3 c, float l) {\n"
++                                "  c += l - lum(c);\n"
++                                "  float n = min(c.r, min(c.g, c.b)), x = max(c.r, max(c.g, c.b));\n"
++                                "  if (n < 0.0) c = l + (c - l) * l / max(l - n, 1e-6);\n"
++                                "  if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 1e-6);\n"
++                                "  return c;\n"
++                                "}\n"
++                                "vec3 setSat(vec3 c, float s) {\n"
++                                "  float n = min(c.r, min(c.g, c.b)), x = max(c.r, max(c.g, c.b));\n"
++                                "  return x > n ? (c - n) * s / (x - n) : vec3(0.0);\n"
++                                "}\n"
++                                "float hard(float b, float s) { return s <= 0.5 ? 2.0 * b * s : b + (2.0 * s - 1.0) - b * (2.0 * s - 1.0); }\n"
++                                "float soft(float b, float s) {\n"
++                                "  if (s <= 0.5) return b - (1.0 - 2.0 * s) * b * (1.0 - b);\n"
++                                "  float d = b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b);\n"
++                                "  return b + (2.0 * s - 1.0) * (d - b);\n"
++                                "}\n"
++                                "float one(float b, float s) {\n"
++                                "  if (mode == 1) return b * s;\n"
++                                "  if (mode == 2) return b + s - b * s;\n"
++                                "  if (mode == 3) return hard(s, b);\n"
++                                "  if (mode == 4) return min(b, s);\n"
++                                "  if (mode == 5) return max(b, s);\n"
++                                "  if (mode == 6) return b <= 0.0 ? 0.0 : s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s));\n"
++                                "  if (mode == 7) return b >= 1.0 ? 1.0 : s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s);\n"
++                                "  if (mode == 8) return hard(b, s);\n"
++                                "  if (mode == 9) return soft(b, s);\n"
++                                "  if (mode == 10) return abs(b - s);\n"
++                                "  if (mode == 11) return b + s - 2.0 * b * s;\n"
++                                "  if (mode == 17) return (1.0 - 2.0 * s) * b * b + 2.0 * s * b;\n"
++                                "  return s;\n"
++                                "}\n"
++                                "void main() {\n"
++                                "  ivec2 p = ivec2(gl_FragCoord.xy) + pad;\n"
++                                "  vec4 s = clamp(texelFetch(over, p, 0), 0.0, 1.0), d = clamp(texelFetch(under, p, 0), 0.0, 1.0);\n"
++                                "  if (mode == 16) o = min(s + d, 1.0);\n"
++                                "  else if (mode == 18) {\n"
++                                "    float a = min(1.0, s.a + d.a);\n"
++                                "    o = vec4(max(s.rgb + d.rgb + a - s.a - d.a, 0.0), a);\n"
++                                "  }\n"
++                                "  else if (mode == 19) o = s * d.a + d * (1.0 - s.a);\n"
++                                "  else if (mode == 20) o = s * (1.0 - d.a) + d;\n"
++                                "  else if (mode == 21) o = d * (1.0 - s.a);\n"
++                                "  else if (mode == 22) o = d * s.a;\n"
++                                "  else {\n"
++                                "    vec3 cs = s.a > 0.0 ? min(s.rgb / s.a, 1.0) : vec3(0.0), cb = d.a > 0.0 ? min(d.rgb / d.a, 1.0) : vec3(0.0), x;\n"
++                                "    if (mode == 12) x = setLum(setSat(cs, sat(cb)), lum(cb));\n"
++                                "    else if (mode == 13) x = setLum(setSat(cb, sat(cs)), lum(cb));\n"
++                                "    else if (mode == 14) x = setLum(cs, lum(cb));\n"
++                                "    else if (mode == 15) x = setLum(cb, lum(cs));\n"
++                                "    else x = vec3(one(cb.r, cs.r), one(cb.g, cs.g), one(cb.b, cs.b));\n"
++                                "    o = vec4(s.a * ((1.0 - d.a) * cs + d.a * x) + d.rgb * (1.0 - s.a), s.a + d.a * (1.0 - s.a));\n"
++                                "  }\n"
++                                "}\n";
++static_assert((int)ooidget_ui::blend::Mode::PlusLighter == 16 && (int)ooidget_ui::blend::Mode::DestinationIn == 22);
++
+ GLuint compiled(GLenum kind, const char* source)
+ {
+     const GLuint s = glCreateShader(kind);
+@@ -254,7 +316,7 @@
+ }
+ bool Effects::make()
+ {
+-    const char* const sources[Count] = { kPut, kDown, kConvolve, kEarly, kGlass, kFrost, kTint, kProject };
++    const char* const sources[Count] = { kPut, kDown, kConvolve, kEarly, kGlass, kFrost, kTint, kProject, kBlend };
+     for (int i = 0; i < Count; ++i) {
+         const GLuint v = compiled(GL_VERTEX_SHADER, kVertex), f = compiled(GL_FRAGMENT_SHADER, sources[i]);
+         if (!v || !f) return false;
+@@ -562,6 +624,17 @@
+     pass(out, 0, 0, w, h);
+     reset();
+ }
++void Effects::blend(Box& over, Box& under, int mode, const Picture& out)
++{
++    use(Blended);
++    glDisable(GL_BLEND);
++    bind("over", 0, over.p.tex);
++    bind("under", 1, under.p.tex);
++    glUniform1i(at("mode"), mode);
++    glUniform1i(at("pad"), over.pad);
++    pass(out, 0, 0, over.w, over.h);
++    reset();
++}
+ void Effects::shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out)
+ {
+     Level face = blurred(seen.p.tex, seen, boxes);
+--- a/ooidget-native/compat/d2dshim_gl_effects.h
++++ b/ooidget-native/compat/d2dshim_gl_effects.h
+@@ -92,13 +92,15 @@
+     void frost(Box& seen, const Frost& f, const Bend& bend, const Picture& out);
+     // What the box holds, its alpha in `colour` and blurred (a shadow), or blurred as it is (colour null), into out
+     void shadow(Box& seen, const Boxes& boxes, const D2D1_COLOR_F* colour, const Picture& out);
++    // What `over` holds put by the mode (Blend.h's) onto what `under` does, a box of the same size, into out
++    void blend(Box& over, Box& under, int mode, const Picture& out);
+     // The layer `from` (its pixels `ss` to a pixel) seen through `shown`, over the frame's pixels x, y, w x h, into out's 0, 0
+     void project(const Part& from, const ooidget_ui::projection::Projected& shown, int ss, int x, int y, int w, int h, const Picture& out);
+ 
+ private:
+     struct Level;
+     struct Kernel;
+-    enum Shader { Put, Down, Convolve, Early, GlassFace, FrostFace, Tint, Project, Count };
++    enum Shader { Put, Down, Convolve, Early, GlassFace, FrostFace, Tint, Project, Blended, Count };
+     struct Program {
+         GLuint id = 0;
+         std::map<std::string, GLint> uniforms;
+--- a/ooidget-native/compat/win32/d2dshim.h
++++ b/ooidget-native/compat/win32/d2dshim.h
+@@ -969,6 +969,8 @@
+     // (Linux) What shows in its target's pixels x, y, w x h now, premultiplied BGRA, laid over `into`: the target and,
+     // over it, every layer still open, each as drawn (its opacity is for when it is popped).
+     void CopySeen(int x, int y, unsigned w, unsigned h, UINT32* into);
++    // what is in the innermost layer open alone, whose clips are no layers (w x h pixels from x, y of the target)
++    void CopyInnermost(int x, int y, unsigned w, unsigned h, UINT32* into);
+     void BeginDraw();
+     HRESULT EndDraw(void* = nullptr, void* = nullptr);
+     HRESULT Flush(void* = nullptr, void* = nullptr)

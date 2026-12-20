@@ -1,4 +1,5 @@
 public import Foundation
+import OoidgetCoreGraphics
 public import OoidgetUTType
 
 /// A view that changes the environment of its content, the nodes it comes to, or both.
@@ -171,7 +172,8 @@ extension View {
             LayeredNode(
                 node,
                 ShapeNode(
-                    shape: shape, radius: radius, style: style, stroke: nil, inset: false, eoFill: false,
+                    shape: shape, radius: radius, style: style.painted(context.environment.foreground), stroke: nil,
+                    inset: false, eoFill: false,
                     tint: context.environment.tint, mover: context.mover("background")), above: false,
                 alignment: .center)
         }
@@ -202,14 +204,22 @@ extension View {
     }
     /// The view is one picture to what is round it: a fade or a shadow is of it all, not of each thing in it.
     public func compositingGroup() -> some View {
-        wrapped { node, _ in AroundNode(node) { node, rect, canvas in canvas.asOne { node.place(rect, &$0) } } }
+        wrapped { node, _ in AroundNode(node) { node, rect, canvas in canvas.asPicture { node.place(rect, &$0) } } }
     }
-    public func scaleEffect(_ scale: CGFloat) -> some View {
+    public func scaleEffect(_ scale: CGFloat, anchor: UnitPoint = .center) -> some View {
+        scaleEffect(x: scale, y: scale, anchor: anchor)
+    }
+    public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View {
+        scaleEffect(x: scale.width, y: scale.height, anchor: anchor)
+    }
+    public func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View {
         wrapped { node, context in
-            let scale = context.mover("scale").value(Double(scale))
+            let moved = context.mover("scale").value([Double(x), Double(y), anchor.x, anchor.y])
+            let (x, y) = (moved[0], moved[1])
             return AroundNode(node) { node, rect, canvas in
-                let (x, y) = (Double(rect.midX), Double(rect.midY))
-                canvas.transformed((scale, 0, 0, scale, x * (1 - scale), y * (1 - scale))) { node.place(rect, &$0) }
+                let atX = Double(rect.minX) + moved[2] * Double(rect.width)
+                let atY = Double(rect.minY) + moved[3] * Double(rect.height)
+                canvas.transformed((x, 0, 0, y, atX * (1 - x), atY * (1 - y))) { node.place(rect, &$0) }
             }
         }
     }
@@ -264,15 +274,45 @@ extension View {
                         node.place(rect, &$0)
                     }
                 } else {
-                    canvas.clipped(to: shape.path(in: clip), in: clip) { node.place(rect, &$0) }
+                    canvas.clipped(to: shape.placed(in: clip), in: clip) { node.place(rect, &$0) }
                 }
             }
         }
     }
     /// Accepted: a view is pressed anywhere in its box.
     public func contentShape<S: Shape>(_ shape: S) -> some View { environment(changing: { _ in }) }
-    /// Not drawn: the content shows unmasked.
-    public func mask<V: View>(_ mask: V) -> some View { environment(changing: { _ in }) }
+    /// What reaches out of the view's box is not drawn. (Its edge is always softened.)
+    public func clipped(antialiased: Bool = false) -> some View { clipShape(Rectangle()) }
+    public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View {
+        clipShape(RoundedRectangle(cornerRadius: radius, style: .circular))
+    }
+    /// The view is seen as far as `mask`, put on it by the alignment, covers it.
+    public func mask<V: View>(alignment: Alignment = .center, @ViewBuilder _ mask: () -> V) -> some View {
+        let mask = mask()
+        return wrapped { node, context in
+            var inner = context.child("mask")
+            inner.environment.stackAxis = nil
+            // (what is drawn in no style said covers wholly: the label colour, seen through a little, would not)
+            if inner.environment.foreground == nil { inner.environment.foreground = AnyShapeStyle(Color.black) }
+            let cover = ZStackNode(inner.resolve(mask), alignment: alignment)
+            return AroundNode(node) { node, rect, canvas in
+                canvas.masked({ node.place(rect, &$0) }, by: { cover.placeAligned(in: rect, alignment, &$0) })
+            }
+        }
+    }
+    public func mask<V: View>(_ mask: V) -> some View { self.mask { mask } }
+    /// Each thing in the view is put onto what is under it by the mode; where one is asked for inside another, the inner one.
+    public func blendMode(_ mode: BlendMode) -> some View {
+        wrapped { node, _ in
+            mode == .normal
+                ? node
+                : AroundNode(node) { node, rect, canvas in
+                    let before = canvas.painter.pushBlend(mode.kind)
+                    node.place(rect, &canvas)
+                    canvas.painter.popBlend(before)
+                }
+        }
+    }
     /// Accepted: input goes to what is under the pointer.
     public func allowsHitTesting(_ allows: Bool) -> some View { environment(changing: { _ in }) }
     /// Glass under the view, in the shape: what is behind shows through, softened and bent at the edge.
@@ -529,4 +569,37 @@ public struct ContentTransition: Sendable {
     }
     public static func numericText() -> ContentTransition { ContentTransition() }
     public static func symbolEffect(_ effect: SymbolEffect) -> ContentTransition { ContentTransition() }
+}
+
+/// How a view's colours are put onto those under it.
+public enum BlendMode: Sendable, Hashable {
+    case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference
+    case exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker
+    case plusLighter
+
+    var kind: Painter.Blend {
+        switch self {
+        case .normal: .normal
+        case .multiply: .multiply
+        case .screen: .screen
+        case .overlay: .overlay
+        case .darken: .darken
+        case .lighten: .lighten
+        case .colorDodge: .colourDodge
+        case .colorBurn: .colourBurn
+        case .softLight: .softLight
+        case .hardLight: .hardLight
+        case .difference: .difference
+        case .exclusion: .exclusion
+        case .hue: .hue
+        case .saturation: .saturation
+        case .color: .colour
+        case .luminosity: .luminosity
+        case .sourceAtop: .sourceAtop
+        case .destinationOver: .destinationOver
+        case .destinationOut: .destinationOut
+        case .plusDarker: .plusDarker
+        case .plusLighter: .plusLighter
+        }
+    }
 }

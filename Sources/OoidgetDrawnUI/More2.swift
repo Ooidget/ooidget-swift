@@ -125,9 +125,9 @@ extension View {
 }
 
 extension HierarchicalShapeStyle {
-    public var secondary: HierarchicalShapeStyle { .init(_color: Color.secondary) }
-    public var tertiary: HierarchicalShapeStyle { .init(_color: Color.tertiary) }
-    public var quaternary: HierarchicalShapeStyle { .init(_color: Color.quaternary) }
+    public var secondary: HierarchicalShapeStyle { .init(_color: Color.secondary, _share: 0.5) }
+    public var tertiary: HierarchicalShapeStyle { .init(_color: Color.tertiary, _share: 0.25) }
+    public var quaternary: HierarchicalShapeStyle { .init(_color: Color.quaternary, _share: 0.2) }
 }
 
 extension Label where Title == Text, Icon == Image {

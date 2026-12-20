@@ -125,24 +125,28 @@ extension NSHostingView {
     }
 }
 
-extension RadialGradient: View {
-    public var body: some View { Rectangle().fill(self) }
-}
-
 extension GraphicsContext.Shading {
+    /// A place in the canvas as shares of its sides, which is how a gradient has it.
+    private static func share(_ point: CGPoint, _ size: CGSize) -> UnitPoint {
+        UnitPoint(x: point.x / max(size.width, 0.001), y: point.y / max(size.height, 0.001))
+    }
+    // (the Mac blends these two in the colours' own numbers, not as it does a view's gradients: pictures of it, tango
+    //  tasks/linux/oracle, `h2_gradient_canvas_*`)
     public static func linearGradient(_ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint)
         -> GraphicsContext.Shading
     {
-        let (dx, dy) = (endPoint.x - startPoint.x, endPoint.y - startPoint.y)
-        let unit: (UnitPoint, UnitPoint) =
-            abs(dx) >= abs(dy)
-            ? (dx >= 0 ? (.leading, .trailing) : (.trailing, .leading)) : (dy >= 0 ? (.top, .bottom) : (.bottom, .top))
-        return .style(LinearGradient(gradient: gradient, startPoint: unit.0, endPoint: unit.1))
+        let gradient = gradient.colorSpace(.device)
+        return GraphicsContext.Shading(
+            style: { AnyShapeStyle(LinearGradient(gradient, share(startPoint, $0), share(endPoint, $0))) },
+            isOfCanvas: true)
     }
     public static func radialGradient(_ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
         -> GraphicsContext.Shading
     {
-        .style(LinearGradient(gradient: gradient, startPoint: .center, endPoint: .bottom))
+        let gradient = gradient.colorSpace(.device)
+        return GraphicsContext.Shading(
+            style: { AnyShapeStyle(RadialGradient(gradient, share(center, $0), startRadius, endRadius)) },
+            isOfCanvas: true)
     }
 }
 

@@ -48,6 +48,8 @@ if command -v cage >/dev/null; then
     with_timeout tools/gl_glass.sh
     # views turned in space, on the CPU and on the card (a projected picture; host/patches/13)
     with_timeout tools/gl_rotation3d.sh
+    # blends, masks and the paints that go with them, the same way (host/patches/21)
+    with_timeout tools/gl_rotation3d.sh BlendWindowTests
     # text set to the Mac's widths, on the CPU and on the card (host/patches/20)
     with_timeout tools/gl_text.sh
 else

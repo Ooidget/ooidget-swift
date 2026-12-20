@@ -31,6 +31,18 @@ package enum ColorMix {
             encoded(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s), alpha)
     }
 
+    /// The top of a colour's own gradient: each of its parts raised, the less the nearer it is to full. (Fitted to the Mac's
+    /// tops of eight colours, within 8 levels of 255: tango tasks/linux/oracle, `h2_gradient_color_*`.)
+    package static func lighter(_ color: _RGBA) -> _RGBA {
+        func raised(_ v: Double) -> Double { min(v + 0.18 * pow(max(1 - v, 0), 0.45), 1) }
+        return _RGBA(raised(color.red), raised(color.green), raised(color.blue), color.alpha)
+    }
+    /// The bottom of a colour's own gradient: the colour; white, which cannot be raised, goes down instead.
+    package static func base(_ color: _RGBA) -> _RGBA {
+        isWhite(color) ? _RGBA(0.9, 0.9, 0.9, color.alpha) : color
+    }
+    package static func isWhite(_ color: _RGBA) -> Bool { min(color.red, color.green, color.blue) > 0.99 }
+
     private static func pow3(_ value: Double) -> Double { value * value * value }
 
     private static func linear(_ value: Double) -> Double {

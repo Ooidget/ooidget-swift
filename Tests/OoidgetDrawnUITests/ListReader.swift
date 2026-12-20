@@ -23,6 +23,9 @@ enum Drawn: Equatable, CustomStringConvertible {
     /// What follows casts the shadow of all it draws; the area is all the two can reach.
     case pushShadow(CGRect, sigma: Float, dx: Float, dy: Float, colour: UInt32)
     case popShadow
+    /// What follows is one picture, put by the host's blend mode onto what is under it.
+    case pushGroup(CGRect, mode: UInt8)
+    case popGroup
 
     struct Shape: Equatable {
         var evenOdd: Bool
@@ -49,6 +52,9 @@ enum Drawn: Equatable, CustomStringConvertible {
         case solid(UInt32)
         case linear(from: CGPoint, to: CGPoint, stops: Int)
         case radial(centre: CGPoint, radius: Float, stops: Int)
+        case elliptical(centre: CGPoint, radii: CGSize, stops: Int)
+        case sweep(centre: CGPoint, in: CGSize, start: Float, span: Float, stops: Int)
+        case pixels(CGRect, columns: Int, rows: Int, [UInt32])
     }
 
     var description: String {
@@ -72,6 +78,8 @@ enum Drawn: Equatable, CustomStringConvertible {
         case .pushShadow(let area, let sigma, let dx, let dy, let colour):
             "pushShadow \(area) \(sigma) \(dx) \(dy) \(colour)"
         case .popShadow: "popShadow"
+        case .pushGroup(let area, let mode): "pushGroup \(area) \(mode)"
+        case .popGroup: "popGroup"
         }
     }
 
@@ -133,6 +141,27 @@ enum Drawn: Equatable, CustomStringConvertible {
                 return .linear(
                     from: CGPoint(x: CGFloat(x0), y: CGFloat(y0)), to: CGPoint(x: CGFloat(x1), y: CGFloat(y1)),
                     stops: count)
+            case 3:
+                let (x, y, rx, ry) = (number(), number(), number(), number())
+                let count = Int(byte())
+                for _ in 0..<count { _ = (number(), u32()) }
+                return .elliptical(
+                    centre: CGPoint(x: CGFloat(x), y: CGFloat(y)),
+                    radii: CGSize(width: CGFloat(rx), height: CGFloat(ry)),
+                    stops: count)
+            case 4:
+                let (x, y, start, span) = (number(), number(), number(), number())
+                let size = CGSize(width: CGFloat(number()), height: CGFloat(number()))
+                let count = Int(byte())
+                for _ in 0..<count { _ = (number(), u32()) }
+                return .sweep(
+                    centre: CGPoint(x: CGFloat(x), y: CGFloat(y)), in: size, start: start, span: span, stops: count)
+            case 5:
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let (columns, rows) = (Int(u16()), Int(u16()))
+                return .pixels(
+                    CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)), columns: columns,
+                    rows: rows, (0..<columns * rows).map { _ in u32() })
             default:
                 let (x, y, r) = (number(), number(), number())
                 let count = Int(byte())
@@ -193,6 +222,12 @@ enum Drawn: Equatable, CustomStringConvertible {
                 found.append(
                     .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: words))
                 fits.append(Fit(words: words, width: width, tracking: tracking, isTabular: style & 2 != 0))
+            case 21:
+                let mode = byte()
+                let (x, y, w, h) = (number(), number(), number(), number())
+                let area = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+                found.append(.pushGroup(area, mode: mode))
+            case 22: found.append(.popGroup)
             default: fatalError("not a command")
             }
         }

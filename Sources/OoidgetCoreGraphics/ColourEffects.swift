@@ -104,6 +104,48 @@ package enum Perceptual {
     /// The most stops the host takes.
     private static let most = Int(UInt8.max)
 
+    /// The stops with more between them on straight lines in the colours' own numbers: the host's lines are Display P3's.
+    package static func straight(_ stops: [(Double, _RGBA)]) -> [(Double, _RGBA)] {
+        guard stops.count > 1 else { return stops }
+        let steps = min(16, max(1, (most - 1) / (stops.count - 1)))
+        var made: [(Double, _RGBA)] = []
+        for ((at, a), (next, b)) in zip(stops, stops.dropFirst()) {
+            for step in 0..<(a == b ? 1 : steps) {
+                let t = Double(step) / Double(steps)
+                func part(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+                made.append(
+                    (
+                        part(at, next),
+                        _RGBA(part(a.red, b.red), part(a.green, b.green), part(a.blue, b.blue), part(a.alpha, b.alpha))
+                    ))
+            }
+        }
+        made.append(stops[stops.count - 1])
+        return made
+    }
+
+    /// Whether the Mac takes only the middle of the curve between two colours, with straight lines to it: from or to black,
+    /// and between grays. (Its pictures: tango tasks/linux/oracle, `h2_gradient_radial_*`, `h2_gradient_linear_*`.)
+    private static func isCoarse(_ a: _RGBA, _ b: _RGBA) -> Bool {
+        guard a.alpha > 0, b.alpha > 0 else { return false }
+        func most(_ c: _RGBA) -> Double { max(c.red, c.green, c.blue) }
+        func isGray(_ c: _RGBA) -> Bool { most(c) - min(c.red, c.green, c.blue) < 0.004 }
+        return most(a) < 0.004 || most(b) < 0.004 || isGray(a) && isGray(b)
+    }
+    /// A straight line between two colours in a display's plain power of 2.2.
+    private static func straight(_ a: _RGBA, _ b: _RGBA, _ at: Double) -> _RGBA {
+        func part(_ a: Double, _ b: Double) -> Double {
+            func power(_ v: Double) -> Double {
+                let v = max(v, 0)
+                return pow(v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4), 1 / 2.2)
+            }
+            let light = pow(power(a) + (power(b) - power(a)) * at, 2.2)
+            return light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
+        }
+        return _RGBA(
+            part(a.red, b.red), part(a.green, b.green), part(a.blue, b.blue), a.alpha + (b.alpha - a.alpha) * at)
+    }
+
     package static func stops(_ stops: [(Double, _RGBA)]) -> [(Double, _RGBA)] {
         guard stops.count > 1 else { return stops }
         let steps = min(Self.steps, max(1, (most - 1) / (stops.count - 1)))
@@ -114,6 +156,18 @@ package enum Perceptual {
                 continue
             }
             let (from, to) = (ColorMix.components(first.1), ColorMix.components(second.1))
+            if isCoarse(first.1, second.1) {
+                let middle = ColorMix.color(zip(from, to).map { ($0 + $1) / 2 })
+                for step in 0..<steps {
+                    let at = Double(step) / Double(steps)
+                    made.append(
+                        (
+                            first.0 + (second.0 - first.0) * at,
+                            at < 0.5 ? straight(first.1, middle, at * 2) : straight(middle, second.1, at * 2 - 1)
+                        ))
+                }
+                continue
+            }
             for step in 0..<steps {
                 let at = Double(step) / Double(steps)
                 made.append(

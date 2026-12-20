@@ -523,13 +523,32 @@ final class TextNode: Node {
     }
 
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
+        // (a gradient runs over the box of all the lines, seen where the words are. A run in a colour of its own has no part
+        //  in it: a text that holds one is set in the gradient's first colour)
+        guard let style = environment.foreground, style._gradient != nil, canvas.emphasis == nil,
+            spans.allSatisfy({ $0.color == nil && $0.link == nil && $0.background == nil })
+        else { return placeWords(rect, nil, &canvas) }
+        let box = mover?.frame(rect) ?? rect
+        guard !canvas.isOutOfSight(box) else { return }
+        let paint = canvas.paint(style, in: box, tint: environment.tint)
+        // (letters may reach a little out of their line's box)
+        let reach = box.insetBy(dx: -font.size / 2, dy: -font.size / 2)
+        // (emoji keep their own colours, as on the Mac: they are drawn once more, with the letters all but clear)
+        let hasEmoji = Self.hasEmoji(words)
+        canvas.masked(
+            keeps: !hasEmoji, { $0.painter.fill(.rounded(reach, 0), paint) }, by: { placeWords(rect, .black, &$0) })
+        if hasEmoji { placeWords(rect, Color.black.opacity(1 / 255), &canvas) }
+    }
+
+    /// Its words, all in `ink` when there is one.
+    private func placeWords(_ rect: CGRect, _ ink: Color?, _ canvas: inout PaintCanvas) {
         // (the lines are those of the box it is going to: a text is not wrapped anew on the way)
         let (width, height) = (Double(rect.width), Double(rect.height))
         let rect = mover?.frame(rect) ?? rect
         guard !canvas.isOutOfSight(rect) else { return }
         let broken = broken(width, height, canvas.measure)
         let lines = broken.lines
-        let base = environment.foreground?._color ?? .primary
+        let base = ink ?? environment.foreground?._color ?? .primary
         // (one thing, however many lines and runs: none casts a shadow on another)
         canvas.painter.beginItem(
             apart: !lines.joined().contains { $0.span.background != nil || Self.hasEmoji($0.text) })
@@ -551,7 +570,7 @@ final class TextNode: Node {
                     piece.span.link == nil
                     ? canvas.ink(piece.span.color ?? base, tint: environment.tint)
                     : environment.tint.map { canvas.rgba($0) } ?? canvas.linkInk
-                if piece.span.link == nil, piece.span.color == nil || isOfOneColor, let mover {
+                if piece.span.link == nil, piece.span.color == nil || isOfOneColor, ink == nil, let mover {
                     color = mover.color(color)
                 }
                 canvas.text(

@@ -76,13 +76,8 @@ extension Shape where Self == Ellipse {
     public static var ellipse: Ellipse { Ellipse() }
 }
 
-/// A colour or a gradient as a view fills what it is offered.
+/// A colour as a view fills what it is offered.
 extension Color: View, Primitive {
-    func nodes(_ context: Context) -> [Node] {
-        PaintedShape(radius: 0, style: AnyShapeStyle(self)).nodes(context)
-    }
-}
-extension LinearGradient: View, Primitive {
     func nodes(_ context: Context) -> [Node] {
         PaintedShape(radius: 0, style: AnyShapeStyle(self)).nodes(context)
     }
@@ -121,22 +116,108 @@ struct PaintedShape: Primitive {
     func nodes(_ context: Context) -> [Node] {
         [
             ShapeNode(
-                shape: shape, radius: radius, style: style ?? context.environment.foreground, stroke: stroke,
+                shape: shape, radius: radius,
+                style: style?.painted(context.environment.foreground) ?? context.environment.foreground, stroke: stroke,
                 inset: inset,
                 eoFill: eoFill, tint: context.environment.tint, mover: context.mover("shape"))
         ]
     }
 }
 
+/// A shape that is painted, and can be painted again: each time over the last.
+public protocol ShapeView<Content>: View {
+    associatedtype Content: Shape
+    var shape: Content { get }
+}
+
+/// A shape filled, over what it was painted with before.
+public struct FillShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView, Primitive {
+    public let shape: Content
+    public let style: Style
+    public let fillStyle: FillStyle
+    public let background: Background
+    func nodes(_ context: Context) -> [Node] {
+        PaintedShape(shape, style: AnyShapeStyle(style), eoFill: fillStyle.isEOFilled).over(background, context)
+    }
+}
+/// A line along a shape's edge, over what it was painted with before.
+public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView, Primitive {
+    public let shape: Content
+    public let style: Style
+    public let strokeStyle: StrokeStyle
+    public let isAntialiased: Bool
+    public let background: Background
+    func nodes(_ context: Context) -> [Node] {
+        PaintedShape(shape, style: AnyShapeStyle(style), stroke: strokeStyle).over(background, context)
+    }
+}
+/// A line inside a shape's edge, over what it was painted with before.
+public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle, Background: View>: ShapeView, Primitive
+{
+    public let shape: Content
+    public let style: Style
+    public let strokeStyle: StrokeStyle
+    public let isAntialiased: Bool
+    public let background: Background
+    func nodes(_ context: Context) -> [Node] {
+        PaintedShape(shape, style: AnyShapeStyle(style), stroke: strokeStyle, inset: true).over(background, context)
+    }
+}
 extension Shape {
-    public func fill<S: ShapeStyle>(_ style: S, style fillStyle: FillStyle = FillStyle()) -> some View {
-        PaintedShape(self, style: AnyShapeStyle(style), eoFill: fillStyle.isEOFilled)
+    /// Its path where its box is. (A shape draws in a space of its own, whose start is its box's: a `Path` has its points
+    /// there, whatever box it is given.)
+    func placed(in rect: CGRect, inset: CGFloat = 0) -> Path {
+        path(in: CGRect(origin: .zero, size: rect.size).insetBy(dx: inset, dy: inset))
+            .offsetBy(dx: rect.minX, dy: rect.minY)
     }
-    public func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1) -> some View {
-        PaintedShape(self, style: AnyShapeStyle(style), stroke: StrokeStyle(lineWidth: lineWidth))
+}
+extension PaintedShape {
+    fileprivate func over(_ background: some View, _ context: Context) -> [Node] {
+        if background is EmptyView { return nodes(context) }
+        let under = context.child("under").resolve(background)
+        guard !under.isEmpty, let own = nodes(context).first else { return nodes(context) }
+        return [LayeredNode(own, ZStackNode(under, alignment: .center), above: false, alignment: .center)]
     }
-    public func stroke<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle) -> some View {
-        PaintedShape(self, style: AnyShapeStyle(style), stroke: strokeStyle)
+}
+
+extension ShapeView {
+    public func fill<S: ShapeStyle>(_ style: S, style fillStyle: FillStyle = FillStyle())
+        -> FillShapeView<Content, S, Self>
+    { FillShapeView(shape: shape, style: style, fillStyle: fillStyle, background: self) }
+    public func stroke<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+        -> StrokeShapeView<Content, S, Self>
+    {
+        StrokeShapeView(
+            shape: shape, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: self)
+    }
+    public func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+        -> StrokeShapeView<Content, S, Self>
+    { stroke(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
+}
+extension ShapeView where Content: InsettableShape {
+    public func strokeBorder<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+        -> StrokeBorderShapeView<Content, S, Self>
+    {
+        StrokeBorderShapeView(
+            shape: shape, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: self)
+    }
+    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+        -> StrokeBorderShapeView<Content, S, Self>
+    { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
+}
+
+extension Shape {
+    public func fill<S: ShapeStyle>(_ style: S, style fillStyle: FillStyle = FillStyle())
+        -> FillShapeView<Self, S, EmptyView>
+    { FillShapeView(shape: self, style: style, fillStyle: fillStyle, background: EmptyView()) }
+    public func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+        -> StrokeShapeView<Self, S, EmptyView>
+    { stroke(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
+    public func stroke<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+        -> StrokeShapeView<Self, S, EmptyView>
+    {
+        StrokeShapeView(
+            shape: self, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: EmptyView())
     }
     public func stroke(style strokeStyle: StrokeStyle) -> some View {
         PaintedShape(self, style: nil, stroke: strokeStyle)
@@ -146,11 +227,14 @@ extension Shape {
     }
 }
 extension InsettableShape {
-    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1) -> some View {
-        PaintedShape(self, style: AnyShapeStyle(style), stroke: StrokeStyle(lineWidth: lineWidth), inset: true)
-    }
-    public func strokeBorder<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle) -> some View {
-        PaintedShape(self, style: AnyShapeStyle(style), stroke: strokeStyle, inset: true)
+    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
+        -> StrokeBorderShapeView<Self, S, EmptyView>
+    { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
+    public func strokeBorder<S: ShapeStyle>(_ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true)
+        -> StrokeBorderShapeView<Self, S, EmptyView>
+    {
+        StrokeBorderShapeView(
+            shape: self, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: EmptyView())
     }
     public func strokeBorder(style strokeStyle: StrokeStyle) -> some View {
         PaintedShape(self, style: nil, stroke: strokeStyle, inset: true)
@@ -182,7 +266,8 @@ final class ShapeNode: Node {
     }
     static func filled(_ shape: some Shape, _ style: AnyShapeStyle?, _ context: Context) -> ShapeNode {
         ShapeNode(
-            shape: shape, radius: Double(shape._cornerRadius), style: style ?? context.environment.foreground,
+            shape: shape, radius: Double(shape._cornerRadius),
+            style: style?.painted(context.environment.foreground) ?? context.environment.foreground,
             stroke: nil,
             inset: false, eoFill: false, tint: context.environment.tint, mover: context.mover("shape"))
     }
@@ -196,7 +281,7 @@ final class ShapeNode: Node {
         var style = style ?? AnyShapeStyle(Color.primary)
         let rect = mover?.frame(rect) ?? rect
         guard rect.width > 0, rect.height > 0 else { return }
-        if let mover, style._gradient == nil, style._material == nil, style._radial == nil {
+        if let mover, style._gradient == nil, style._material == nil {
             style = AnyShapeStyle(Color(mover.color(canvas.rgba(style._color, tint: tint))))
         }
         guard let shape else {
@@ -213,7 +298,7 @@ final class ShapeNode: Node {
             return
         }
         let width = Double(stroke?.lineWidth ?? 0)
-        let outline = shape.path(in: inset ? rect.insetBy(dx: width / 2, dy: width / 2) : rect)
+        let outline = shape.placed(in: rect, inset: inset ? width / 2 : 0)
         canvas.paintPath(outline, style, stroke: stroke, eoFill: eoFill, tint: tint, in: rect)
     }
 }
@@ -224,86 +309,62 @@ extension PaintCanvas {
         tint: Color? = nil
     ) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let color = rgba(style._color, tint: tint)
-        if let line { return border(rect, color, radius: radius, continuous: continuous, width: line) }
+        if let line {
+            let paint = paint(style, in: rect, tint: tint, stretched: false)
+            return border(rect, paint, radius: radius, continuous: continuous, width: line)
+        }
         if let material = style._material {
             let outline = Outline(rect, radius: radius, continuous: continuous)
             return backdrop(outline, .material(material, dark: appearance._isDark))
         }
-        if let radial = style._radial {
-            return paintRadial(.rounded(rect, radius, continuous: continuous), radial, in: rect, tint: tint)
-        }
-        guard let gradient = style._gradient else {
-            return fill(rect, color, radius: radius, continuous: continuous)
-        }
-        func point(_ unit: UnitPoint) -> CGPoint {
-            CGPoint(
-                x: Double(rect.minX) + unit.x * Double(rect.width), y: Double(rect.minY) + unit.y * Double(rect.height))
-        }
-        painter.fill(
-            .rounded(rect, radius, continuous: continuous), from: point(gradient.start), to: point(gradient.end),
-            stops: perceptual(gradient.stops, tint: tint))
+        let paint = paint(style, in: rect, tint: tint)
+        if case .solid(let color) = paint, color.alpha <= 0 { return }
+        painter.fill(.rounded(rect, radius, continuous: continuous), paint)
     }
 
-    /// A SwiftUI gradient's stops, blended as SwiftUI does: in Oklab (the host's blending, and Core Graphics', is in the
-    /// colours' numbers).
-    private func perceptual(_ stops: [Gradient.Stop], tint: Color?) -> [(Double, _RGBA)] {
-        Perceptual.stops(stops.map { (Double($0.location), rgba($0.color, tint: tint)) })
+    /// Whether an outline is an upright rectangle: of lines only, each along a side of its box.
+    private static func isRectangle(_ outline: Path) -> Bool {
+        let box = outline.boundingRect
+        var (isOne, corners) = (true, 0)
+        func look(_ element: Path.Element) {
+            switch element {
+            case .move(let p), .line(let p):
+                corners += 1
+                let isCorner = (p.x == box.minX || p.x == box.maxX) && (p.y == box.minY || p.y == box.maxY)
+                isOne = isOne && isCorner
+            case .closeSubpath: break
+            default: isOne = false
+            }
+        }
+        outline.forEach(look)
+        return isOne && (4...5).contains(corners)
     }
 
-    /// A gradient out from a point over an outline: the host's runs from the point, so the stops are moved out to
-    /// start at `startRadius`.
-    mutating func paintRadial(_ shape: ListPath, _ gradient: RadialGradient, in area: CGRect, tint: Color?) {
-        let end = max(Double(gradient.endRadius), 0.001)
-        let start = min(max(Double(gradient.startRadius), 0), end)
-        let center = CGPoint(
-            x: Double(area.minX) + gradient.center.x * Double(area.width),
-            y: Double(area.minY) + gradient.center.y * Double(area.height))
-        painter.fill(
-            shape, centre: center, radius: end,
-            stops: Perceptual.stops(
-                gradient.stops.map {
-                    ((start + Double($0.location) * (end - start)) / end, rgba($0.color, tint: tint))
-                }))
-    }
-
-    /// Any outline, filled or lined: a line is dashed, ended and joined as asked; a gradient fills along its box (`area`).
+    /// Any outline, filled or lined: a line is dashed, ended and joined as asked; a gradient runs over its box (`area`).
     mutating func paintPath(
         _ outline: Path, _ style: AnyShapeStyle, stroke: StrokeStyle?, eoFill: Bool, tint: Color?, in area: CGRect
     ) {
         guard !outline.isEmpty else { return }
-        if let stroke {
-            guard stroke.lineWidth > 0 else { return }
-            let color = rgba(style._color, tint: tint)
-            guard color.alpha > 0 else { return }
-            var along = outline.cgPath
-            if !stroke.dash.isEmpty { along = along.copy(dashingWithPhase: stroke.dashPhase, lengths: stroke.dash) }
-            painter.stroke(
-                ListPath(cgPath: along), color, width: Double(stroke.lineWidth),
-                cap: Painter.Cap(rawValue: UInt8(stroke.lineCap.rawValue)) ?? .butt,
-                join: Painter.Join(rawValue: UInt8(stroke.lineJoin.rawValue)) ?? .miter)
-            return
-        }
-        var shape = ListPath(cgPath: outline.cgPath)
-        shape.evenOdd = eoFill
-        if let material = style._material {
+        if stroke == nil, let material = style._material {
             var made = Outline(area, radius: 0)
-            (made.radius, made.path) = (-1, shape)
+            (made.radius, made.path) = (-1, ListPath(cgPath: outline.cgPath))
+            made.path.evenOdd = eoFill
             return backdrop(made, .material(material, dark: appearance._isDark))
         }
-        if let radial = style._radial { return paintRadial(shape, radial, in: area, tint: tint) }
-        guard let gradient = style._gradient else {
-            let color = rgba(style._color, tint: tint)
-            if color.alpha > 0 { painter.fill(shape, color) }
-            return
+        let paint = paint(style, in: area, tint: tint, stretched: stroke == nil && Self.isRectangle(outline))
+        if case .solid(let color) = paint, color.alpha <= 0 { return }
+        guard let stroke else {
+            var shape = ListPath(cgPath: outline.cgPath)
+            shape.evenOdd = eoFill
+            return painter.fill(shape, paint)
         }
-        func point(_ unit: UnitPoint) -> CGPoint {
-            CGPoint(
-                x: Double(area.minX) + unit.x * Double(area.width), y: Double(area.minY) + unit.y * Double(area.height))
-        }
-        painter.fill(
-            shape, from: point(gradient.start), to: point(gradient.end),
-            stops: perceptual(gradient.stops, tint: tint))
+        guard stroke.lineWidth > 0 else { return }
+        var along = outline.cgPath
+        if !stroke.dash.isEmpty { along = along.copy(dashingWithPhase: stroke.dashPhase, lengths: stroke.dash) }
+        painter.stroke(
+            ListPath(cgPath: along), paint, width: Double(stroke.lineWidth),
+            cap: Painter.Cap(rawValue: UInt8(stroke.lineCap.rawValue)) ?? .butt,
+            join: Painter.Join(rawValue: UInt8(stroke.lineJoin.rawValue)) ?? .miter)
     }
 }
 
