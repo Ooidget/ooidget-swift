@@ -99,16 +99,24 @@ extension State where Value: ExpressibleByNilLiteral {
 }
 
 /// Bindings to the properties of an `@Observable` object.
-@propertyWrapper @dynamicMemberLookup @MainActor public struct Bindable<Value: AnyObject & Observable> {
+@propertyWrapper @dynamicMemberLookup @MainActor public struct Bindable<Value> {
     public var wrappedValue: Value
-    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
-    public init(_ wrappedValue: Value) { self.wrappedValue = wrappedValue }
-    public init(projectedValue: Bindable<Value>) { self.wrappedValue = projectedValue.wrappedValue }
     public var projectedValue: Bindable<Value> { self }
+    @available(*, unavailable, message: "The wrapped value must be an object that conforms to Observable")
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    @available(*, unavailable, message: "The wrapped value must be an object that conforms to Observable")
+    public init(projectedValue: Bindable<Value>) { self.wrappedValue = projectedValue.wrappedValue }
+}
+extension Bindable where Value: AnyObject {
     public subscript<Member>(dynamicMember path: ReferenceWritableKeyPath<Value, Member>) -> Binding<Member> {
         let object = wrappedValue
         return Binding(get: { object[keyPath: path] }, set: { object[keyPath: path] = $0 })
     }
+}
+extension Bindable where Value: AnyObject, Value: Observable {
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    public init(_ wrappedValue: Value) { self.wrappedValue = wrappedValue }
+    public init(projectedValue: Bindable<Value>) { self.wrappedValue = projectedValue.wrappedValue }
 }
 
 extension Bindable: @MainActor Identifiable where Value: Identifiable {
