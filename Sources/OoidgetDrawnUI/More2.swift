@@ -100,14 +100,7 @@ extension Section {
 extension View {
     /// A view behind this one, as large as it.
     public func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
-        background(alignment: alignment, content())
-    }
-    public func background<V: View>(alignment: Alignment = .center, _ content: V) -> some View {
-        wrapped { node, context in
-            LayeredNode(
-                node, layer(context.child("background").resolve(content)), above: false,
-                alignment: alignment)
-        }
+        background(content(), alignment: alignment)
     }
     public func position(_ position: CGPoint) -> some View { self.position(x: position.x, y: position.y) }
 

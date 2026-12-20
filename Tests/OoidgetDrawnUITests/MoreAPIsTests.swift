@@ -434,4 +434,81 @@ private struct FormattedField: View {
         #expect(redactedView.texts.contains("Body"))
     }
 
+    @Test func drawingShapesStylesResolvedColorsAndImagesWork() throws {
+        let rect = CGRect(x: 0, y: 0, width: 40, height: 30)
+        #expect(!RotatedShape(shape: Rectangle(), angle: .degrees(45)).path(in: rect).isEmpty)
+        #expect(!OffsetShape(shape: Circle(), offset: CGSize(width: 5, height: 5)).path(in: rect).isEmpty)
+        #expect(!ScaledShape(shape: Rectangle(), scale: CGSize(width: 0.5, height: 0.5)).path(in: rect).isEmpty)
+        #expect(!TransformedShape(shape: Rectangle(), transform: .identity).path(in: rect).isEmpty)
+        #expect(!AnyShape(Rectangle()).path(in: rect).isEmpty)
+        #expect(
+            AnyShape(Rectangle()).sizeThatFits(ProposedViewSize(width: 20, height: 10)) == CGSize(width: 20, height: 10)
+        )
+        #expect(!ConcentricRectangle(corners: .fixed(4)).path(in: rect).isEmpty)
+        #expect(!ContainerRelativeShape().path(in: rect).isEmpty)
+        #expect(Edge.Corner.allCases.count == 4 && Edge.Corner.topLeading.rawValue == 0)
+        let cornerStyle: Edge.Corner.Style = 6
+        #expect(cornerStyle == .fixed(6) && Edge.Corner.Style.concentric != .fixed(0))
+        var corners = RoundedRectangularShapeCorners(topLeading: .fixed(4))
+        corners[.topLeading] = .fixed(2)
+        #expect(corners.topLeading.radius == 2 && RoundedRectangularShapeCorners.fixed(3).bottomTrailing.radius == 3)
+        var insets = RectangleCornerInsets()
+        insets.topLeading = CGSize(width: 2, height: 3)
+        #expect(insets.topLeading.height == 3 && RectangleCornerInsets().topLeading == .zero)
+
+        let resolved = Color.Resolved(red: 1, green: 0, blue: 0, opacity: 1)
+        #expect(resolved.red == 1 && resolved.linearRed == 1 && resolved.linearGreen == 0)
+        #expect(try JSONDecoder().decode(Color.Resolved.self, from: try JSONEncoder().encode(resolved)) == resolved)
+        #expect(resolved.cgColor != nil)
+        let hdr = Color.ResolvedHDR(resolved, headroom: 2)
+        #expect(hdr.headroom == 2 && hdr.red == 1)
+        #expect(try JSONDecoder().decode(Color.ResolvedHDR.self, from: try JSONEncoder().encode(hdr)) == hdr)
+        #expect(hdr.animatableData.magnitudeSquared > 0)
+
+        #expect(Image("star") == Image("star") && Image("star") != Image("moon"))
+        #expect(Image.Orientation.allCases.count == 8 && Image.Orientation.up.rawValue == 0)
+        #expect(Image(systemName: "star", variableValue: 0.5) == Image(systemName: "star"))
+        let paint = ImagePaint(image: Image(systemName: "star"), scale: 2)
+        #expect(paint.scale == 2)
+        let drop = ShadowStyle.drop(radius: 3)
+        #expect(drop == .drop(radius: 3) && drop != .inner(radius: 3))
+        let fill: FillShapeStyle = .fill
+        let background: BackgroundStyle = .background
+        let foreground: ForegroundStyle = .foreground
+        let separator: SeparatorShapeStyle = .separator
+        let link: LinkShapeStyle = .link
+        let selection: SelectionShapeStyle = .selection
+        let window: WindowBackgroundShapeStyle = .windowBackground
+        let placeholder: PlaceholderTextShapeStyle = .placeholder
+        let imagePaint: ImagePaint = .image(Image(systemName: "star"), sourceRect: .zero, scale: 1)
+        #expect(fill._color != .clear && background._color != .clear && foreground._color != .clear)
+        #expect(separator._color != .clear && link._color != .clear && selection._color != .clear)
+        #expect(window._color != .clear && placeholder._color != .clear && imagePaint._color == .clear)
+        let style: ForegroundStyle = .foreground
+        _ = style.blendMode(.multiply)
+        _ = style.in(rect)
+        _ = style.materialActiveAppearance(.active)
+        _ = style.shadow(drop)
+        #expect(EmptyVisualEffect().animatableData == EmptyAnimatableData())
+
+        var point = UnitPoint.center
+        point.animatableData = AnimatablePair(0.2, 0.3)
+        #expect(abs(point.x - 0.2) < 0.001 && abs(point.y - 0.3) < 0.001)
+        #expect(try JSONDecoder().decode(UnitPoint.self, from: try JSONEncoder().encode(UnitPoint.center)) == .center)
+
+        let view = try Driven(
+            VStack {
+                Rectangle().fill(fill).frame(width: 20, height: 10)
+                Circle().fill(Color.red).background(background).overlay(foreground).frame(width: 20, height: 20)
+                Text("Style").foregroundStyle(.secondary).backgroundStyle(.background)
+            }, size: CGSize(width: 120, height: 100))
+        #expect(view.texts.contains("Style"))
+        let base = Text("Style").backgroundStyle(background).allowedDynamicRange(.standard)
+        let styled = base.symbolVariant(.fill).preferredColorScheme(.light)
+            .drawingGroup(opaque: false).containerShape(RoundedRectangle(cornerRadius: 4))
+            .transformEffect(.identity).foregroundStyle(.primary, .secondary)
+            .background(Color.clear, ignoresSafeAreaEdges: .top)
+        _ = styled
+    }
+
 }

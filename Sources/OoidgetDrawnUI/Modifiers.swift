@@ -287,7 +287,7 @@ extension View {
             }
         }
     }
-    public func clipShape<S: Shape>(_ shape: S) -> some View {
+    public func clipShape<S: Shape>(_ shape: S, style: FillStyle = FillStyle()) -> some View {
         let radius = Double(shape._cornerRadius)
         return wrapped { node, context in
             let mover = context.placing

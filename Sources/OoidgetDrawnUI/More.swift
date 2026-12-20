@@ -72,13 +72,6 @@ extension ShapeStyle where Self == Material {
     public static var thickMaterial: Material { .init(.thick) }
     public static var ultraThickMaterial: Material { .init(.ultraThick) }
 }
-extension ShapeStyle where Self == HierarchicalShapeStyle {
-    public static var separator: HierarchicalShapeStyle { .init(_color: .separator, _share: nil) }
-    public static var fill: HierarchicalShapeStyle { .init(_color: Color(nsColor: .tertiarySystemFill), _share: nil) }
-}
-extension ShapeStyle where Self == Color {
-    public static var background: Color { Color(nsColor: .windowBackgroundColor) }
-}
 
 extension Alignment {
     public static let topTrailing = Alignment(horizontal: .trailing, vertical: .top)

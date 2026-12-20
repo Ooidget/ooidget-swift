@@ -102,7 +102,7 @@ final class DividerNode: Node {
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) { canvas.fill(rect, canvas.rgba(.separator)) }
 }
 
-public struct Image: Primitive {
+public struct Image: Primitive, Equatable {
     let symbol: String
     /// A picture of the app's own, and the size it has as points.
     var picture: (image: CGImage, size: CGSize)?
@@ -113,11 +113,13 @@ public struct Image: Primitive {
         symbol = ""
         if let image = nsImage._cgImage { picture = (image, nsImage.size) }
     }
-    public init(decorative image: CGImage, scale: CGFloat) {
+    public init(decorative image: CGImage, scale: CGFloat, orientation: Image.Orientation = .up) {
         symbol = ""
         picture = (image, CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
     }
-    public init(_ image: CGImage, scale: CGFloat, label: Text) { self.init(decorative: image, scale: scale) }
+    public init(_ image: CGImage, scale: CGFloat, orientation: Image.Orientation = .up, label: Text) {
+        self.init(decorative: image, scale: scale, orientation: orientation)
+    }
 
     /// A picture takes the room it is given (its aspect is kept by `aspectRatio` and its kin).
     public func resizable() -> Image {
