@@ -146,22 +146,33 @@ extension Section where Parent == EmptyView {
     }
 }
 
-public protocol FormStyle {
+@MainActor public protocol FormStyle {
+    associatedtype Body: View = EmptyView
     typealias Configuration = FormStyleConfiguration
     var _grouped: Bool { get }
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
+}
+extension FormStyle where Body == EmptyView {
+    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
 }
 public struct GroupedFormStyle: FormStyle {
+    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { true }
+    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
 }
 public struct ColumnsFormStyle: FormStyle {
+    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { false }
+    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
 }
 /// On a Mac, columns.
 public struct AutomaticFormStyle: FormStyle {
+    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { false }
+    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
 }
 extension FormStyle where Self == ColumnsFormStyle { public static var columns: ColumnsFormStyle { .init() } }
 extension FormStyle where Self == AutomaticFormStyle { public static var automatic: AutomaticFormStyle { .init() } }
@@ -173,6 +184,9 @@ extension FormStyle where Self == GroupedFormStyle {
 public struct Form<Content: View>: Primitive {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public init(_ configuration: FormStyleConfiguration) where Content == FormStyleConfiguration.Content {
+        content = configuration.content
+    }
     func nodes(_ context: Context) -> [Node] {
         var inner = context.child("form")
         guard context.environment.groupedForms else {

@@ -2,9 +2,20 @@ import Foundation
 public import OoidgetAppKit
 
 /// What an `NSViewRepresentable` is told as it makes and updates its view.
+public struct _PlatformViewRepresentableLayoutOptions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static var bounds: _PlatformViewRepresentableLayoutOptions { .init(rawValue: 1 << 0) }
+}
+
 @MainActor public struct NSViewRepresentableContext<Representable: NSViewRepresentable> {
     public let coordinator: Representable.Coordinator
     public let environment: EnvironmentValues
+    public var transaction: Transaction { Transaction() }
+    public func animate(changes: () -> Void, completion: (() -> Void)? = nil) {
+        changes()
+        completion?()
+    }
 }
 
 /// An AppKit view as a part of a SwiftUI view.
@@ -24,6 +35,10 @@ extension NSViewRepresentable {
     public static func dismantleNSView(_ nsView: NSViewType, coordinator: Coordinator) {}
 }
 
+extension NSViewRepresentable {
+    public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions
+    public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSViewType, context: Context) -> CGSize? { nil }
+}
 extension NSViewRepresentable where Coordinator == Void {
     public func makeCoordinator() {}
 }
@@ -150,6 +165,11 @@ final class SurfaceView: NSView {
 @MainActor public struct NSViewControllerRepresentableContext<Representable: NSViewControllerRepresentable> {
     public let coordinator: Representable.Coordinator
     public let environment: EnvironmentValues
+    public var transaction: Transaction { Transaction() }
+    public func animate(changes: () -> Void, completion: (() -> Void)? = nil) {
+        changes()
+        completion?()
+    }
 }
 
 /// An AppKit view controller as a part of a SwiftUI view: its view is shown, as `NSViewRepresentable`'s is.
@@ -169,6 +189,12 @@ extension NSViewControllerRepresentable {
     public static func dismantleNSViewController(_ nsViewController: NSViewControllerType, coordinator: Coordinator) {}
 }
 
+extension NSViewControllerRepresentable {
+    public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions
+    public func sizeThatFits(
+        _ proposal: ProposedViewSize, nsViewController: NSViewControllerType, context: Context
+    ) -> CGSize? { nil }
+}
 extension NSViewControllerRepresentable where Coordinator == Void {
     public func makeCoordinator() {}
 }

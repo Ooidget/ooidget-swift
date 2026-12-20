@@ -2106,6 +2106,62 @@ private struct FormattedField: View {
         _ = Text("Task").task(id: 1, name: "task", executorPreference: TaskExecutor()) {}
     }
 
+    @Test func h5FormListAndTableAdditionsWork() throws {
+        _ = GroupedFormStyle().makeBody(
+            configuration: FormStyleConfiguration(content: .init(view: AnyView(Text("Form")))))
+        _ = ColumnsFormStyle().makeBody(
+            configuration: FormStyleConfiguration(content: .init(view: AnyView(Text("Form")))))
+        _ = AutomaticFormStyle().makeBody(
+            configuration: FormStyleConfiguration(content: .init(view: AnyView(Text("Form")))))
+        let _: any FormStyle = AutomaticFormStyle()
+        let bordered = BorderedListStyle(alternatesRowBackgrounds: true)
+        let inset = InsetListStyle(alternatesRowBackgrounds: false)
+        let _: BorderedListStyle = .bordered(alternatesRowBackgrounds: true)
+        let _: InsetListStyle = .inset(alternatesRowBackgrounds: false)
+        _ = (bordered, inset)
+        _ = Rectangle().strokeBorder(lineWidth: 2)
+        _ = Rectangle().strokeBorder(style: StrokeStyle(lineWidth: 1))
+        let sections = ForEach(sections: Text("Sections")) { _ in
+            Text("Section")
+        }
+        let groups = Group(sections: Text("Groups")) { collection in
+            Text("Sections \(collection.count)")
+        }
+        let collapsible = Section("Header") {
+            Text("Body")
+        }.collapsible(true)
+        _ = (sections, groups, collapsible)
+        struct RowValue: Identifiable { let id: Int }
+        let row = TableRow(RowValue(id: 1))
+        let _: any TableRowContent = row.draggable { "payload" }
+        let _: any TableRowContent = row.dropDestination(for: String.self) { _ in }
+        var values = [1, 2, 3, 4]
+        values.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        #expect(values == [2, 3, 1, 4])
+        let view = Text("Base")
+            .deleteDisabled(true)
+            .disclosureGroupStyle(AutomaticDisclosureGroupStyle())
+            .headerProminence(.increased)
+            .importableFromServices(for: String.self) { _ in true }
+            .invalidatableContent()
+            .listItemTint(.red)
+            .listRowInsets(.all, 4)
+            .listSectionSeparator(.visible)
+            .listSectionSeparatorTint(.red)
+            .moveDisabled(true)
+            .paletteSelectionEffect(.custom)
+            .sectionActions { Text("Action") }
+            .sectionIndexLabel("A")
+            .swipeActionsContainer()
+            .swipeActions(edge: .leading) { Button("Swipe") {} }
+            .tableColumnHeaders(.visible)
+            .tableStyle(AutomaticTableStyle())
+            .textSelectionAffinity(.automatic)
+        let _: any View = view
+        let equatable = Text("Equal").equatable()
+        #expect(equatable.content == Text("Equal"))
+    }
+
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {
