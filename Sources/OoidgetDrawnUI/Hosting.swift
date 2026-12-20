@@ -71,6 +71,14 @@ import OoidgetKit
 
     open override var isFlipped: Bool { true }
     open override var acceptsFirstResponder: Bool { true }
+    open override func acceptsFirstMouse(for event: NSEvent?) -> Bool { super.acceptsFirstMouse(for: event) }
+    open override func cursorUpdate(with event: NSEvent) { super.cursorUpdate(with: event) }
+    open override func magnify(with event: NSEvent) { super.magnify(with: event) }
+    open override func rotate(with event: NSEvent) { super.rotate(with: event) }
+    open override func setFrameSize(_ size: CGSize) { super.setFrameSize(size) }
+    open override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties() }
+    open override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance() }
+    open override func viewDidEndLiveResize() { super.viewDidEndLiveResize() }
     /// The size the SwiftUI view asks for when none is proposed.
     open override var fittingSize: CGSize { host.idealSize() }
 

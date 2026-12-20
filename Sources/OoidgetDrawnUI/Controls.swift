@@ -268,6 +268,34 @@ extension Stepper where Label == Text {
     ) {
         self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { Text(title) }
     }
+    @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
+        _ title: S, value: Binding<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
+        self.init(value: value, step: step, onEditingChanged: onEditingChanged) { Text(title) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
+        _ title: S, value: Binding<F.FormatInput>, in range: ClosedRange<F.FormatInput>,
+        step: F.FormatInput.Stride = 1, format: F, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
+        self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged) { Text(title) }
+    }
+}
+
+extension Stepper {
+    /// (the value is shown by its label or not at all here: the format is kept for the API, not drawn)
+    public init<F: ParseableFormatStyle>(
+        value: Binding<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F,
+        @ViewBuilder label: () -> Label, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
+        self.init(value: value, step: step, onEditingChanged: onEditingChanged, label: label)
+    }
+    public init<F: ParseableFormatStyle>(
+        value: Binding<F.FormatInput>, in range: ClosedRange<F.FormatInput>, step: F.FormatInput.Stride = 1,
+        format: F, @ViewBuilder label: () -> Label, onEditingChanged: (@MainActor (Bool) -> Void)? = nil
+    ) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String {
+        self.init(value: value, in: range, step: step, onEditingChanged: onEditingChanged, label: label)
+    }
 }
 
 // MARK: Colour picker

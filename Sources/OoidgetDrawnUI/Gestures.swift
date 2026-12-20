@@ -98,12 +98,44 @@ public struct DragGesture: Gesture {
     }
 }
 
+/// Which gestures of a view and the views around it take a pointer's events.
+public struct GestureMask: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let none: GestureMask = []
+    /// The gesture itself.
+    public static let gesture = GestureMask(rawValue: 1 << 0)
+    /// The gestures of the views in it.
+    public static let subviews = GestureMask(rawValue: 1 << 1)
+    public static let all: GestureMask = [.gesture, .subviews]
+}
+
+/// What may make a gesture: fingers, a pencil, a mouse or another pointer.
+public struct GestureInputKinds: OptionSet, Sendable {
+    public let rawValue: Int8
+    public init(rawValue: Int8) { self.rawValue = rawValue }
+    public static let directTouch = GestureInputKinds(rawValue: 1 << 0)
+    public static let indirectTouch = GestureInputKinds(rawValue: 1 << 1)
+    public static let pencil = GestureInputKinds(rawValue: 1 << 2)
+    public static let pointer = GestureInputKinds(rawValue: 1 << 3)
+    public static let all: GestureInputKinds = [.directTouch, .indirectTouch, .pencil, .pointer]
+}
+
+/// A place a gesture's coordinates are measured in.
+public protocol CoordinateSpaceProtocol {
+    var _coordinateSpace: CoordinateSpace { get }
+}
+extension CoordinateSpace: CoordinateSpaceProtocol {
+    public var _coordinateSpace: CoordinateSpace { self }
+}
+
 /// A click, or a number of them in quick succession.
 public struct TapGesture: Gesture {
     public typealias Value = Void
     public var count: Int
     private var ends: [@MainActor () -> Void] = []
     public init(count: Int = 1) { self.count = count }
+    public init(count: Int = 1, inputKinds: GestureInputKinds) { self.count = count }
     public func onEnded(_ action: @escaping @MainActor () -> Void) -> TapGesture {
         var copy = self
         copy.ends.append(action)
@@ -192,6 +224,17 @@ extension View {
         }
     }
     public func gesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
+    /// `mask` says which of the gesture and those around it see the pointer; here the gesture does.
+    public func gesture<G: Gesture>(_ gesture: G, including mask: GestureMask) -> some View {
+        mask == .gesture ? AnyView(gestured(gesture)) : AnyView(self)
+    }
+    @ViewBuilder public func gesture<G: Gesture>(_ gesture: G, isEnabled: Bool) -> some View {
+        if isEnabled { gestured(gesture) } else { self }
+    }
+    /// (the name a test or an accessibility tool would find it by is not kept)
+    @ViewBuilder public func gesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View {
+        if isEnabled { gestured(gesture) } else { self }
+    }
     public func simultaneousGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
     public func highPriorityGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
 

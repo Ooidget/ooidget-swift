@@ -118,6 +118,29 @@ private struct Stepping: View {
             Text("count \(count), editing \(said)")
         }
     }
+
+    @Test func aStepperWithAFormatStepsItsValueAndAnOffGestureDoesNothing() throws {
+        struct Formatted: View {
+            @State private var level = 2.0
+            @State private var taps = 0
+            var body: some View {
+                VStack {
+                    Stepper("Level", value: $level, in: 0...3, format: .number) { _ in }
+                    Text("level \(Int(level))")
+                    Color.red.frame(width: 40, height: 40)
+                        .gesture(TapGesture(count: 1, inputKinds: .pointer).onEnded { taps += 1 }, isEnabled: false)
+                        .gesture(TapGesture(count: 1, inputKinds: .pointer).onEnded { taps += 1 }, isEnabled: true)
+                    Text("taps \(taps)")
+                }
+            }
+        }
+        let view = try Driven(Formatted(), size: CGSize(width: 300, height: 220))
+        #expect(view.texts.contains("level 2"))
+        let buttons = view.frame.elements.filter { $0.role == "button" }
+        #expect(buttons.count == 2)
+        view.click(buttons[0])
+        #expect(view.texts.contains("level 3"))
+    }
 }
 
 private struct Forms: View {

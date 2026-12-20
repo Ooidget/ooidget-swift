@@ -137,18 +137,18 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 
 extension SceneStorage where Value: _AppStorageValue {
-    public init(wrappedValue: Value, _ key: String) {
-        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
 extension SceneStorage where Value: RawRepresentable, Value.RawValue == String {
-    public init(wrappedValue: Value, _ key: String) {
-        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
 extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
-    public init(wrappedValue: Value, _ key: String) {
-        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
 extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
@@ -165,13 +165,42 @@ extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
         state = State(wrappedValue: wrappedValue)
         initial = wrappedValue
     }
+    /// What the transaction of a reset is changed by before the value goes back to its start.
+    private var resetter: (inout Transaction) -> Void = { _ in }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
+    /// `reset` is given the value and the transaction the reset goes by, which it may change.
+    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) {
+        state = State(wrappedValue: wrappedValue)
+        initial = wrappedValue
+        resetter = { reset(wrappedValue, &$0) }
+    }
+    public init(initialValue: Value, reset: @escaping (Value, inout Transaction) -> Void) {
+        self.init(wrappedValue: initialValue, reset: reset)
+    }
+    public init(wrappedValue: Value, resetTransaction: Transaction) {
+        state = State(wrappedValue: wrappedValue)
+        initial = wrappedValue
+        resetter = { $0 = resetTransaction }
+    }
+    public init(initialValue: Value, resetTransaction: Transaction) {
+        self.init(wrappedValue: initialValue, resetTransaction: resetTransaction)
+    }
+    public init(reset: @escaping (Value, inout Transaction) -> Void) where Value: ExpressibleByNilLiteral {
+        self.init(wrappedValue: nil, reset: reset)
+    }
+    public init(resetTransaction: Transaction = Transaction()) where Value: ExpressibleByNilLiteral {
+        self.init(wrappedValue: nil, resetTransaction: resetTransaction)
+    }
     public var wrappedValue: Value { state.wrappedValue }
     public var projectedValue: GestureState<Value> { self }
     func link(_ context: Context, name: String) { state.link(context, name: name) }
     /// A gesture writes it while it goes on (`updating`), and it returns to its start when it ends.
     func _set(_ value: Value) { state.wrappedValue = value }
-    func _reset() { state.wrappedValue = initial }
+    func _reset() {
+        var transaction = Transaction()
+        resetter(&transaction)
+        withTransaction(transaction) { state.wrappedValue = initial }
+    }
 }
 
 /// Names a namespace views are matched within (`matchedGeometryEffect`).

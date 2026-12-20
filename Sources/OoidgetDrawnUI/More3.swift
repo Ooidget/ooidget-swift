@@ -162,6 +162,14 @@ extension DragGesture {
     public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) {
         self.init(minimumDistance: minimumDistance)
     }
+    public init(minimumDistance: CGFloat = 10, inputKinds: GestureInputKinds) {
+        self.init(minimumDistance: minimumDistance)
+    }
+    public init<T: CoordinateSpaceProtocol>(
+        minimumDistance: CGFloat = 10, coordinateSpace: T, inputKinds: GestureInputKinds = .all
+    ) {
+        self.init(minimumDistance: minimumDistance)
+    }
 }
 
 /// What a view says about itself to assistive technology: kept, nothing here reads it yet.
