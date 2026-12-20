@@ -235,8 +235,12 @@ extension View {
     @ViewBuilder public func gesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View {
         if isEnabled { gestured(gesture) } else { self }
     }
-    public func simultaneousGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
-    public func highPriorityGesture<G: Gesture>(_ gesture: G) -> some View { gestured(gesture) }
+    public func simultaneousGesture<G: Gesture>(_ gesture: G, including mask: GestureMask = .all) -> some View {
+        gestured(gesture)
+    }
+    public func highPriorityGesture<G: Gesture>(_ gesture: G, including mask: GestureMask = .all) -> some View {
+        gestured(gesture)
+    }
 
     public func onTapGesture(count: Int = 1, perform action: @escaping @MainActor () -> Void) -> some View {
         gestured(TapGesture(count: count).onEnded(action))

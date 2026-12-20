@@ -42,7 +42,9 @@ extension View {
         }
     }
     /// The view can have the keyboard focus, for `onKeyPress`: by `focused`, or a press on it.
-    public func focusable(_ isFocusable: Bool = true) -> some View { focusable(isFocusable, tabs: false, stop: false) }
+    public func focusable(_ isFocusable: Bool = true, onFocusChange: @escaping (Bool) -> Void = { _ in }) -> some View {
+        focusable(isFocusable, tabs: false, stop: false)
+    }
     /// The same, and Tab comes to it: for a view that is activated as a button is, or that takes keys.
     public func focusable(_ isFocusable: Bool = true, interactions: FocusInteractions) -> some View {
         focusable(isFocusable, tabs: !interactions.isEmpty, stop: interactions == .activate)

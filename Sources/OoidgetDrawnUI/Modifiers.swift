@@ -305,7 +305,9 @@ extension View {
         }
     }
     /// Accepted: a view is pressed anywhere in its box.
-    public func contentShape<S: Shape>(_ shape: S) -> some View { environment(changing: { _ in }) }
+    public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View {
+        environment(changing: { _ in })
+    }
     /// What reaches out of the view's box is not drawn. (Its edge is always softened.)
     public func clipped(antialiased: Bool = false) -> some View { clipShape(Rectangle()) }
     public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View {

@@ -71,6 +71,8 @@ private struct SecureForm: View {
 
 private struct TestTransactionKey: TransactionKey { static var defaultValue: Int { 3 } }
 
+private struct EmptyDropDelegate: DropDelegate {}
+
 private struct IdentifiedValue: Identifiable { let id: Int }
 
 private struct Weight: TextAttribute { let value: Int }
@@ -1001,6 +1003,59 @@ private struct FormattedField: View {
         }
         let driven = try Driven(table.frame(width: 200, height: 100), size: CGSize(width: 220, height: 120))
         #expect(driven.texts.contains("One"))
+    }
+
+    @Test func inputViewModifiersAndDropTypesWork() throws {
+        let proposal = DropProposal(withinApplication: .copy, outsideApplication: .cancel)
+        #expect(proposal.operation == .copy && proposal.operationOutsideApplication == .cancel)
+        let info = DropInfo()
+        #expect(!info.hasItemsConforming(to: ["public.text"]) && info.itemProviders(for: ["public.text"]).isEmpty)
+        _ = HandGestureShortcut.primaryAction
+        let hover = PencilHoverPose()
+        #expect(PencilDoubleTapGestureValue(hoverPose: hover).hoverPose == hover)
+        _ = PencilSqueezeGesturePhase.cancelled
+        #expect(PencilDoubleTapGestureValue().hoverPose == hover)
+        _ = TouchBar { Text("Bar") }
+        let _: TouchBarItemPresence = .optional
+        let _: DefaultFocusEvaluationPriority = .automatic
+        let trigger = 1
+        let view = Text("Input").contentShape(ContentShapeKinds.interaction, Rectangle(), eoFill: true)
+            .contentShape(Rectangle())
+            .dragConfiguration(DragConfiguration(allowMove: true))
+            .dragPreviewsFormation(.list).dropPreviewsFormation(.stack)
+            .dropConfiguration { _ in DropConfiguration(operation: .copy) }
+            .onDragSessionUpdated { _ in }.onDropSessionUpdated { _ in }
+            .onDrag { NSItemProvider() }.onDrag({ NSItemProvider() }) { Text("Preview") }
+            .onDrop(of: ["public.text"], isTargeted: nil) { _ in false }
+            .onDrop(of: ["public.text"], delegate: EmptyDropDelegate())
+            .exportsItemProviders([]) { [] }.importsItemProviders([]) { _ in false }
+            .focusable(true) { _ in }.focusScope(Namespace.ID(value: UUID())).focusSection()
+            .handGestureShortcut(.primaryAction).interactionActivityTrackingTag("tag")
+            .itemProvider(nil).keyboardShortcut(KeyEquivalent("s"), modifiers: [.command], localization: .automatic)
+            .modifierKeyAlternate([.option]) { EmptyView() }
+            .onLongPressGesture(minimumDuration: 1, maximumDistance: 5, perform: {})
+            .onLongPressGesture(minimumDuration: 1, maximumDistance: 5, pressing: { _ in }, perform: {})
+            .onLongPressGesture(minimumDuration: 1, maximumDistance: 5, inputKinds: .all, perform: {})
+            .onModifierKeysChanged(mask: [.command]) { _, _ in }
+            .onPencilDoubleTap { _ in }.onPencilSqueeze { _ in }
+            .onSubmit(of: .text) {}
+            .onTapGesture(count: 1, coordinateSpace: .local) { _ in }
+            .pointerStyle(.default).pointerVisibility(.visible)
+            .prefersDefaultFocus(true, in: Namespace.ID(value: UUID()))
+            .sensoryFeedback(.success, trigger: trigger)
+            .sensoryFeedback(.selection, trigger: trigger) { a, b in a == b }
+            .sensoryFeedback(trigger: trigger) { SensoryFeedback.success }
+            .sensoryFeedback(trigger: trigger) { _, _ in SensoryFeedback.success }
+            .simultaneousGesture(TapGesture(), including: .all).simultaneousGesture(TapGesture(), isEnabled: true)
+            .highPriorityGesture(TapGesture(), including: .all).highPriorityGesture(TapGesture(), isEnabled: true)
+            .touchBar { Text("Bar") }.touchBar(TouchBar { Text("Bar") })
+            .touchBarCustomizationLabel(Text("Label")).touchBarItemPresence(.optional)
+            .touchBarItemPrincipal(true)
+        _ = view
+        let driven = try Driven(
+            Text("Input").pointerStyle(.default).onTapGesture(count: 1, coordinateSpace: .local) { _ in },
+            size: CGSize(width: 120, height: 40))
+        #expect(driven.texts.contains("Input"))
     }
 
 }
