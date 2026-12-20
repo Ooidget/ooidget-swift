@@ -164,6 +164,44 @@ extension Slider {
             value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
             least: minimumValueLabel(), most: maximumValueLabel())
     }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1, neutralValue: V? = nil,
+        enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
+        @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() },
+        @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() },
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel(), most: maximumValueLabel())
+    }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V> = 0...1, neutralValue: V? = nil,
+        enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
+        @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() },
+        @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() },
+        @SliderTickBuilder<V> ticks: () -> [SliderTick<V>],
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: nil, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel(), most: maximumValueLabel())
+    }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, neutralValue: V? = nil,
+        enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
+        @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() },
+        @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() },
+        tick: @escaping (V) -> SliderTick<V>? = { _ in nil },
+        onEditingChanged: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) where V.Stride: BinaryFloatingPoint {
+        self.init(
+            value: value, range: bounds, step: step, editing: onEditingChanged, label: label(),
+            least: minimumValueLabel(), most: maximumValueLabel())
+    }
     public init<V: BinaryFloatingPoint>(
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label,
         @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel,

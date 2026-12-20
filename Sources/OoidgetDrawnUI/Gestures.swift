@@ -299,3 +299,22 @@ private struct Popover<Base: View, Content: View>: Primitive {
         ]
     }
 }
+
+extension View {
+    /// A popover hanging from `attachmentAnchor` (here where the view is; the anchor is accepted for the API).
+    @_disfavoredOverload public func popover<Content: View>(
+        isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        popoverBody(isPresented, arrowEdge ?? .top, content)
+    }
+    @_disfavoredOverload public func popover<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        Popover(
+            base: self,
+            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
+            edge: arrowEdge ?? .top, content: { if let item = item.wrappedValue { content(item) } })
+    }
+}
