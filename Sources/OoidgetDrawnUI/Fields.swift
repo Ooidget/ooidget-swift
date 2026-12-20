@@ -153,32 +153,51 @@ public struct TextField<Label: View>: Primitive {
         return text
     }
 
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?)
+    where Label == Text {
         self.init(title: String(title), text: text, prompt: prompt)
     }
-    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: prompt)
     }
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, text: Binding<String>, prompt: Text?)
+    where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: prompt)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
         self.init(title: String(title), text: text, prompt: nil)
     }
     public init(_ titleKey: LocalizedStringKey, text: Binding<String>) where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: nil)
     }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, text: Binding<String>)
+    where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: nil)
+    }
     /// A field that may take several lines (`axis: .vertical`): drawn as one line here, which scrolls along.
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil, axis: Axis)
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?, axis: Axis)
     where Label == Text {
         self.init(title: String(title), text: text, prompt: prompt)
     }
-    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis)
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?, axis: Axis)
     where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: prompt)
     }
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, axis: Axis) where Label == Text {
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, text: Binding<String>, prompt: Text?, axis: Axis
+    ) where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: prompt)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>, axis: Axis)
+    where Label == Text {
         self.init(title: String(title), text: text, prompt: nil)
     }
     public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: nil)
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, text: Binding<String>, axis: Axis)
+    where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: nil)
     }
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, onCommit: @escaping @MainActor () -> Void)
     where Label == Text {
@@ -224,7 +243,7 @@ public struct TextField<Label: View>: Primitive {
     ) {
         self.init(title: "", text: text, prompt: prompt, labelBuilder: label)
     }
-    public init<S: StringProtocol>(
+    @_disfavoredOverload public init<S: StringProtocol>(
         _ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil
     ) where Label == Text {
         self.init(title: String(title), text: text, prompt: prompt)
@@ -235,9 +254,15 @@ public struct TextField<Label: View>: Primitive {
     ) where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: prompt)
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, text: Binding<String>, selection: Binding<TextSelection?>,
+        prompt: Text? = nil, axis: Axis? = nil
+    ) where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: prompt)
+    }
 
     // A field of a value of a format: what it shows is the value as the format writes it, and typing reads it back.
-    public init<S: StringProtocol, F: ParseableFormatStyle>(
+    @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
         _ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil
     ) where Label == Text, F.FormatOutput == String {
         self.init(title: String(title), text: Self.formatted(value, format), prompt: prompt)
@@ -247,7 +272,12 @@ public struct TextField<Label: View>: Primitive {
     ) where Label == Text, F.FormatOutput == String {
         self.init(title: titleKey.key, text: Self.formatted(value, format), prompt: prompt)
     }
-    public init<S: StringProtocol, F: ParseableFormatStyle>(
+    @_disfavoredOverload public init<F: ParseableFormatStyle>(
+        _ titleResource: LocalizedStringResource, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: titleResource.key, text: Self.formatted(value, format), prompt: prompt)
+    }
+    @_disfavoredOverload public init<S: StringProtocol, F: ParseableFormatStyle>(
         _ title: S, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil
     ) where Label == Text, F.FormatOutput == String {
         self.init(title: String(title), text: Self.formatted(value, format), prompt: prompt)
@@ -256,6 +286,11 @@ public struct TextField<Label: View>: Primitive {
         _ titleKey: LocalizedStringKey, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil
     ) where Label == Text, F.FormatOutput == String {
         self.init(title: titleKey.key, text: Self.formatted(value, format), prompt: prompt)
+    }
+    @_disfavoredOverload public init<F: ParseableFormatStyle>(
+        _ titleResource: LocalizedStringResource, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: titleResource.key, text: Self.formatted(value, format), prompt: prompt)
     }
     public init<F: ParseableFormatStyle>(
         value: Binding<F.FormatInput>, format: F, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label
@@ -269,13 +304,19 @@ public struct TextField<Label: View>: Primitive {
     }
 
     // A field of a value of a formatter's.
-    public init<S: StringProtocol, V>(_ title: S, value: Binding<V>, formatter: Formatter) where Label == Text {
+    @_disfavoredOverload public init<S: StringProtocol, V>(_ title: S, value: Binding<V>, formatter: Formatter)
+    where Label == Text {
         self.init(title: String(title), text: Self.formatted(value, formatter), prompt: nil)
     }
     public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter) where Label == Text {
         self.init(title: titleKey.key, text: Self.formatted(value, formatter), prompt: nil)
     }
-    public init<S: StringProtocol, V>(
+    @_disfavoredOverload public init<V>(
+        _ titleResource: LocalizedStringResource, value: Binding<V>, formatter: Formatter
+    ) where Label == Text {
+        self.init(title: titleResource.key, text: Self.formatted(value, formatter), prompt: nil)
+    }
+    @_disfavoredOverload public init<S: StringProtocol, V>(
         _ title: S, value: Binding<V>, formatter: Formatter, prompt: Text?
     ) where Label == Text {
         self.init(title: String(title), text: Self.formatted(value, formatter), prompt: prompt)
@@ -283,6 +324,11 @@ public struct TextField<Label: View>: Primitive {
     public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter, prompt: Text?)
     where Label == Text {
         self.init(title: titleKey.key, text: Self.formatted(value, formatter), prompt: prompt)
+    }
+    @_disfavoredOverload public init<V>(
+        _ titleResource: LocalizedStringResource, value: Binding<V>, formatter: Formatter, prompt: Text?
+    ) where Label == Text {
+        self.init(title: titleResource.key, text: Self.formatted(value, formatter), prompt: prompt)
     }
     public init<S: StringProtocol, V>(
         _ title: S, value: Binding<V>, formatter: Formatter, onCommit: @escaping @MainActor () -> Void
@@ -362,10 +408,11 @@ public struct SecureField<Label: View>: Primitive {
         self.labelBuilder = labelBuilder
         self.onCommit = onCommit
     }
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
         self.init(title: String(title), text: text, prompt: nil)
     }
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) where Label == Text {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?)
+    where Label == Text {
         self.init(title: String(title), text: text, prompt: prompt)
     }
     public init(_ titleKey: LocalizedStringKey, text: Binding<String>) where Label == Text {
@@ -373,6 +420,15 @@ public struct SecureField<Label: View>: Primitive {
     }
     public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text?) where Label == Text {
         self.init(title: titleKey.key, text: text, prompt: prompt)
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, text: Binding<String>)
+    where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: nil)
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, text: Binding<String>, prompt: Text?
+    ) where Label == Text {
+        self.init(title: titleResource.key, text: text, prompt: prompt)
     }
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, onCommit: @escaping @MainActor () -> Void)
     where Label == Text {

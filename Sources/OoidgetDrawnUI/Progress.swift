@@ -76,8 +76,22 @@ extension ProgressView where Label == EmptyView, CurrentValueLabel == EmptyView 
     }
 }
 extension ProgressView where Label == Text, CurrentValueLabel == EmptyView {
-    public init<S: StringProtocol>(_ title: S) { self.init(nil, Text(title), nil) }
-    public init<S: StringProtocol, V: BinaryFloatingPoint>(_ title: S, value: V?, total: V = 1.0) {
+    public init(_ titleKey: LocalizedStringKey) { self.init(nil, Text(titleKey), nil) }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource) {
+        self.init(nil, Text(titleResource), nil)
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S) { self.init(nil, Text(title), nil) }
+    public init<V: BinaryFloatingPoint>(_ titleKey: LocalizedStringKey, value: V?, total: V = 1.0) {
+        self.init(Self.fraction(value, total), Text(titleKey), nil)
+    }
+    @_disfavoredOverload public init<V: BinaryFloatingPoint>(
+        _ titleResource: LocalizedStringResource, value: V?, total: V = 1.0
+    ) {
+        self.init(Self.fraction(value, total), Text(titleResource), nil)
+    }
+    @_disfavoredOverload public init<S: StringProtocol, V: BinaryFloatingPoint>(
+        _ title: S, value: V?, total: V = 1.0
+    ) {
         self.init(Self.fraction(value, total), Text(title), nil)
     }
 }

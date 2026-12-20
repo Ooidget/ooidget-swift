@@ -233,26 +233,38 @@ public struct Button<Label: View>: Primitive {
 }
 
 extension Button where Label == Text {
-    public init<S: StringProtocol>(_ title: S, action: @escaping @MainActor () -> Void) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, action: @escaping @MainActor () -> Void) {
         self.init(role: nil, action: action) { Text(title) }
     }
-    public init<S: StringProtocol>(_ title: S, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, role: ButtonRole?, action: @escaping @MainActor () -> Void
+    ) {
         self.init(role: role, action: action) { Text(title) }
     }
     public init(_ titleKey: LocalizedStringKey, action: @escaping @MainActor () -> Void) {
         self.init(role: nil, action: action) { Text(titleKey) }
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, action: @escaping @MainActor () -> Void
+    ) {
+        self.init(role: nil, action: action) { Text(titleResource) }
+    }
     public init(_ titleKey: LocalizedStringKey, role: ButtonRole?, action: @escaping @MainActor () -> Void) {
         self.init(role: role, action: action) { Text(titleKey) }
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, role: ButtonRole?, action: @escaping @MainActor () -> Void
+    ) {
+        self.init(role: role, action: action) { Text(titleResource) }
+    }
 }
 extension Button where Label == OoidgetDrawnUI.Label<Text, Image> {
-    public init<S: StringProtocol>(
+    @_disfavoredOverload public init<S: StringProtocol>(
         _ title: S, systemImage: String, action: @escaping @MainActor () -> Void
     ) {
         self.init(role: nil, action: action) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
-    public init<S: StringProtocol>(
+    @_disfavoredOverload public init<S: StringProtocol>(
         _ title: S, systemImage: String, role: ButtonRole?, action: @escaping @MainActor () -> Void
     ) {
         self.init(role: role, action: action) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
@@ -260,10 +272,21 @@ extension Button where Label == OoidgetDrawnUI.Label<Text, Image> {
     public init(_ titleKey: LocalizedStringKey, systemImage: String, action: @escaping @MainActor () -> Void) {
         self.init(role: nil, action: action) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, action: @escaping @MainActor () -> Void
+    ) {
+        self.init(role: nil, action: action) { OoidgetDrawnUI.Label(titleResource, systemImage: systemImage) }
+    }
     public init(
         _ titleKey: LocalizedStringKey, systemImage: String, role: ButtonRole?, action: @escaping @MainActor () -> Void
     ) {
         self.init(role: role, action: action) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, role: ButtonRole?,
+        action: @escaping @MainActor () -> Void
+    ) {
+        self.init(role: role, action: action) { OoidgetDrawnUI.Label(titleResource, systemImage: systemImage) }
     }
 }
 extension Button where Label == DefaultButtonLabel {
@@ -461,7 +484,13 @@ public struct Link<Label: View>: Primitive {
     }
 }
 extension Link where Label == Text {
-    public init<S: StringProtocol>(_ title: S, destination: URL) {
+    public init(_ titleKey: LocalizedStringKey, destination: URL) {
+        self.init(destination: destination) { Text(titleKey) }
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, destination: URL) {
+        self.init(destination: destination) { Text(titleResource) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, destination: URL) {
         self.init(destination: destination) { Text(title) }
     }
 }

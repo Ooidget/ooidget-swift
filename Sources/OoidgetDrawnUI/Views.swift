@@ -1,3 +1,4 @@
+import DeveloperToolsSupport
 public import Foundation
 public import OoidgetAppKit
 
@@ -295,10 +296,15 @@ public struct Label<Title: View, Icon: View>: Primitive {
         self.icon = icon()
     }
     public init(_ titleKey: LocalizedStringKey, image: String) where Title == Text, Icon == Image {
-        self.init(title: { Text(titleKey) }, icon: { Image(systemName: image) })
+        self.init(title: { Text(titleKey) }, icon: { Image(image) })
     }
-    public init<S: StringProtocol>(_ title: S, image: String) where Title == Text, Icon == Image {
-        self.init(title: { Text(title) }, icon: { Image(systemName: image) })
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, image: String)
+    where Title == Text, Icon == Image {
+        self.init(title: { Text(titleResource) }, icon: { Image(image) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: String)
+    where Title == Text, Icon == Image {
+        self.init(title: { Text(title) }, icon: { Image(image) })
     }
     public init(_ configuration: LabelStyleConfiguration)
     where Title == LabelStyleConfiguration.Title, Icon == LabelStyleConfiguration.Icon {
@@ -440,7 +446,22 @@ final class NamedNode: Wrapper {
 }
 
 extension Label where Title == Text, Icon == Image {
-    public init<S: StringProtocol>(_ title: S, systemImage: String) {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String) {
+        self.init(title: { Text(titleKey) }, icon: { Image(systemName: systemImage) })
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, systemImage: String) {
+        self.init(title: { Text(titleResource) }, icon: { Image(systemName: systemImage) })
+    }
+    public init(_ titleKey: LocalizedStringKey, image resource: ImageResource) {
+        self.init(title: { Text(titleKey) }, icon: { Image(resource) })
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, image resource: ImageResource) {
+        self.init(title: { Text(titleResource) }, icon: { Image(resource) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image resource: ImageResource) {
+        self.init(title: { Text(title) }, icon: { Image(resource) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, systemImage: String) {
         self.init(title: { Text(title) }, icon: { Image(systemName: systemImage) })
     }
 }

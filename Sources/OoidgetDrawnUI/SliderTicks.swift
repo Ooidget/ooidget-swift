@@ -22,13 +22,17 @@ public struct SliderTick<V>: SliderTickContent, Identifiable, Comparable where V
         self.value = value
         title = nil
     }
-    public init<S: StringProtocol>(_ title: S, _ value: V) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, _ value: V) {
         self.value = value
         self.title = String(title)
     }
     public init(_ titleKey: LocalizedStringKey, _ value: V) {
         self.value = value
         title = titleKey.key
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, _ value: V) {
+        self.value = value
+        title = titleResource.key
     }
     public init(_ value: V, @ViewBuilder label: () -> some View) {
         self.value = value
@@ -43,8 +47,18 @@ public struct SliderTick<V>: SliderTickContent, Identifiable, Comparable where V
 /// A collection of ticks made together.
 public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: SliderTickContent {
     public typealias Value = V
+    public typealias TicksCollection = [SliderTick<V>]
     public typealias Body = [SliderTick<V>]
+    public var value: T
     let ticks: [SliderTick<V>]
+    init(_ value: T) {
+        self.value = value
+        self.ticks = []
+    }
+    init(ticks: [SliderTick<V>]) where T == Void {
+        self.value = ()
+        self.ticks = ticks
+    }
     public var body: [SliderTick<V>] { ticks }
 }
 

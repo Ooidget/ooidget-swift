@@ -15,23 +15,35 @@ public struct CollectionOfOne<Element>: RandomAccessCollection {
 public struct SharePreview<Image: Transferable, Icon: Transferable>: Sendable {
     let title: String
     public init(_ titleKey: LocalizedStringKey, image: Image, icon: Icon) { self.title = titleKey.key }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, image: Image, icon: Icon) {
+        self.title = titleResource.key
+    }
     public init(_ title: Text, image: Image, icon: Icon) { self.title = title.string }
-    public init<S: StringProtocol>(_ title: S, image: Image, icon: Icon) { self.title = String(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: Image, icon: Icon) {
+        self.title = String(title)
+    }
 }
 extension SharePreview where Image == Never {
     public init(_ titleKey: LocalizedStringKey, icon: Icon) { self.title = titleKey.key }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, icon: Icon) {
+        self.title = titleResource.key
+    }
     public init(_ title: Text, icon: Icon) { self.title = title.string }
-    public init<S: StringProtocol>(_ title: S, icon: Icon) { self.title = String(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, icon: Icon) { self.title = String(title) }
 }
 extension SharePreview where Icon == Never {
     public init(_ titleKey: LocalizedStringKey, image: Image) { self.title = titleKey.key }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, image: Image) {
+        self.title = titleResource.key
+    }
     public init(_ title: Text, image: Image) { self.title = title.string }
-    public init<S: StringProtocol>(_ title: S, image: Image) { self.title = String(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: Image) { self.title = String(title) }
 }
 extension SharePreview where Image == Never, Icon == Never {
     public init(_ titleKey: LocalizedStringKey) { self.title = titleKey.key }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource) { self.title = titleResource.key }
     public init(_ title: Text) { self.title = title.string }
-    public init<S: StringProtocol>(_ title: S) { self.title = String(title) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S) { self.title = String(title) }
 }
 
 /// A view that shares items with the system.
@@ -104,10 +116,17 @@ where
     public init(_ titleKey: LocalizedStringKey, items: Data, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, items: Data, subject: Text? = nil, message: Text? = nil
+    ) {
+        label = DefaultShareLinkLabel()
+    }
     public init(_ title: Text, items: Data, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
-    public init<S: StringProtocol>(_ title: S, items: Data, subject: Text? = nil, message: Text? = nil) {
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, items: Data, subject: Text? = nil, message: Text? = nil
+    ) {
         label = DefaultShareLinkLabel()
     }
 }
@@ -120,10 +139,17 @@ where
     public init(_ titleKey: LocalizedStringKey, items: Data, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, items: Data, subject: Text? = nil, message: Text? = nil
+    ) {
+        label = DefaultShareLinkLabel()
+    }
     public init(_ title: Text, items: Data, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
-    public init<S: StringProtocol>(_ title: S, items: Data, subject: Text? = nil, message: Text? = nil) {
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, items: Data, subject: Text? = nil, message: Text? = nil
+    ) {
         label = DefaultShareLinkLabel()
     }
 }
@@ -138,10 +164,17 @@ where
     public init(_ titleKey: LocalizedStringKey, item: String, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, item: String, subject: Text? = nil, message: Text? = nil
+    ) {
+        label = DefaultShareLinkLabel()
+    }
     public init(_ title: Text, item: String, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
-    public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) {
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, item: String, subject: Text? = nil, message: Text? = nil
+    ) {
         label = DefaultShareLinkLabel()
     }
 }
@@ -154,10 +187,17 @@ where
     public init(_ titleKey: LocalizedStringKey, item: URL, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, item: URL, subject: Text? = nil, message: Text? = nil
+    ) {
+        label = DefaultShareLinkLabel()
+    }
     public init(_ title: Text, item: URL, subject: Text? = nil, message: Text? = nil) {
         label = DefaultShareLinkLabel()
     }
-    public init<S: StringProtocol>(_ title: S, item: URL, subject: Text? = nil, message: Text? = nil) {
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, item: URL, subject: Text? = nil, message: Text? = nil
+    ) {
         label = DefaultShareLinkLabel()
     }
 }

@@ -76,6 +76,10 @@ private struct SecureForm: View {
     }
 }
 
+private struct ToggleSource {
+    var isOn: Binding<Bool>
+}
+
 private struct TestTransactionKey: TransactionKey { static var defaultValue: Int { 3 } }
 
 private struct DocumentSheetSample: View { var body: some View { EmptyView() } }
@@ -4250,6 +4254,196 @@ private struct ConcatNonModifier {}
         #expect(shown.frame.lines.map(\.words).contains("Three"))
         let hidden = try Driven(ConditionalTabs(picksFirst: false), size: CGSize(width: 420, height: 300))
         #expect(hidden.texts.contains("two page"))
+    }
+
+    @Test func controlResourceAndTitleOverloadsWork() throws {
+        let title = "String Title"
+        let resource = LocalizedStringResource("Resource Title")
+        let key = LocalizedStringKey("Key Title")
+        let url = URL(string: "https://example.com")!
+        let cgColor = Binding<CGColor>(
+            get: { CGColor(red: 1, green: 0, blue: 0, alpha: 1) }, set: { _ in })
+
+        // Toggle titles, icons and sources with non-Binding elements.
+        let sources = [
+            ToggleSource(isOn: .constant(true)), ToggleSource(isOn: .constant(false)),
+        ]
+        let toggles: [any View] = [
+            Toggle(key, isOn: .constant(true)),
+            Toggle(resource, isOn: .constant(false)),
+            Toggle(title, isOn: .constant(true)),
+            Toggle(sources: sources, isOn: \.isOn) { Text("Sources") },
+            Toggle(key, sources: sources, isOn: \.isOn),
+            Toggle(resource, sources: sources, isOn: \.isOn),
+            Toggle(title, sources: sources, isOn: \.isOn),
+            Toggle(key, systemImage: "star", isOn: .constant(true)),
+            Toggle(resource, systemImage: "star", isOn: .constant(true)),
+            Toggle(title, systemImage: "star", isOn: .constant(true)),
+            Toggle(key, systemImage: "star", sources: sources, isOn: \.isOn),
+            Toggle(resource, systemImage: "star", sources: sources, isOn: \.isOn),
+            Toggle(title, systemImage: "star", sources: sources, isOn: \.isOn),
+            Toggle(key, image: ImageResource(name: "star"), isOn: .constant(true)),
+            Toggle(resource, image: ImageResource(name: "star"), isOn: .constant(false)),
+            Toggle(title, image: ImageResource(name: "star"), isOn: .constant(true)),
+            Toggle(key, image: ImageResource(name: "star"), sources: sources, isOn: \.isOn),
+            Toggle(resource, image: ImageResource(name: "star"), sources: sources, isOn: \.isOn),
+            Toggle(title, image: ImageResource(name: "star"), sources: sources, isOn: \.isOn),
+        ]
+
+        // Stepper titles, labels and formats.
+        let steppers: [any View] = [
+            Stepper(label: { Text("Closure") }, onIncrement: {}, onDecrement: {}, onEditingChanged: { _ in }),
+            Stepper(key, onIncrement: {}, onDecrement: {}),
+            Stepper(resource, onIncrement: nil, onDecrement: nil),
+            Stepper(title, onIncrement: {}, onDecrement: {}),
+            Stepper(key, value: .constant(1), step: 1),
+            Stepper(resource, value: .constant(1), step: 1),
+            Stepper(title, value: .constant(1), step: 1),
+            Stepper(key, value: .constant(1), in: 0...5),
+            Stepper(resource, value: .constant(1), in: 0...5),
+            Stepper(title, value: .constant(1), in: 0...5),
+            Stepper(key, value: .constant(1.5), format: .number),
+            Stepper(resource, value: .constant(1.5), format: .number),
+            Stepper(title, value: .constant(1.5), format: .number),
+            Stepper(key, value: .constant(1.5), in: 0...5, format: .number),
+            Stepper(resource, value: .constant(1.5), in: 0...5, format: .number),
+            Stepper(title, value: .constant(1.5), in: 0...5, format: .number),
+        ]
+
+        // Color pickers, including CGColor.
+        let pickers: [any View] = [
+            ColorPicker(key, selection: .constant(.blue)),
+            ColorPicker(resource, selection: .constant(.blue)),
+            ColorPicker(title, selection: .constant(.blue)),
+            ColorPicker(selection: cgColor) { Text("Color") },
+            ColorPicker(key, selection: cgColor),
+            ColorPicker(resource, selection: cgColor),
+            ColorPicker(title, selection: cgColor),
+        ]
+
+        // Date pickers.
+        let date = Binding.constant(Date())
+        let dates: [any View] = [
+            DatePicker(resource, selection: date),
+            DatePicker(resource, selection: date, in: Date()...Date().addingTimeInterval(60)),
+            DatePicker(resource, selection: date, in: Date()...),
+            DatePicker(resource, selection: date, in: ...Date()),
+        ]
+
+        // Share links and previews.
+        let strings: [String] = ["a", "b"]
+        let urls: [URL] = [url]
+        let links: [any View] = [
+            ShareLink(resource, item: "a"),
+            ShareLink(resource, item: url),
+            ShareLink(resource, items: strings),
+            ShareLink(resource, items: urls),
+        ]
+        let previews: [SharePreview<String, String>] = [
+            SharePreview(resource, image: "i", icon: "ic"), SharePreview("Title", image: "i", icon: "ic"),
+        ]
+        let iconPreview: SharePreview<Never, String> = SharePreview(resource, icon: "ic")
+        let imagePreview: SharePreview<String, Never> = SharePreview(resource, image: "i")
+        let titlePreview: SharePreview<Never, Never> = SharePreview(resource)
+        _ = (iconPreview, imagePreview, titlePreview)
+
+        // Labeled content, buttons, control groups, menus and progress views.
+        let labeled: [any View] = [
+            LabeledContent("Name") { Text("Ada") },
+            LabeledContent(resource) { Text("Ada") },
+            LabeledContent(key, value: "Ada"),
+            LabeledContent(resource, value: "Ada"),
+            LabeledContent(title, value: "Ada"),
+            LabeledContent("Label", value: 3, format: .number),
+        ]
+        let buttons: [any View] = [
+            Button(resource) {},
+            Button(resource, role: .destructive) {},
+            Button(resource, systemImage: "plus") {},
+            Button(resource, systemImage: "trash", role: .destructive) {},
+        ]
+        let groups: [any View] = [
+            ControlGroup(resource) { Text("Group") },
+            ControlGroup(resource, systemImage: "star") { Text("Group") },
+            ControlGroup(resource, image: ImageResource(name: "star")) { Text("Group") },
+            GroupBox("Box") { Text("Inside") },
+            GroupBox(resource) { Text("Inside") },
+        ]
+        let menus: [any View] = [
+            Menu(resource) { Button("Item") {} },
+            Menu(resource) {
+                Button("Item") {}
+            } primaryAction: {
+            },
+            Menu(resource, systemImage: "star") { Button("Item") {} },
+            Menu(resource, systemImage: "star") {
+                Button("Item") {}
+            } primaryAction: {
+            },
+        ]
+        let progress: [any View] = [
+            ProgressView(key), ProgressView(resource), ProgressView(title),
+            ProgressView(key, value: 0.5, total: 1.0), ProgressView(resource, value: 0.5, total: 1.0),
+            ProgressView(title, value: 0.5, total: 1.0),
+        ]
+
+        // Links, menu buttons and view modifiers.
+        let linkViews: [any View] = [
+            Link(key, destination: url), Link(resource, destination: url), Link(title, destination: url),
+            MenuButton(label: Text("Value Label")) { Button("Item") {} },
+            Text("Sized").controlSize(ControlSize.mini...ControlSize.large),
+            Text("Sized").controlSize(...ControlSize.large),
+            Text("Help").help(key),
+            Text("Help").help(resource),
+            Text("Help").help(Text("Help Text")),
+            Text("Help").help(title),
+            Text("Tint").tint(Color.red),
+            Text("Tint").tint(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)),
+        ]
+
+        // Slider ticks and tuple slider ticks.
+        let ticks: [SliderTick<Double>] = [
+            SliderTick(key, 0.25), SliderTick(resource, 0.5), SliderTick(title, 0.75),
+        ]
+        #expect(ticks.map(\.value) == [0.25, 0.5, 0.75])
+        let tuple = TupleSliderTickContent<Double, Int>(3)
+        #expect(tuple.value == 3)
+        #expect(SliderTick(resource, 0.5).body.map(\.value) == [0.5])
+
+        // Text fields, secure fields and labels in their title-resource forms.
+        let intBinding: Binding<Int> = .constant(3)
+        let optionalBinding: Binding<Int?> = .constant(nil)
+        let fields: [any View] = [
+            TextField(resource, text: .constant("")),
+            TextField(resource, text: .constant(""), prompt: Text("Hint")),
+            TextField(resource, text: .constant(""), axis: .vertical),
+            TextField(resource, text: .constant(""), prompt: Text("Hint"), axis: .vertical),
+            TextField(resource, text: .constant(""), selection: .constant(nil), prompt: Text("Hint"), axis: .vertical),
+            TextField(resource, value: intBinding, format: .number),
+            TextField(resource, value: optionalBinding, format: .number),
+            TextField(resource, value: intBinding, formatter: NumberFormatter()),
+            TextField(resource, value: intBinding, formatter: NumberFormatter(), prompt: Text("Hint")),
+            SecureField(resource, text: .constant("")),
+            SecureField(resource, text: .constant(""), prompt: Text("Hint")),
+            Label(key, image: ImageResource(name: "lamp")),
+            Label(resource, image: ImageResource(name: "lamp")),
+            Label(title, image: ImageResource(name: "lamp")),
+            Label(resource, image: "lamp"),
+            Label(resource, systemImage: "star"),
+            Label(key, systemImage: "star"),
+        ]
+
+        let views: [any View] =
+            toggles + steppers + pickers + dates + links + labeled + buttons + groups + menus + progress + linkViews
+            + fields
+        let rendered = try Driven(
+            VStack {
+                Toggle(resource, isOn: .constant(true))
+                Text("Done")
+            }, size: CGSize(width: 240, height: 80))
+        #expect(rendered.texts.contains("Resource Title") && rendered.texts.contains("Done"))
+        #expect(views.count == 19 + 16 + 7 + 4 + 4 + 6 + 4 + 5 + 4 + 6 + 12 + 17)
+        #expect(previews.count == 2)
     }
 
     @Test func sliderTickBuilderOpaqueAndConditionalBuildersWork() throws {

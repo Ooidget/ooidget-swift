@@ -254,14 +254,6 @@ struct CombinedSliderTickContent<V: BinaryFloatingPoint>: SliderTickContent {
     typealias Body = [SliderTick<V>]
     var body: [SliderTick<V>] { [] }
 }
-extension TupleSliderTickContent {
-    public typealias TicksCollection = [SliderTick<V>]
-    public var value: V {
-        get { ticks.first?.value ?? 0 }
-        set {}
-    }
-}
-
 extension ShareLink where Label == DefaultShareLinkLabel {
     public init(
         items: Data, subject: Text? = nil, message: Text? = nil,

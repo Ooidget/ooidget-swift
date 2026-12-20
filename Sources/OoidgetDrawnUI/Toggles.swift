@@ -77,13 +77,27 @@ public struct Toggle<Label: View>: Primitive {
     }
 }
 extension Toggle where Label == Text {
-    public init<S: StringProtocol>(_ title: S, isOn: Binding<Bool>) {
+    public init(_ titleKey: LocalizedStringKey, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Text(titleKey) }
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { Text(titleResource) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, isOn: Binding<Bool>) {
         self.init(isOn: isOn) { Text(title) }
     }
 }
 
 extension Toggle where Label == OoidgetDrawnUI.Label<Text, Image> {
-    public init<S: StringProtocol>(_ title: S, systemImage: String, isOn: Binding<Bool>) {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) {
+        self.init(isOn: isOn) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, isOn: Binding<Bool>
+    ) {
+        self.init(isOn: isOn) { OoidgetDrawnUI.Label(titleResource, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, systemImage: String, isOn: Binding<Bool>) {
         self.init(isOn: isOn) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
 }

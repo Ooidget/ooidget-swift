@@ -96,6 +96,10 @@ extension ControlGroupStyle where Self == PaletteControlGroupStyle {
 public struct MenuButton<Label: View, Content: View>: View {
     let label: Label
     let content: Content
+    public init(label: Label, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
     public init(@ViewBuilder label: () -> Label, @ViewBuilder content: () -> Content) {
         self.label = label()
         self.content = content()
@@ -170,7 +174,12 @@ extension ControlGroup {
     where Content == LabeledControlGroupContent<C, Text> {
         self.content = LabeledControlGroupContent(content: content(), label: Text(titleKey))
     }
-    public init<C: View, S: StringProtocol>(_ title: S, @ViewBuilder content: () -> C)
+    @_disfavoredOverload public init<C: View>(
+        _ titleResource: LocalizedStringResource, @ViewBuilder content: () -> C
+    ) where Content == LabeledControlGroupContent<C, Text> {
+        self.content = LabeledControlGroupContent(content: content(), label: Text(titleResource))
+    }
+    @_disfavoredOverload public init<C: View, S: StringProtocol>(_ title: S, @ViewBuilder content: () -> C)
     where Content == LabeledControlGroupContent<C, Text> {
         self.content = LabeledControlGroupContent(content: content(), label: Text(title))
     }
@@ -179,8 +188,15 @@ extension ControlGroup {
         self.content = LabeledControlGroupContent(
             content: content(), label: OoidgetDrawnUI.Label(titleKey, systemImage: systemImage))
     }
-    public init<C: View, S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> C)
-    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+    @_disfavoredOverload public init<C: View>(
+        _ titleResource: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> C
+    ) where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(titleResource, systemImage: systemImage))
+    }
+    @_disfavoredOverload public init<C: View, S: StringProtocol>(
+        _ title: S, systemImage: String, @ViewBuilder content: () -> C
+    ) where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
         self.content = LabeledControlGroupContent(
             content: content(), label: OoidgetDrawnUI.Label(title, systemImage: systemImage))
     }
@@ -189,8 +205,15 @@ extension ControlGroup {
         self.content = LabeledControlGroupContent(
             content: content(), label: OoidgetDrawnUI.Label(titleKey, image: image.name))
     }
-    public init<C: View, S: StringProtocol>(_ title: S, image: ImageResource, @ViewBuilder content: () -> C)
-    where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+    @_disfavoredOverload public init<C: View>(
+        _ titleResource: LocalizedStringResource, image: ImageResource, @ViewBuilder content: () -> C
+    ) where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
+        self.content = LabeledControlGroupContent(
+            content: content(), label: OoidgetDrawnUI.Label(titleResource, image: image.name))
+    }
+    @_disfavoredOverload public init<C: View, S: StringProtocol>(
+        _ title: S, image: ImageResource, @ViewBuilder content: () -> C
+    ) where Content == LabeledControlGroupContent<C, OoidgetDrawnUI.Label<Text, Image>> {
         self.content = LabeledControlGroupContent(
             content: content(), label: OoidgetDrawnUI.Label(title, image: image.name))
     }

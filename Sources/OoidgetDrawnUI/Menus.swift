@@ -70,34 +70,58 @@ public struct Menu<Label: View, Content: View>: Primitive {
     }
 }
 extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
-    public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) {
-        self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
-    }
-}
-extension Menu where Label == Text {
-    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
-        self.init(content: content) { Text(titleKey) }
-    }
     public init(
-        _ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
+        _ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content
     ) {
-        self.init(content: content) { Text(titleKey) }
-    }
-    public init<S: StringProtocol>(
-        _ title: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
-    ) {
-        self.init(content: content) { Text(title) }
-    }
-}
-extension Menu where Label == OoidgetDrawnUI.Label<Text, Image> {
-    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) {
         self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleResource, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, systemImage: String, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(title, systemImage: systemImage) }
     }
     public init(
         _ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content,
         primaryAction: @escaping () -> Void
     ) {
         self.init(content: content) { OoidgetDrawnUI.Label(titleKey, systemImage: systemImage) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> Content,
+        primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { OoidgetDrawnUI.Label(titleResource, systemImage: systemImage) }
+    }
+}
+extension Menu where Label == Text {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { Text(titleKey) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content) { Text(titleResource) }
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { Text(titleKey) }
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content,
+        primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { Text(titleResource) }
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void
+    ) {
+        self.init(content: content) { Text(title) }
     }
 }
 extension Menu {

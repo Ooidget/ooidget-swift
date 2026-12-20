@@ -362,13 +362,31 @@ extension LabeledContent: Primitive where Label: View, Content: View {
 }
 
 extension LabeledContent where Label == Text, Content == Text {
-    public init<S: StringProtocol, V: StringProtocol>(_ title: S, value: V) {
+    public init<S: StringProtocol>(_ titleKey: LocalizedStringKey, value: S) {
+        self.init(content: { Text(value) }, label: { Text(titleKey) })
+        dimsContent = true
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ titleResource: LocalizedStringResource, value: S
+    ) {
+        self.init(content: { Text(value) }, label: { Text(titleResource) })
+        dimsContent = true
+    }
+    @_disfavoredOverload public init<S: StringProtocol, V: StringProtocol>(_ title: S, value: V) {
         self.init(content: { Text(value) }, label: { Text(title) })
         dimsContent = true
     }
 }
 extension LabeledContent where Label == Text, Content: View {
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content, label: { Text(titleKey) })
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content
+    ) {
+        self.init(content: content, label: { Text(titleResource) })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
         self.init(content: content, label: { Text(title) })
     }
 }

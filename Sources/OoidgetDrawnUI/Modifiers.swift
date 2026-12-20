@@ -73,7 +73,12 @@ extension View {
     public func foregroundStyle<S: ShapeStyle>(_ style: S) -> some View {
         environment(changing: { $0.foreground = AnyShapeStyle(style) })
     }
-    public func tint(_ color: Color?) -> some View { environment(changing: { $0.tint = color }) }
+    public func tint<S: ShapeStyle>(_ tint: S?) -> some View {
+        environment(changing: { $0.tint = tint.map { AnyShapeStyle($0)._color } })
+    }
+    @_disfavoredOverload public func tint(_ color: Color?) -> some View {
+        environment(changing: { $0.tint = color })
+    }
     public func lineLimit(_ limit: Int?) -> some View { environment(changing: { $0.lineLimit = limit }) }
     public func lineSpacing(_ spacing: CGFloat) -> some View { environment(changing: { $0.lineSpacing = spacing }) }
     public func truncationMode(_ mode: Text.TruncationMode) -> some View {
@@ -93,6 +98,24 @@ extension View {
     }
     public func controlSize(_ size: ControlSize) -> some View {
         environment(changing: {
+            $0.controlSize = size
+            if $0.font == nil || $0.fontIsOfControlSize {
+                $0.font = size.font
+                $0.fontIsOfControlSize = size.font != nil
+            }
+        })
+    }
+    public func controlSize<T: RangeExpression>(_ range: T) -> some View where T.Bound == ControlSize {
+        environment(changing: {
+            let current = $0.controlSize
+            let all = ControlSize.allCases
+            let nearest = all.filter { range.contains($0) }.min { a, b in
+                let target = all.firstIndex(of: current) ?? 0
+                let first = all.firstIndex(of: a) ?? 0
+                let second = all.firstIndex(of: b) ?? 0
+                return abs(first - target) < abs(second - target)
+            }
+            let size = range.contains(current) ? current : (nearest ?? current)
             $0.controlSize = size
             if $0.font == nil || $0.fontIsOfControlSize {
                 $0.font = size.font
@@ -362,7 +385,12 @@ extension View {
         environment(changing: { _ in })
     }
 
-    public func help<S: StringProtocol>(_ text: S) -> some View {
+    public func help(_ textKey: LocalizedStringKey) -> some View { help(textKey.key) }
+    @_disfavoredOverload public func help(_ textResource: LocalizedStringResource) -> some View {
+        help(textResource.key)
+    }
+    public func help(_ text: Text) -> some View { help(text.string) }
+    @_disfavoredOverload public func help<S: StringProtocol>(_ text: S) -> some View {
         let words = String(text)
         return wrapped { node, context in
             let id = context.path + "/help"

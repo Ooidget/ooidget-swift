@@ -130,10 +130,6 @@ extension HierarchicalShapeStyle {
     public var quaternary: HierarchicalShapeStyle { .init(_color: Color.quaternary, _share: 0.2) }
 }
 
-extension Label where Title == Text, Icon == Image {
-    public init(_ key: LocalizedStringKey, systemImage: String) { self.init(key.key, systemImage: systemImage) }
-}
-
 extension NSColor {
     /// A SwiftUI colour as an AppKit one: as it is in the appearance being drawn.
     @MainActor public convenience init(_ color: Color) {
