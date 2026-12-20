@@ -84,6 +84,7 @@ public struct EnvironmentValues {
     /// Nil for the default ones.
     var progressViewStyle: (any ProgressViewStyle)?
     var gaugeStyle: (any GaugeStyle)?
+    var datePickerStyle: (any DatePickerStyle)?
     var segmentedPickers = false
     /// A picker's options are all shown: radio buttons, and in a menu items of it, not of a submenu.
     var inlinePickers = false
