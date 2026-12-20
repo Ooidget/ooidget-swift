@@ -21,7 +21,7 @@ public struct PlaceholderContentView<Content>: View {
 /// A transition written as a view: its content for each phase.
 @MainActor public protocol Transition {
     associatedtype Body: View
-    associatedtype Content = PlaceholderContentView<Self> where Content: View
+    typealias Content = PlaceholderContentView<Self>
     @ViewBuilder func body(content: Self.Content, phase: TransitionPhase) -> Self.Body
 }
 

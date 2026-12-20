@@ -91,4 +91,30 @@ private struct Gesture: NSGestureRecognizerRepresentable {
 
 @MainActor private struct TryPreview {
     static func tryContext() { () }
+    @Test func aTextLayoutIsACollectionOfLinesRunsAndSlices() {
+        let layout = Text.Layout(text: "hello world", width: 80, height: 30)
+        #expect(layout.count == 2 && layout.startIndex == 0 && layout.endIndex == 2)
+        #expect(!layout.isTruncated && layout.lines.count == 2)
+        let line = layout[0]
+        let run = try? #require(line.first)
+        #expect(run != nil && line.first?.first?.run.text == "hello world")
+        #expect(layout == Text.Layout(text: "hello world", width: 80, height: 30))
+        #expect(layout[...].count == 2)
+        let index = Text.Layout.CharacterIndex(value: 2)
+        #expect(index.advanced(by: 3).distance(to: index) == -3 && index < index.advanced(by: 1))
+        var bounds = Text.Layout.TypographicBounds()
+        bounds.origin = CGPoint(x: 2, y: 10)
+        bounds.ascent = 8
+        bounds.descent = 2
+        bounds.width = 30
+        #expect(bounds.rect == CGRect(x: 2, y: 2, width: 30, height: 10))
+        #expect(Text.Layout.DrawingOptions.disablesSubpixelQuantization.rawValue == 1)
+        #expect(Text.LayoutKey.defaultValue.isEmpty)
+        struct Fade: Transition {
+            func body(content: Content, phase: TransitionPhase) -> some View { EmptyView() }
+        }
+        let fade = Fade()
+        _ = fade.body(content: PlaceholderContentView<Fade>(), phase: .identity)
+    }
+
 }
