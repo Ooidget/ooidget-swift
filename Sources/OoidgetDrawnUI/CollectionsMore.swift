@@ -21,7 +21,7 @@ public struct TableColumnAlignment: Equatable, Hashable, Sendable {
 public struct TableColumnCustomizationBehavior: Equatable, SetAlgebra, ExpressibleByArrayLiteral, Sendable {
     var rawValue: Int
     public typealias Element = TableColumnCustomizationBehavior
-    public typealias ArrayLiteralElement = TableColumnCustomizationBehavior
+    public typealias ArrayLiteralElement = TableColumnCustomizationBehavior.Element
     public static var visibility: TableColumnCustomizationBehavior { .init(rawValue: 1 << 0) }
     public static var resize: TableColumnCustomizationBehavior { .init(rawValue: 1 << 1) }
     public static var reorder: TableColumnCustomizationBehavior { .init(rawValue: 1 << 2) }
@@ -34,7 +34,7 @@ public struct TableColumnCustomizationBehavior: Equatable, SetAlgebra, Expressib
     public init<S: Sequence>(_ sequence: S) where S.Element == TableColumnCustomizationBehavior {
         rawValue = sequence.reduce(0) { $0 | $1.rawValue }
     }
-    public func contains(_ member: TableColumnCustomizationBehavior) -> Bool {
+    public func contains(_ member: TableColumnCustomizationBehavior.Element) -> Bool {
         (rawValue & member.rawValue) == member.rawValue
     }
     public func union(_ other: TableColumnCustomizationBehavior) -> TableColumnCustomizationBehavior {
@@ -51,19 +51,23 @@ public struct TableColumnCustomizationBehavior: Equatable, SetAlgebra, Expressib
     public mutating func formSymmetricDifference(_ other: TableColumnCustomizationBehavior) {
         rawValue ^= other.rawValue
     }
-    public mutating func insert(_ newMember: TableColumnCustomizationBehavior)
-        -> (inserted: Bool, memberAfterInsert: TableColumnCustomizationBehavior)
+    public mutating func insert(_ newMember: TableColumnCustomizationBehavior.Element)
+        -> (inserted: Bool, memberAfterInsert: TableColumnCustomizationBehavior.Element)
     {
         let inserted = !contains(newMember)
         rawValue |= newMember.rawValue
         return (inserted, newMember)
     }
-    public mutating func remove(_ member: TableColumnCustomizationBehavior) -> TableColumnCustomizationBehavior? {
+    public mutating func remove(_ member: TableColumnCustomizationBehavior.Element)
+        -> TableColumnCustomizationBehavior.Element?
+    {
         guard contains(member) else { return nil }
         rawValue &= ~member.rawValue
         return member
     }
-    public mutating func update(with newMember: TableColumnCustomizationBehavior) -> TableColumnCustomizationBehavior? {
+    public mutating func update(with newMember: TableColumnCustomizationBehavior.Element)
+        -> TableColumnCustomizationBehavior.Element?
+    {
         let old = contains(newMember) ? newMember : nil
         rawValue |= newMember.rawValue
         return old

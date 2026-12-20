@@ -88,7 +88,9 @@ extension View {
     }
     public func monospaced() -> some View { environment(changing: { $0.font = ($0.font ?? .standard).monospaced() }) }
     /// Accepted; text cannot be selected yet.
-    public func textSelection(_ selectability: TextSelectability) -> some View { environment(changing: { _ in }) }
+    public func textSelection<S: TextSelectability>(_ selectability: S) -> some View {
+        environment(changing: { _ in })
+    }
     public func controlSize(_ size: ControlSize) -> some View {
         environment(changing: {
             $0.controlSize = size

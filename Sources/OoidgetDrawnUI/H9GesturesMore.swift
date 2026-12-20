@@ -315,6 +315,7 @@ public struct PasteButton: View {
     public var body: some View { Button("Paste") { action([]) } }
 }
 
-public struct ItemProviderTableRowModifier: View {
-    public var body: some View { EmptyView() }
+@MainActor public struct ItemProviderTableRowModifier: _TableRowContentModifier {
+    public var body: some _TableRowContentModifier { fatalError("ItemProviderTableRowModifier has no body") }
+    public init() {}
 }

@@ -231,7 +231,7 @@ extension ForEach where Data == Range<Int>, ID == Int, Content: View {
 }
 
 extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content: View {
-    public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+    @_disfavoredOverload public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) {
         self.init(data, id: \.id, content: content)
     }
 }
@@ -261,7 +261,17 @@ extension ForEach {
     {
         self.data = IndexedIdentifierCollection(data.wrappedValue, id: { $0.id })
         self.id = { $0.id }
-        self.content = { _ in EditableCollectionContent<R, C>() }
+        self.content = { element in
+            let index = element.index
+            let binding = Binding<C.Element>(
+                get: { data.wrappedValue[index] },
+                set: { newValue in
+                    var whole = data.wrappedValue
+                    whole[index] = newValue
+                    data.wrappedValue = whole
+                })
+            return EditableCollectionContent(content: content(binding))
+        }
     }
     public init<C, R>(
         _ data: Binding<C>, id: KeyPath<C.Element, ID>, editActions: EditActions<C>,
@@ -273,6 +283,49 @@ extension ForEach {
     {
         self.data = IndexedIdentifierCollection(data.wrappedValue, id: { $0[keyPath: id] })
         self.id = { $0.id }
-        self.content = { _ in EditableCollectionContent<R, C>() }
+        self.content = { element in
+            let index = element.index
+            let binding = Binding<C.Element>(
+                get: { data.wrappedValue[index] },
+                set: { newValue in
+                    var whole = data.wrappedValue
+                    whole[index] = newValue
+                    data.wrappedValue = whole
+                })
+            return EditableCollectionContent(content: content(binding))
+        }
+    }
+    public init<C>(
+        _ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content
+    )
+    where
+        Data == LazyMapSequence<C.Indices, (C.Index, ID)>, ID == C.Element.ID,
+        C: MutableCollection, C: RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable
+    {
+        self.init(data, id: \.id, content: content)
+    }
+    public init<C>(
+        _ data: Binding<C>, id: KeyPath<C.Element, ID>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content
+    )
+    where
+        Data == LazyMapSequence<C.Indices, (C.Index, ID)>,
+        C: MutableCollection, C: RandomAccessCollection, C.Index: Hashable
+    {
+        let elementIDs = data.wrappedValue.indices.lazy.map { index in
+            (index, data.wrappedValue[index][keyPath: id])
+        }
+        self.init(
+            data: elementIDs, id: { $0.1 },
+            content: { element in
+                let index = element.0
+                let elementBinding = Binding<C.Element>(
+                    get: { data.wrappedValue[index] },
+                    set: { newValue in
+                        var whole = data.wrappedValue
+                        whole[index] = newValue
+                        data.wrappedValue = whole
+                    })
+                return content(elementBinding)
+            })
     }
 }

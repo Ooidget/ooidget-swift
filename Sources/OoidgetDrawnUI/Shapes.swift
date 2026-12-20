@@ -282,6 +282,17 @@ extension Shape {
     }
 }
 extension InsettableShape {
+    @_disfavoredOverload
+    public func strokeBorder<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true) -> some View {
+        strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased)
+    }
+    @_disfavoredOverload
+    public func strokeBorder<S: ShapeStyle>(
+        _ style: S, style strokeStyle: StrokeStyle, antialiased: Bool = true
+    ) -> some View {
+        StrokeBorderShapeView(
+            shape: self, style: style, strokeStyle: strokeStyle, isAntialiased: antialiased, background: EmptyView())
+    }
     public func strokeBorder<S: ShapeStyle>(_ style: S = .foreground, lineWidth: CGFloat = 1, antialiased: Bool = true)
         -> StrokeBorderShapeView<Self, S, EmptyView>
     { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }

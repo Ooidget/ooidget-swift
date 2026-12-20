@@ -48,11 +48,10 @@ public struct AttributedTextSelection: Equatable, Sendable {
 
     public struct Attributes<Text>: Sequence {
         public typealias Element = AttributeContainer
-        public typealias Iterator = IndexingIterator<[AttributeContainer]>
         let values: [AttributeContainer]
         init() { values = [] }
         init(text: Text, selection: Indices) { values = [] }
-        public func makeIterator() -> Iterator {
+        public func makeIterator() -> some IteratorProtocol<AttributeContainer> {
             values.makeIterator()
         }
         public subscript<K: AttributedStringKey>(

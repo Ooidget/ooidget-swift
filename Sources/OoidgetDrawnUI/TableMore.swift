@@ -31,41 +31,54 @@ extension TableColumn where Sort: SortComparator, RowValue == Sort.Compared, Lab
 }
 
 extension TableColumnContent {
-    public func alignment(_ alignment: TableColumnAlignment) -> some TableColumnContent {
+    public func alignment(_ alignment: TableColumnAlignment) -> some TableColumnContent<
+        TableRowValue, TableColumnSortComparator
+    > {
         self
     }
-    public func customizationID(_ id: String) -> some TableColumnContent { self }
-    public func defaultVisibility(_ visibility: Visibility) -> some TableColumnContent { self }
-    public func disabledCustomizationBehavior(_ behavior: TableColumnCustomizationBehavior) -> some TableColumnContent {
+    public func customizationID(_ id: String) -> some TableColumnContent<TableRowValue, TableColumnSortComparator> {
+        self
+    }
+    public func defaultVisibility(_ visibility: Visibility) -> some TableColumnContent<
+        TableRowValue, TableColumnSortComparator
+    > { self }
+    public func disabledCustomizationBehavior(_ behavior: TableColumnCustomizationBehavior) -> some TableColumnContent<
+        TableRowValue, TableColumnSortComparator
+    > {
         self
     }
 }
 
 /// Repeating columns for each element of a collection.
-public struct TableColumnForEach<Data: RandomAccessCollection, ID: Hashable, Content: TableColumnContent>:
-    TableColumnContent
+public struct TableColumnForEach<Data, ID, RowValue, Sort, Content>: TableColumnContent
+where
+    Data: RandomAccessCollection, ID: Hashable, RowValue == Content.TableRowValue,
+    Sort == Content.TableColumnSortComparator, Content: TableColumnContent
 {
-    public typealias TableRowValue = Content.TableRowValue
-    public typealias TableColumnSortComparator = Content.TableColumnSortComparator
+    public typealias TableRowValue = RowValue
+    public typealias TableColumnSortComparator = Sort
     public typealias TableColumnBody = Never
     public var data: Data
     public var content: (Data.Element) -> Content
-    public var _columns: [_TableColumn<Content.TableRowValue>] {
+    public var _columns: [_TableColumn<RowValue>] {
         data.flatMap { content($0)._columns }
     }
-    public init(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
+    public init(
+        _ data: Data, id: KeyPath<Data.Element, ID>,
+        @TableColumnBuilder<RowValue, Sort> content: @escaping (Data.Element) -> Content
+    ) {
         self.data = data
         self.content = content
     }
-}
-extension TableColumnForEach where Data.Element: Identifiable, ID == Data.Element.ID {
-    public init(_ data: Data, content: @escaping (Data.Element) -> Content) {
+    public init(
+        _ data: Data, @TableColumnBuilder<RowValue, Sort> content: @escaping (Data.Element) -> Content
+    ) where ID == Data.Element.ID, Data.Element: Identifiable {
         self.init(data, id: \.id, content: content)
     }
-}
-extension TableColumnForEach where Data == Range<Int>, ID == Int {
-    public init(_ range: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) {
-        self.init(range, id: \.self, content: content)
+    public init(
+        _ data: Range<Int>, @TableColumnBuilder<RowValue, Sort> content: @escaping (Int) -> Content
+    ) where Data == Range<Int>, ID == Int {
+        self.init(data, id: \.self, content: content)
     }
 }
 
@@ -119,8 +132,8 @@ extension TableStyle where Self == InsetTableStyle {
 
 /// A row's content in a table.
 @MainActor public protocol TableRowContent<TableRowValue> {
-    associatedtype TableRowValue: Identifiable
-    associatedtype TableRowBody: TableRowContent = Never
+    associatedtype TableRowValue: Identifiable = TableRowBody.TableRowValue
+    associatedtype TableRowBody: TableRowContent
     var tableRowBody: TableRowBody { get }
     var _rowValue: TableRowValue? { get }
     var _allRowValues: [TableRowValue] { get }
@@ -131,13 +144,23 @@ extension TableRowContent where TableRowBody == Never {
 extension TableRowContent {
     public var _rowValue: TableRowValue? { nil }
     public var _allRowValues: [TableRowValue] { _rowValue.map { [$0] } ?? [] }
-    public func selectionDisabled(_ disabled: Bool = true) -> some TableRowContent { self }
-    public func onHover(perform action: @escaping (Bool) -> Void) -> some TableRowContent { self }
-    public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TableRowContent { self }
+    public func selectionDisabled(_ disabled: Bool = true) -> some TableRowContent<TableRowValue> { self }
+    public func onHover(perform action: @escaping (Bool) -> Void) -> some TableRowContent<TableRowValue> { self }
+    public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> ModifiedContent<
+        Self, _ContextMenuTableRowModifier<M>
+    > {
+        ModifiedContent(content: self, modifier: _ContextMenuTableRowModifier())
+    }
     public func contextMenu<M: View, P: View>(
         @ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P
-    ) -> some TableRowContent { self }
-    public func itemProvider(_ provider: (() -> NSItemProvider?)?) -> some TableRowContent { self }
+    ) -> ModifiedContent<Self, _ContextMenuPreviewTableRowModifier<M, P>> {
+        ModifiedContent(content: self, modifier: _ContextMenuPreviewTableRowModifier())
+    }
+    public func itemProvider(_ provider: (() -> NSItemProvider?)?) -> ModifiedContent<
+        Self, ItemProviderTableRowModifier
+    > {
+        ModifiedContent(content: self, modifier: ItemProviderTableRowModifier())
+    }
 }
 extension Never: TableRowContent {
     public typealias TableRowBody = Never

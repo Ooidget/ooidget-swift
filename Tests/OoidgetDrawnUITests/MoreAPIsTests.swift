@@ -1351,7 +1351,7 @@ private struct ConcatNonModifier {}
         }
         #expect(disclosure._rowValue?.id == 1)
         _ = OnInsertTableRowModifier()
-        let ticks = SliderTickContentForEach([1, 2, 3], id: \.self) { SliderTick(Double($0)) }
+        let ticks = SliderTickContentForEach([1.0, 2.0, 3.0], id: \.self) { SliderTick($0) }
         #expect(ticks.body.count == 3)
         let view = try Driven(EquatableView(content: Text("Equal")), size: CGSize(width: 120, height: 40))
         #expect(view.texts.contains("Equal"))
@@ -3324,6 +3324,195 @@ private struct ConcatNonModifier {}
         #expect(sortDescriptorResourceNameOnly._columns.count == 1 && plainResource._columns.count == 1)
         #expect(plainValueResource._columns.count == 1 && plainSortUsing._columns.count == 1)
         #expect(row.name == "One" && row.id == 1)
+    }
+
+    @Test func collectionSignaturesAndBindingTreesWork() throws {
+        struct Row: Identifiable {
+            let id: Int
+            var name: String
+        }
+        struct Node: Identifiable {
+            let id: Int
+            var name: String
+            var children: [Node]?
+        }
+        let first = Row(id: 1, name: "One")
+        let second = Row(id: 2, name: "Two")
+        let rows = [first, second]
+        let child = Node(id: 2, name: "Child", children: nil)
+        let root = Node(id: 1, name: "Root", children: [child])
+        let tree = [root]
+
+        // TableColumnBuilder's existential buildLimitedAvailability and TableColumnContent modifiers.
+        let plainColumn: TableColumn<Row, Never, Text, Text> = TableColumn("Name", value: \Row.name)
+        let limitedPlain = TableColumnBuilder<Row, Never>.buildLimitedAvailability(
+            plainColumn as any TableColumnContent<Row, Never>)
+        #expect(limitedPlain._columns.count == 1)
+        let sortColumn: TableColumn<Row, KeyPathComparator<Row>, Text, Text> = TableColumn(
+            "Name", value: \Row.name)
+        let limitedSort = TableColumnBuilder<Row, KeyPathComparator<Row>>.buildLimitedAvailability(
+            sortColumn as any TableColumnContent<Row, KeyPathComparator<Row>>)
+        #expect(limitedSort._columns.count == 1)
+        let aligned = plainColumn.alignment(.leading).customizationID("name").defaultVisibility(.visible)
+            .disabledCustomizationBehavior(.reorder)
+        #expect(aligned._columns.count == 1)
+
+        // TableColumnCustomizationBehavior spells its Element in signatures.
+        let _: TableColumnCustomizationBehavior.ArrayLiteralElement = .visibility
+        var behavior: TableColumnCustomizationBehavior = [.visibility]
+        let member: TableColumnCustomizationBehavior.Element = .resize
+        #expect(behavior.contains(member) == false && behavior.insert(member).inserted)
+        #expect(behavior.remove(member) == member && behavior.update(with: member) == nil)
+
+        // DisclosureGroup title-key and resource initializers.
+        let disclosure = DisclosureGroup("Plain") { Text("Plain content") }
+        let disclosureDriven = try Driven(disclosure, size: CGSize(width: 200, height: 100))
+        #expect(disclosureDriven.texts.contains("Plain"))
+        let expandedKey = DisclosureGroup(LocalizedStringKey("Expanded"), isExpanded: .constant(true)) {
+            Text("Key content")
+        }
+        #expect(try Driven(expandedKey, size: CGSize(width: 200, height: 100)).texts.contains("Key content"))
+        let resource = LocalizedStringResource("Resource")
+        _ = DisclosureGroup(resource) { Text("Resource content") }
+        let expandedResource = DisclosureGroup(resource, isExpanded: .constant(true)) {
+            Text("Expanded resource content")
+        }
+        #expect(
+            try Driven(expandedResource, size: CGSize(width: 200, height: 100)).texts.contains(
+                "Expanded resource content"))
+
+        // TableRowContent wrappers and ModifiedContent return types.
+        let row = TableRow(first)
+        let menuRow = row.contextMenu { Text("Delete") }
+        let _: ModifiedContent<TableRow<Row>, _ContextMenuTableRowModifier<Text>> = menuRow
+        let _: any TableRowContent = menuRow
+        let previewRow = row.contextMenu {
+            Text("Delete")
+        } preview: {
+            Text("Preview")
+        }
+        let _: ModifiedContent<TableRow<Row>, _ContextMenuPreviewTableRowModifier<Text, Text>> = previewRow
+        let providerRow = row.itemProvider { NSItemProvider() }
+        let _: ModifiedContent<TableRow<Row>, ItemProviderTableRowModifier> = providerRow
+        let disabledRow = row.selectionDisabled().onHover { _ in }
+        _ = disabledRow
+        let dynamicRows = ForEach([first, second])
+        let dropped = dynamicRows.dropDestination(for: String.self) { _, _ in }
+        let _: ModifiedContent<ForEach<[Row], Row.ID, TableRow<Row>>, OnInsertTableRowModifier> = dropped
+        let forEachBody = TableForEachContent(rows)
+        #expect(forEachBody.tableRowBody._allRowValues.count == 2)
+        let headerBody = TableHeaderRowContent(first) { Text("Header") }
+        #expect(headerBody.tableRowBody._allRowValues.count == 1)
+        let outlineBody = TableOutlineGroupContent(rows)
+        #expect(outlineBody.tableRowBody._allRowValues.count == 2)
+        let disclosureRow = DisclosureTableRow(first, isExpanded: .constant(true)) {
+            TableForEachContent([second])
+        }
+        #expect(disclosureRow._rowValue?.id == 1 && disclosureRow._allRowValues.map(\.id) == [1, 2])
+        #expect(disclosureRow.tableRowBody._allRowValues.count == 2)
+        let _: DisclosureTableRow<TableRow<Row>, TableForEachContent<[Row]>> = disclosureRow
+
+        // TableColumnForEach's five generic parameters.
+        let explicitForEach: TableColumnForEach<[Int], Int, Row, Never, TableColumn<Row, Never, Text, Text>> =
+            TableColumnForEach([0, 1], id: \.self) { index in
+                TableColumn<Row, Never, Text, Text>("Column \(index)") { Text($0.name) }
+            }
+        #expect(explicitForEach._columns.count == 2)
+        let rangeForEach = TableColumnForEach(0..<2) { index in
+            TableColumn<Row, Never, Text, Text>("Range \(index)") { Text($0.name) }
+        }
+        #expect(rangeForEach._columns.count == 2)
+
+        // SliderTickContentForEach initializers.
+        let tickRange: SliderTickContentForEach<Range<Int>, Int, SliderTick<Double>> = SliderTickContentForEach(
+            0..<3
+        ) { SliderTick(Double($0)) }
+        #expect(tickRange.body.count == 3)
+        let tickIdentified = SliderTickContentForEach([1.0, 2.0], id: \.self) { SliderTick($0) }
+        #expect(tickIdentified.body.count == 2)
+
+        // ForEach Binding initializers produce LazyMapSequence-backed rows and render.
+        var mutableRows = rows
+        let rowsBinding = Binding(get: { mutableRows }, set: { mutableRows = $0 })
+        let bindingForEach = ForEach(rowsBinding) { item in Text(item.wrappedValue.name) }
+        let _: LazyMapSequence<[Row].Indices, (Int, Row.ID)> = bindingForEach.data
+        #expect(bindingForEach.data.count == 2)
+        let bindingForEachDriven = try Driven(bindingForEach, size: CGSize(width: 160, height: 80))
+        #expect(bindingForEachDriven.texts.contains("One") && bindingForEachDriven.texts.contains("Two"))
+        let bindingForEachByID = ForEach(rowsBinding, id: \.id) { item in Text(item.wrappedValue.name) }
+        let _: LazyMapSequence<[Row].Indices, (Int, Row.ID)> = bindingForEachByID.data
+        #expect(try Driven(bindingForEachByID, size: CGSize(width: 160, height: 80)).texts.contains("One"))
+
+        // List selection and tree overloads with bindings.
+        let selectedRange: List<Int, ForEach<Range<Int>, Int, HStack<Text>>> = List(
+            0..<3, selection: .constant(0)
+        ) { Text("Row \($0)") }
+        #expect(try Driven(selectedRange, size: CGSize(width: 160, height: 120)).texts.contains("Row 2"))
+        let setRange: List<Int, ForEach<Range<Int>, Int, HStack<Text>>> = List(
+            0..<3, selection: .constant(Set([0]))
+        ) { Text("Range \($0)") }
+        #expect(try Driven(setRange, size: CGSize(width: 160, height: 120)).texts.contains("Range 1"))
+        let optionalRange: List<Int, ForEach<Range<Int>, Int, Text>> = List(
+            0..<3, selection: .constant(Optional<Int>.none)
+        ) { Text("Optional \($0)") }
+        #expect(try Driven(optionalRange, size: CGSize(width: 160, height: 120)).texts.contains("Optional 0"))
+        let selectedRows: List<Int, ForEach<[Row], Int, Text>> = List(
+            rows, selection: .constant(1)
+        ) { Text($0.name) }
+        #expect(try Driven(selectedRows, size: CGSize(width: 160, height: 120)).texts.contains("Two"))
+        let setTree: List<Int, OutlineGroup<[Node], Int, Text, Text, DisclosureGroup<Text, OutlineSubgroupChildren>>> =
+            List(tree, children: \Node.children, selection: .constant(Set([1]))) { Text($0.name) }
+        #expect(try Driven(setTree, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+        let oneTree: List<Int, OutlineGroup<[Node], Int, Text, Text, DisclosureGroup<Text, OutlineSubgroupChildren>>> =
+            List(tree, children: \Node.children, selection: .constant(1)) { Text($0.name) }
+        #expect(try Driven(oneTree, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+
+        var mutableTree = tree
+        let treeBinding = Binding(get: { mutableTree }, set: { mutableTree = $0 })
+        let bindingTree = List(treeBinding, children: \Node.children) { item in
+            Text(item.wrappedValue.name)
+        }
+        let _:
+            List<
+                Never,
+                OutlineGroup<Binding<[Node]>, Node.ID, Text, Text, DisclosureGroup<Text, OutlineSubgroupChildren>>
+            > = bindingTree
+        let bindingTreeDriven = try Driven(bindingTree, size: CGSize(width: 160, height: 160))
+        #expect(bindingTreeDriven.texts.contains("Root") && !bindingTreeDriven.texts.contains("Child"))
+        bindingTreeDriven.click(try bindingTreeDriven.element("Root", role: "button"))
+        #expect(bindingTreeDriven.texts.contains("Child"))
+        let bindingTreeSelected = List(
+            treeBinding, children: \Node.children, selection: .constant(Set<Int>([1]))
+        ) { item in Text(item.wrappedValue.name) }
+        #expect(try Driven(bindingTreeSelected, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+        let bindingTreeByID = List(
+            treeBinding, id: \.id, children: \Node.children, selection: .constant(Optional<Int>.none)
+        ) { item in Text(item.wrappedValue.name) }
+        #expect(try Driven(bindingTreeByID, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+
+        // OutlineGroup binding tree initializers and TableRowBuilder content initializers.
+        let outlineBindingRoot = OutlineGroup(treeBinding[0], children: \Node.children) { item in
+            Text(item.wrappedValue.name)
+        }
+        #expect(try Driven(outlineBindingRoot, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+        let outlineBindingData = OutlineGroup(treeBinding, id: \.id, children: \Node.children) { item in
+            Text(item.wrappedValue.name)
+        }
+        #expect(try Driven(outlineBindingData, size: CGSize(width: 160, height: 120)).texts.contains("Root"))
+        let outlineRowsRoot = OutlineGroup(root, children: \Node.children) { node in
+            TableRow(node)
+        }
+        #expect(outlineRowsRoot._allRowValues.map(\.id) == [1, 2])
+        let outlineRowsData = OutlineGroup(tree, id: \.id, children: \Node.children) { node in
+            TableRow(node)
+        }
+        #expect(outlineRowsData._allRowValues.map(\.id) == [1, 2])
+
+        // View text selection and strokeBorder style overloads.
+        let selectability: EnabledTextSelectability = .enabled
+        _ = Text("Selectable").textSelection(selectability)
+        _ = Rectangle().strokeBorder(Color.red, lineWidth: 2)
+        _ = Rectangle().strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2))
     }
 
 }

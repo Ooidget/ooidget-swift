@@ -177,23 +177,20 @@ extension FormStyle where Body == EmptyView {
     public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
 }
 public struct GroupedFormStyle: FormStyle {
-    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { true }
-    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 public struct ColumnsFormStyle: FormStyle {
-    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { false }
-    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 /// On a Mac, columns.
 public struct AutomaticFormStyle: FormStyle {
-    public typealias Body = EmptyView
     public init() {}
     public var _grouped: Bool { false }
-    public func makeBody(configuration: Configuration) -> EmptyView { EmptyView() }
+    public func makeBody(configuration: Configuration) -> some View { EmptyView() }
 }
 extension FormStyle where Self == ColumnsFormStyle { public static var columns: ColumnsFormStyle { .init() } }
 extension FormStyle where Self == AutomaticFormStyle { public static var automatic: AutomaticFormStyle { .init() } }

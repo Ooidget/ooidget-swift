@@ -25,6 +25,7 @@ public struct IndexedIdentifierCollection<Base: Collection, ID: Hashable>: Colle
     public struct Element {
         let baseElement: Base.Element
         let id: ID
+        let index: Base.Index
     }
     public typealias Index = Base.Index
     public typealias Indices = DefaultIndices<IndexedIdentifierCollection<Base, ID>>
@@ -40,7 +41,7 @@ public struct IndexedIdentifierCollection<Base: Collection, ID: Hashable>: Colle
     public var endIndex: Index { base.endIndex }
     public subscript(position: Index) -> Element {
         let element = base[position]
-        return Element(baseElement: element, id: id(element))
+        return Element(baseElement: element, id: id(element), index: position)
     }
     public func index(after i: Index) -> Index { base.index(after: i) }
 }

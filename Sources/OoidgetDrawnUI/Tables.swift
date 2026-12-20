@@ -20,9 +20,9 @@ public struct _TableColumn<RowValue: Identifiable> {
 }
 
 @MainActor public protocol TableColumnContent<TableRowValue, TableColumnSortComparator> {
-    associatedtype TableRowValue: Identifiable
-    associatedtype TableColumnSortComparator: SortComparator
-    associatedtype TableColumnBody: TableColumnContent = Never
+    associatedtype TableRowValue: Identifiable = TableColumnBody.TableRowValue
+    associatedtype TableColumnSortComparator: SortComparator = TableColumnBody.TableColumnSortComparator
+    associatedtype TableColumnBody: TableColumnContent
     var tableColumnBody: TableColumnBody { get }
     var _columns: [_TableColumn<TableRowValue>] { get }
 }
@@ -250,10 +250,24 @@ where
     {
         _ConditionalContent(branch: .second(second))
     }
-    public static func buildLimitedAvailability<C: TableColumnContent>(_ content: C) -> C
-    where C.TableRowValue == RowValue, C.TableColumnSortComparator == Sort { content }
-    @_disfavoredOverload public static func buildLimitedAvailability<C: TableColumnContent>(_ content: C) -> C
-    where C.TableRowValue == RowValue, C.TableColumnSortComparator == Never { content }
+    public static func buildLimitedAvailability(_ content: any TableColumnContent<RowValue, Sort>)
+        -> some TableColumnContent<RowValue, Sort>
+    {
+        LimitedAvailabilityTableColumnContent(base: content)
+    }
+    @_disfavoredOverload public static func buildLimitedAvailability(
+        _ content: any TableColumnContent<RowValue, Never>
+    ) -> some TableColumnContent<RowValue, Never> {
+        LimitedAvailabilityTableColumnContent(base: content)
+    }
+}
+
+struct LimitedAvailabilityTableColumnContent<RowValue: Identifiable, Sort: SortComparator>: TableColumnContent {
+    typealias TableRowValue = RowValue
+    typealias TableColumnSortComparator = Sort
+    typealias TableColumnBody = Never
+    let base: any TableColumnContent<RowValue, Sort>
+    public var _columns: [_TableColumn<RowValue>] { base._columns }
 }
 
 public struct Table<Value: Identifiable>: Primitive {
@@ -495,20 +509,34 @@ final class TableHeaderNode: Node {
 
 // MARK: Trees
 
+@MainActor private func _outlineBindingChildren<C: MutableCollection & RandomAccessCollection, E>(
+    _ row: Binding<E>, _ children: WritableKeyPath<E, C?>
+) -> Binding<C>? where E == C.Element {
+    guard row.wrappedValue[keyPath: children] != nil else { return nil }
+    return Binding(
+        get: { row.wrappedValue[keyPath: children]! },
+        set: { newValue in
+            var element = row.wrappedValue
+            element[keyPath: children] = newValue
+            row.wrappedValue = element
+        }
+    )
+}
+
 /// A row for each element, those with children under them opening onto them.
 @MainActor public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Parent, Leaf, Subgroup> {
     let rows: [Data.Element]
-    let id: KeyPath<Data.Element, ID>
-    let children: KeyPath<Data.Element, Data?>
+    let idOf: (Data.Element) -> ID
+    let childrenOf: (Data.Element) -> Data?
     let content: (Data.Element) -> Leaf
 
     init(
-        rows: [Data.Element], id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>,
+        rows: [Data.Element], idOf: @escaping (Data.Element) -> ID, childrenOf: @escaping (Data.Element) -> Data?,
         content: @escaping (Data.Element) -> Leaf
     ) {
         self.rows = rows
-        self.id = id
-        self.children = children
+        self.idOf = idOf
+        self.childrenOf = childrenOf
         self.content = content
     }
 
@@ -516,7 +544,7 @@ final class TableHeaderNode: Node {
         var all: [Data.Element] = []
         func visit(_ element: Data.Element) {
             all.append(element)
-            if let under = element[keyPath: children] {
+            if let under = childrenOf(element) {
                 for child in under { visit(child) }
             }
         }
@@ -526,12 +554,12 @@ final class TableHeaderNode: Node {
 }
 
 extension OutlineGroup: View where Parent: View, Leaf: View, Subgroup: View {
-    public var body: some View { ForEach(rows, id: id) { branch($0) } }
+    public var body: some View { ForEach(rows, id: idOf) { branch($0) } }
     private func branch(_ element: Data.Element) -> AnyView {
-        guard let under = element[keyPath: children] else { return AnyView(content(element)) }
+        guard let under = childrenOf(element) else { return AnyView(content(element)) }
         return AnyView(
             DisclosureGroup {
-                Self(rows: Array(under), id: id, children: children, content: content)
+                Self(rows: Array(under), idOf: idOf, childrenOf: childrenOf, content: content)
             } label: {
                 content(element)
             })
@@ -547,13 +575,39 @@ where
         _ root: DataElement, children: KeyPath<DataElement, Data?>,
         @ViewBuilder content: @escaping (DataElement) -> Leaf
     ) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
-        self.init(rows: [root], id: \.id, children: children, content: content)
+        self.init(
+            rows: [root], idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: content)
     }
     public init<DataElement>(
         _ data: Data, children: KeyPath<DataElement, Data?>,
         @ViewBuilder content: @escaping (DataElement) -> Leaf
     ) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
-        self.init(rows: Array(data), id: \.id, children: children, content: content)
+        self.init(
+            rows: Array(data), idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: content)
+    }
+    public init<C, E>(
+        _ root: Binding<E>, children: WritableKeyPath<E, C?>,
+        @ViewBuilder content: @escaping (Binding<E>) -> Leaf
+    )
+    where
+        Data == Binding<C>, ID == E.ID, C: MutableCollection, C: RandomAccessCollection, E: Identifiable,
+        E == C.Element
+    {
+        self.init(
+            rows: [root], idOf: { $0.id },
+            childrenOf: { _outlineBindingChildren($0, children) }, content: content)
+    }
+    public init<C, E>(
+        _ data: Binding<C>, children: WritableKeyPath<E, C?>,
+        @ViewBuilder content: @escaping (Binding<E>) -> Leaf
+    )
+    where
+        Data == Binding<C>, ID == E.ID, C: MutableCollection, C: RandomAccessCollection, E: Identifiable,
+        E == C.Element
+    {
+        self.init(
+            rows: Array(data), idOf: { $0.id },
+            childrenOf: { _outlineBindingChildren($0, children) }, content: content)
     }
 }
 
@@ -563,13 +617,31 @@ where Parent: View, Parent == Leaf, Subgroup == DisclosureGroup<Parent, OutlineS
         _ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
         @ViewBuilder content: @escaping (DataElement) -> Leaf
     ) where DataElement == Data.Element {
-        self.init(rows: [root], id: id, children: children, content: content)
+        self.init(
+            rows: [root], idOf: { $0[keyPath: id] }, childrenOf: { $0[keyPath: children] }, content: content)
     }
     public init<DataElement>(
         _ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
         @ViewBuilder content: @escaping (DataElement) -> Leaf
     ) where DataElement == Data.Element {
-        self.init(rows: Array(data), id: id, children: children, content: content)
+        self.init(
+            rows: Array(data), idOf: { $0[keyPath: id] }, childrenOf: { $0[keyPath: children] }, content: content)
+    }
+    public init<C, E>(
+        _ root: Binding<E>, id: KeyPath<E, ID>, children: WritableKeyPath<E, C?>,
+        @ViewBuilder content: @escaping (Binding<E>) -> Leaf
+    ) where Data == Binding<C>, C: MutableCollection, C: RandomAccessCollection, E == C.Element {
+        self.init(
+            rows: [root], idOf: { $0.wrappedValue[keyPath: id] },
+            childrenOf: { _outlineBindingChildren($0, children) }, content: content)
+    }
+    public init<C, E>(
+        _ data: Binding<C>, id: KeyPath<E, ID>, children: WritableKeyPath<E, C?>,
+        @ViewBuilder content: @escaping (Binding<E>) -> Leaf
+    ) where Data == Binding<C>, C: MutableCollection, C: RandomAccessCollection, E == C.Element {
+        self.init(
+            rows: Array(data), idOf: { $0.wrappedValue[keyPath: id] },
+            childrenOf: { _outlineBindingChildren($0, children) }, content: content)
     }
 }
 
@@ -585,7 +657,7 @@ where
         ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>,
         Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element
     {
-        self.init(rows: [root], id: \.id, children: children, content: { TableRow($0) })
+        self.init(rows: [root], idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: { TableRow($0) })
     }
     public init<DataElement>(
         _ data: Data, children: KeyPath<DataElement, Data?>
@@ -594,7 +666,36 @@ where
         ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>,
         Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element
     {
-        self.init(rows: Array(data), id: \.id, children: children, content: { TableRow($0) })
+        self.init(
+            rows: Array(data), idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: { TableRow($0) })
+    }
+    public init<DataElement>(
+        _ root: DataElement, children: KeyPath<DataElement, Data?>,
+        @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement == Data.Element {
+        self.init(
+            rows: [root], idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: content)
+    }
+    public init<DataElement>(
+        _ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
+        @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement == Data.Element {
+        self.init(
+            rows: [root], idOf: { $0[keyPath: id] }, childrenOf: { $0[keyPath: children] }, content: content)
+    }
+    public init<DataElement>(
+        _ data: Data, children: KeyPath<DataElement, Data?>,
+        @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement == Data.Element {
+        self.init(
+            rows: Array(data), idOf: { $0.id }, childrenOf: { $0[keyPath: children] }, content: content)
+    }
+    public init<DataElement>(
+        _ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>,
+        @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf
+    ) where ID == DataElement.ID, DataElement == Data.Element {
+        self.init(
+            rows: Array(data), idOf: { $0[keyPath: id] }, childrenOf: { $0[keyPath: children] }, content: content)
     }
 }
 

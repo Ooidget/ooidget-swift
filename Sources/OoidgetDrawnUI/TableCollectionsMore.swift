@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import OoidgetAppKit
 import OoidgetUTType
@@ -136,10 +137,14 @@ public struct OutlineSubgroupChildren: View {
     public var body: Never { fatalError("OutlineSubgroupChildren is drawn by the adapter") }
 }
 public struct EditableCollectionContent<Content, Data> {
-    public init() {}
+    let content: Content?
+    public init() { content = nil }
+    init(content: Content) { self.content = content }
 }
 extension EditableCollectionContent: View where Content: View {
-    public var body: some View { EmptyView() }
+    public var body: some View {
+        if let content { content } else { EmptyView() }
+    }
 }
 public struct GroupSectionsOfContent<Content: View, Label: View>: View {
     public var body: some View { EmptyView() }
@@ -159,10 +164,25 @@ public struct EquatableView<Content: View & Equatable>: View {
     associatedtype Body: _TableRowContentModifier
     var body: Body { get }
 }
+@MainActor public struct _ContextMenuTableRowModifier<MenuItems: View>: _TableRowContentModifier {
+    public var body: some _TableRowContentModifier { fatalError("_ContextMenuTableRowModifier has no body") }
+    public init() {}
+}
+@MainActor public struct _ContextMenuPreviewTableRowModifier<MenuItems: View, Preview: View>: _TableRowContentModifier {
+    public var body: some _TableRowContentModifier {
+        fatalError("_ContextMenuPreviewTableRowModifier has no body")
+    }
+    public init() {}
+}
 extension Never: _TableRowContentModifier {}
 extension DynamicTableRowContent {
     public func onInsert(
         of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void
+    ) -> ModifiedContent<Self, OnInsertTableRowModifier> {
+        ModifiedContent(content: self, modifier: OnInsertTableRowModifier())
+    }
+    public func dropDestination<T: Transferable>(
+        for payloadType: T.Type = T.self, action: @escaping (Int, [T]) -> Void
     ) -> ModifiedContent<Self, OnInsertTableRowModifier> {
         ModifiedContent(content: self, modifier: OnInsertTableRowModifier())
     }
@@ -180,6 +200,7 @@ where Content: DynamicTableRowContent, Modifier: _TableRowContentModifier {
     public var data: Content.Data { content.data }
 }
 public struct EmptyTableRowContent<RowValue: Identifiable>: TableRowContent {
+    public typealias TableRowBody = Never
     public var _rowValue: RowValue? { nil }
     public var _allRowValues: [RowValue] { [] }
     public init() {}
@@ -187,6 +208,7 @@ public struct EmptyTableRowContent<RowValue: Identifiable>: TableRowContent {
 public struct TableForEachContent<Data: RandomAccessCollection>: TableRowContent where Data.Element: Identifiable {
     public typealias TableRowValue = Data.Element
     public var data: Data
+    public var tableRowBody: some TableRowContent { ForEach(data) }
     public var _rowValue: Data.Element? { data.first }
     public var _allRowValues: [Data.Element] { Array(data) }
     public init(_ data: Data) { self.data = data }
@@ -194,6 +216,7 @@ public struct TableForEachContent<Data: RandomAccessCollection>: TableRowContent
 public struct TableHeaderRowContent<RowValue: Identifiable, Content: View>: TableRowContent {
     public var rowValue: RowValue
     public var content: Content
+    public var tableRowBody: some TableRowContent { TableRow(rowValue) }
     public var _rowValue: RowValue? { rowValue }
     public var _allRowValues: [RowValue] { [rowValue] }
     public init(_ rowValue: RowValue, @ViewBuilder content: () -> Content) {
@@ -205,26 +228,48 @@ public struct TableOutlineGroupContent<Data: RandomAccessCollection>: TableRowCo
 where Data.Element: Identifiable {
     public typealias TableRowValue = Data.Element
     public var data: Data
+    public var tableRowBody: some TableRowContent { ForEach(data) }
     public var _rowValue: Data.Element? { data.first }
     public var _allRowValues: [Data.Element] { Array(data) }
     public init(_ data: Data) { self.data = data }
 }
-public struct DisclosureTableRow<Row: Identifiable, Content: TableRowContent>: TableRowContent
-where Content.TableRowValue == Row {
-    public var row: Row
+public struct DisclosureTableRow<Label, Content>: TableRowContent
+where Label: TableRowContent, Content: TableRowContent, Label.TableRowValue == Content.TableRowValue {
+    public typealias TableRowValue = Label.TableRowValue
+    var label: Label
     public var isExpanded: Binding<Bool>?
     public var content: Content
-    public var _rowValue: Row? { row }
-    public var _allRowValues: [Row] { [row] + content._allRowValues }
-    public init(_ row: Row, isExpanded: Binding<Bool>? = nil, content: () -> Content) {
-        self.row = row
+    public init<Value>(
+        _ value: Value, isExpanded: Binding<Bool>? = nil,
+        @TableRowBuilder<Value> content: @escaping () -> Content
+    ) where Label == TableRow<Value>, Value == Content.TableRowValue {
+        self.label = TableRow(value)
         self.isExpanded = isExpanded
         self.content = content()
     }
+    public var tableRowBody: some TableRowContent {
+        TupleTableRowContent<TableRowValue, (Label, Content)>(
+            (label, content), rows: label._allRowValues + content._allRowValues)
+    }
+    public var _rowValue: TableRowValue? { _allRowValues.first }
+    public var _allRowValues: [TableRowValue] { label._allRowValues + content._allRowValues }
 }
 @MainActor public struct OnInsertTableRowModifier: _TableRowContentModifier {
     public var body: some _TableRowContentModifier { fatalError("OnInsertTableRowModifier has no body") }
     public init() {}
+}
+
+@resultBuilder
+struct _SliderTickContentBuilder<V: BinaryFloatingPoint> {
+    struct Empty: SliderTickContent {
+        typealias Value = V
+        typealias Body = [SliderTick<V>]
+        var body: [SliderTick<V>] { [] }
+    }
+    static func buildBlock() -> Empty { Empty() }
+    static func buildBlock<T: SliderTickContent>(_ content: T) -> T where T.Value == V { content }
+    static func buildExpression<T: SliderTickContent>(_ content: T) -> T where T.Value == V { content }
+    static func buildOptional<T: SliderTickContent>(_ content: T?) -> T? where T.Value == V { content }
 }
 
 public struct SliderTickContentForEach<Data: RandomAccessCollection, ID: Hashable, Content: SliderTickContent>:
@@ -236,18 +281,22 @@ public struct SliderTickContentForEach<Data: RandomAccessCollection, ID: Hashabl
     public var body: [SliderTick<Value>] {
         data.flatMap { content($0).body }
     }
-    public init(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
+    public init<V>(
+        _ data: Data, id: KeyPath<Data.Element, ID>,
+        @_SliderTickContentBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where V == Data.Element, Data.Element == Content.Value {
         self.data = data
         self.content = content
     }
-}
-extension SliderTickContentForEach where Data.Element: Identifiable, ID == Data.Element.ID {
-    public init(_ data: Data, content: @escaping (Data.Element) -> Content) {
+    @_disfavoredOverload public init<V>(
+        _ data: Data, @_SliderTickContentBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where ID == V.ID, V: Identifiable, V == Data.Element, Data.Element == Content.Value {
         self.init(data, id: \.id, content: content)
     }
-}
-extension SliderTickContentForEach where Data == Range<Int>, ID == Int {
-    public init(_ range: Range<Int>, content: @escaping (Int) -> Content) {
-        self.init(range, id: \.self, content: content)
+    public init<V>(
+        _ data: Range<Int>, @_SliderTickContentBuilder<V> content: @escaping (Range<Int>.Element) -> Content
+    ) where Data == Range<Int>, V == Content.Value {
+        self.data = data
+        self.content = content
     }
 }
