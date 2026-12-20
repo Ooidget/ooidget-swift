@@ -221,6 +221,10 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
 @MainActor open class NSHostingController<Content: View>: NSViewController {
     private let hosting: NSHostingView<Content>
     open var sizingOptions: NSHostingSizingOptions = .standardBounds
+    open var safeAreaRegions: SafeAreaRegions = .all
+    open var sceneBridgingOptions: NSHostingSceneBridgingOptions = .all
+    open var identifier: NSUserInterfaceItemIdentifier?
+    open var preferredContentSize: NSSize = .zero
     open var rootView: Content {
         get { hosting.rootView }
         set { hosting.rootView = newValue }
@@ -231,5 +235,31 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
         super.init()
         view = hosting
     }
+    public required init?(coder: NSCoder, rootView: Content) {
+        hosting = NSHostingView(rootView: rootView)
+        super.init()
+        view = hosting
+    }
+    public required init?(coder: NSCoder) {
+        fatalError("NSHostingController requires a root view")
+    }
+    open func sizeThatFits(in size: CGSize) -> CGSize {
+        let fitting = hosting.intrinsicContentSize
+        if fitting.width.isFinite && fitting.height.isFinite && fitting.width > 0 && fitting.height > 0 {
+            return fitting
+        }
+        return size
+    }
     open override func loadView() { view = hosting }
+}
+
+@MainActor open class NSHostingMenu<Content: View>: NSMenu {
+    open var rootView: Content
+    public init(rootView: Content) {
+        self.rootView = rootView
+        super.init(title: "")
+    }
+    open func copy(with zone: NSZone? = nil) -> Any {
+        NSHostingMenu(rootView: rootView)
+    }
 }

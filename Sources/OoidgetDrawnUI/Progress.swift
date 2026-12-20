@@ -81,6 +81,24 @@ extension ProgressView where Label == Text, CurrentValueLabel == EmptyView {
         self.init(Self.fraction(value, total), Text(title), nil)
     }
 }
+extension ProgressView where Label == EmptyView, CurrentValueLabel == DefaultDateProgressLabel {
+    public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true) {
+        self.init(nil, nil, DefaultDateProgressLabel())
+    }
+}
+extension ProgressView where CurrentValueLabel == DefaultDateProgressLabel {
+    public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label) {
+        self.init(nil, label(), DefaultDateProgressLabel())
+    }
+}
+extension ProgressView {
+    public init(
+        timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> CurrentValueLabel
+    ) {
+        self.init(nil, label(), currentValueLabel())
+    }
+}
 extension ProgressView
 where
     Label == ProgressViewStyleConfiguration.Label, CurrentValueLabel == ProgressViewStyleConfiguration.CurrentValueLabel

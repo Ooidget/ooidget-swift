@@ -20,12 +20,17 @@ public struct GaugeStyleConfiguration {
         let view: AnyView
         func nodes(_ context: Context) -> [Node] { context.child("maximum").resolve(view) }
     }
+    public struct MarkedValueLabel: View {
+        public typealias Body = Never
+        public var body: Never { fatalError("marked value labels are drawn by the gauge style") }
+    }
     /// From 0 to 1, of the gauge's range.
     public var value: Double
     public var label: Label
     public var currentValueLabel: CurrentValueLabel?
     public var minimumValueLabel: MinimumValueLabel?
     public var maximumValueLabel: MaximumValueLabel?
+    public var markedValueLabels: [MarkedValueLabel] = []
 }
 
 @MainActor @preconcurrency public protocol GaugeStyle {
@@ -80,6 +85,26 @@ extension Gauge where MarkedValueLabels == EmptyView {
         value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
         @ViewBuilder currentValueLabel: () -> CurrentValueLabel, @ViewBuilder minimumValueLabel: () -> BoundsLabel,
         @ViewBuilder maximumValueLabel: () -> BoundsLabel
+    ) {
+        self.init(value, bounds, label(), currentValueLabel(), minimumValueLabel(), maximumValueLabel())
+    }
+}
+
+extension Gauge where BoundsLabel == EmptyView {
+    public init<V: BinaryFloatingPoint>(
+        value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> CurrentValueLabel,
+        @ViewBuilder markedValueLabels: () -> MarkedValueLabels
+    ) {
+        self.init(value, bounds, label(), currentValueLabel(), nil, nil)
+    }
+}
+extension Gauge {
+    public init<V: BinaryFloatingPoint>(
+        value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label,
+        @ViewBuilder currentValueLabel: () -> CurrentValueLabel,
+        @ViewBuilder minimumValueLabel: () -> BoundsLabel, @ViewBuilder maximumValueLabel: () -> BoundsLabel,
+        @ViewBuilder markedValueLabels: () -> MarkedValueLabels
     ) {
         self.init(value, bounds, label(), currentValueLabel(), minimumValueLabel(), maximumValueLabel())
     }

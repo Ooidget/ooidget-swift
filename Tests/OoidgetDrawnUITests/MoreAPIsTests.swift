@@ -1807,6 +1807,108 @@ private struct FormattedField: View {
         _ = (try? NSUserActivity().typedPayload(Payload.self)) == nil
     }
 
+    @Test func h4ControlsAndStylesWork() throws {
+        #expect(ButtonRole.close == .cancel && ButtonRole.confirm == .destructive)
+        #expect(ControlSize.allCases.count == 5 && ControlSize.mini < ControlSize.large)
+        #expect(ControlSize(NSControl.ControlSize.small) == .small && ControlSize(ControlSize.regular) == .regular)
+        _ = AccessoryBarActionButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("A"))), role: nil, action: {}))
+        _ = AccessoryBarButtonStyle().makeBody(
+            configuration: PrimitiveButtonStyleConfiguration(
+                label: .init(view: AnyView(Text("A"))), role: nil, action: {}))
+        _ = AutomaticLabeledContentStyle()
+        _ = DefaultGroupBoxStyle()
+        _ = TintShapeStyle()
+        _ = StrokeBorderShapeView(
+            shape: Capsule(), style: Color.blue, strokeStyle: StrokeStyle(), isAntialiased: true,
+            background: EmptyView())
+        _ = CircularProgressViewStyle(tint: .blue)
+        let formatted = LabeledContent(LocalizedStringKey("Value"), value: 3, format: .number)
+        let formattedString = LabeledContent("Value", value: 3, format: .number)
+        _ = (formatted, formattedString)
+        let button = Button(LocalizedStringKey("Add"), image: ImageResource(name: "plus"), action: {})
+        let buttonRole = Button("Add", image: ImageResource(name: "plus"), role: .confirm, action: {})
+        _ = (button, buttonRole)
+        let menu = Menu(LocalizedStringKey("Menu"), image: ImageResource(name: "star")) {
+            Button("Item") {}
+        }
+        let primaryMenu = Menu("Menu", image: ImageResource(name: "star")) {
+            Button("Item") {}
+        } primaryAction: {
+        }
+        let configurationMenu = Menu(MenuStyleConfiguration())
+        _ = (menu, primaryMenu, configurationMenu)
+        let ticks = SliderTickBuilder<Double>.buildBlock(
+            SliderTick(0.0), SliderTick(0.5), SliderTick(1.0))
+        #expect(ticks.body.count == 0)
+        let tuple = TupleSliderTickContent<Double, Void>(ticks: [SliderTick(1)])
+        _ = tuple.value
+        let link = ShareLink(items: ["a"], preview: { _ in SharePreview("Title", image: "i", icon: "ic") })
+        let titledLink = ShareLink(
+            LocalizedStringKey("Share"), items: ["a"],
+            preview: { _ in
+                SharePreview("Title", image: "i", icon: "ic")
+            })
+        let itemLink = ShareLink(
+            LocalizedStringKey("Share"), item: "a", preview: SharePreview("Title", image: "i", icon: "ic"))
+        let itemURL = ShareLink(item: "a") { Text("Custom") }
+        let itemPreviewLabel = ShareLink(item: "a", preview: SharePreview("Title", image: "i", icon: "ic")) {
+            Text("Custom")
+        }
+        _ = (link, titledLink, itemLink, itemURL, itemPreviewLabel)
+        let view = Text("Base")
+            .accentColor(.blue)
+            .buttonRepeatBehavior(.enabled)
+            .buttonSizing(.fitted)
+            .controlGroupStyle(AutomaticControlGroupStyle())
+            .horizontalRadioGroupLayout()
+            .interactiveDismissDisabled()
+            .menuActionDismissBehavior(.enabled)
+            .menuButtonStyle(DefaultMenuButtonStyle())
+            .menuOrder(.fixed)
+            .onHingeChange { _, _ in }
+            .sliderThumbVisibility(.visible)
+            .springLoadingBehavior(.enabled)
+        let _: any View = view
+        let timer = ProgressView(timerInterval: Date()...Date().addingTimeInterval(60))
+        let timerLabel = ProgressView(timerInterval: Date()...Date().addingTimeInterval(60)) {
+            Text("Timer")
+        }
+        let timerCurrent = ProgressView(timerInterval: Date()...Date().addingTimeInterval(60), countsDown: false) {
+            Text("Timer")
+        } currentValueLabel: {
+            Text("Now")
+        }
+        _ = (timer, timerLabel, timerCurrent)
+        let gauge = Gauge(value: 0.5) {
+            Text("Gauge")
+        } currentValueLabel: {
+            Text("50")
+        } markedValueLabels: {
+            Text("Mark")
+        }
+        let gaugeBounds = Gauge(value: 0.5) {
+            Text("Gauge")
+        } currentValueLabel: {
+            Text("50")
+        } minimumValueLabel: {
+            Text("0")
+        } maximumValueLabel: {
+            Text("1")
+        } markedValueLabels: {
+            Text("Mark")
+        }
+        _ = (gauge, gaugeBounds)
+        let controller = NSHostingController(rootView: Text("Hosted"))
+        controller.safeAreaRegions = .all
+        controller.sceneBridgingOptions = .all
+        controller.preferredContentSize = CGSize(width: 100, height: 50)
+        #expect(controller.sizeThatFits(in: CGSize(width: 120, height: 80)).width > 0)
+        let hostingMenu = NSHostingMenu(rootView: Text("Menu"))
+        #expect((hostingMenu.copy() as? NSHostingMenu<Text>) != nil)
+    }
+
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {
