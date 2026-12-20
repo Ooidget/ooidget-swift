@@ -24,22 +24,257 @@ extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
     public static var roundedBorder: RoundedBorderTextFieldStyle { .init() }
 }
 
+/// Where a text is chosen, in characters of what the field holds.
+public struct TextSelection: Hashable, Sendable {
+    public var ranges: [Range<Int>]
+    public init(ranges: [Range<Int>] = []) { self.ranges = ranges }
+}
+
 public struct TextField<Label: View>: Primitive {
     let title: String
     let text: Binding<String>
     let prompt: Text?
-    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
-        self.title = String(title)
+    let labelBuilder: (() -> Label)?
+    let onEditingChanged: (@MainActor (Bool) -> Void)?
+    let onCommit: (@MainActor () -> Void)?
+
+    init(
+        title: String, text: Binding<String>, prompt: Text?, labelBuilder: (() -> Label)? = nil,
+        onEditingChanged: (@MainActor (Bool) -> Void)? = nil, onCommit: (@MainActor () -> Void)? = nil
+    ) {
+        self.title = title
         self.text = text
         self.prompt = prompt
+        self.labelBuilder = labelBuilder
+        self.onEditingChanged = onEditingChanged
+        self.onCommit = onCommit
+    }
+
+    private static func formatted<F: ParseableFormatStyle>(_ value: Binding<F.FormatInput>, _ format: F)
+        -> Binding<String> where F.FormatOutput == String
+    {
+        Binding(
+            get: { format.format(value.wrappedValue) },
+            set: { new in
+                if let parsed = try? format.parseStrategy.parse(new) { value.wrappedValue = parsed }
+            })
+    }
+    private static func formatted<F: ParseableFormatStyle>(_ value: Binding<F.FormatInput?>, _ format: F)
+        -> Binding<String> where F.FormatOutput == String
+    {
+        Binding(
+            get: { value.wrappedValue.map { format.format($0) } ?? "" },
+            set: { new in
+                if new.isEmpty {
+                    value.wrappedValue = nil
+                } else if let parsed = try? format.parseStrategy.parse(new) {
+                    value.wrappedValue = parsed
+                }
+            })
+    }
+    private static func formatted<V>(_ value: Binding<V>, _ formatter: Formatter) -> Binding<String> {
+        Binding(
+            get: { formatter.string(for: value.wrappedValue) ?? "" },
+            set: { new in
+                if let parsed = Self.parse(new, with: formatter) as? V { value.wrappedValue = parsed }
+            })
+    }
+
+    private static func parse(_ text: String, with formatter: Formatter) -> Any? {
+        if let date = formatter as? DateFormatter { return date.date(from: text) }
+        if let number = formatter as? NumberFormatter { return number.number(from: text) }
+        return text
+    }
+
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+        self.init(title: String(title), text: text, prompt: prompt)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: prompt)
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>) where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil)
     }
     /// A field that may take several lines (`axis: .vertical`): drawn as one line here, which scrolls along.
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil, axis: Axis)
     where Label == Text {
-        self.init(title, text: text, prompt: prompt)
+        self.init(title: String(title), text: text, prompt: prompt)
     }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis)
+    where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: prompt)
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, axis: Axis) where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, axis: Axis) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil)
+    }
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, onCommit: @escaping @MainActor () -> Void)
+    where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil, onCommit: onCommit)
+    }
+    public init(_ titleKey: LocalizedStringKey, text: Binding<String>, onCommit: @escaping @MainActor () -> Void)
+    where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil, onCommit: onCommit)
+    }
+    public init<S: StringProtocol>(
+        _ title: S, text: Binding<String>, onEditingChanged: @escaping @MainActor (Bool) -> Void
+    ) where Label == Text {
+        self.init(title: String(title), text: text, prompt: nil, onEditingChanged: onEditingChanged)
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping @MainActor (Bool) -> Void
+    ) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: nil, onEditingChanged: onEditingChanged)
+    }
+    public init<S: StringProtocol>(
+        _ title: S, text: Binding<String>, onEditingChanged: @escaping @MainActor (Bool) -> Void,
+        onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(
+            title: String(title), text: text, prompt: nil, onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, text: Binding<String>, onEditingChanged: @escaping @MainActor (Bool) -> Void,
+        onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(
+            title: titleKey.key, text: text, prompt: nil, onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
+    public init(text: Binding<String>, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label) {
+        self.init(title: "", text: text, prompt: prompt, labelBuilder: label)
+    }
+    public init(text: Binding<String>, prompt: Text? = nil, axis: Axis, @ViewBuilder label: @escaping () -> Label) {
+        self.init(title: "", text: text, prompt: prompt, labelBuilder: label)
+    }
+    public init(
+        text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.init(title: "", text: text, prompt: prompt, labelBuilder: label)
+    }
+    public init<S: StringProtocol>(
+        _ title: S, text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil
+    ) where Label == Text {
+        self.init(title: String(title), text: text, prompt: prompt)
+    }
+    public init(
+        _ titleKey: LocalizedStringKey, text: Binding<String>, selection: Binding<TextSelection?>,
+        prompt: Text? = nil, axis: Axis? = nil
+    ) where Label == Text {
+        self.init(title: titleKey.key, text: text, prompt: prompt)
+    }
+
+    // A field of a value of a format: what it shows is the value as the format writes it, and typing reads it back.
+    public init<S: StringProtocol, F: ParseableFormatStyle>(
+        _ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: String(title), text: Self.formatted(value, format), prompt: prompt)
+    }
+    public init<F: ParseableFormatStyle>(
+        _ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: titleKey.key, text: Self.formatted(value, format), prompt: prompt)
+    }
+    public init<S: StringProtocol, F: ParseableFormatStyle>(
+        _ title: S, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: String(title), text: Self.formatted(value, format), prompt: prompt)
+    }
+    public init<F: ParseableFormatStyle>(
+        _ titleKey: LocalizedStringKey, value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil
+    ) where Label == Text, F.FormatOutput == String {
+        self.init(title: titleKey.key, text: Self.formatted(value, format), prompt: prompt)
+    }
+    public init<F: ParseableFormatStyle>(
+        value: Binding<F.FormatInput>, format: F, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label
+    ) where F.FormatOutput == String {
+        self.init(title: "", text: Self.formatted(value, format), prompt: prompt, labelBuilder: label)
+    }
+    public init<F: ParseableFormatStyle>(
+        value: Binding<F.FormatInput?>, format: F, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label
+    ) where F.FormatOutput == String {
+        self.init(title: "", text: Self.formatted(value, format), prompt: prompt, labelBuilder: label)
+    }
+
+    // A field of a value of a formatter's.
+    public init<S: StringProtocol, V>(_ title: S, value: Binding<V>, formatter: Formatter) where Label == Text {
+        self.init(title: String(title), text: Self.formatted(value, formatter), prompt: nil)
+    }
+    public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter) where Label == Text {
+        self.init(title: titleKey.key, text: Self.formatted(value, formatter), prompt: nil)
+    }
+    public init<S: StringProtocol, V>(
+        _ title: S, value: Binding<V>, formatter: Formatter, prompt: Text?
+    ) where Label == Text {
+        self.init(title: String(title), text: Self.formatted(value, formatter), prompt: prompt)
+    }
+    public init<V>(_ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter, prompt: Text?)
+    where Label == Text {
+        self.init(title: titleKey.key, text: Self.formatted(value, formatter), prompt: prompt)
+    }
+    public init<S: StringProtocol, V>(
+        _ title: S, value: Binding<V>, formatter: Formatter, onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(title: String(title), text: Self.formatted(value, formatter), prompt: nil, onCommit: onCommit)
+    }
+    public init<V>(
+        _ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter,
+        onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(title: titleKey.key, text: Self.formatted(value, formatter), prompt: nil, onCommit: onCommit)
+    }
+    public init<S: StringProtocol, V>(
+        _ title: S, value: Binding<V>, formatter: Formatter, onEditingChanged: @escaping @MainActor (Bool) -> Void
+    ) where Label == Text {
+        self.init(
+            title: String(title), text: Self.formatted(value, formatter), prompt: nil,
+            onEditingChanged: onEditingChanged)
+    }
+    public init<V>(
+        _ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter,
+        onEditingChanged: @escaping @MainActor (Bool) -> Void
+    ) where Label == Text {
+        self.init(
+            title: titleKey.key, text: Self.formatted(value, formatter), prompt: nil,
+            onEditingChanged: onEditingChanged)
+    }
+    public init<S: StringProtocol, V>(
+        _ title: S, value: Binding<V>, formatter: Formatter, onEditingChanged: @escaping @MainActor (Bool) -> Void,
+        onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(
+            title: String(title), text: Self.formatted(value, formatter), prompt: nil,
+            onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
+    public init<V>(
+        _ titleKey: LocalizedStringKey, value: Binding<V>, formatter: Formatter,
+        onEditingChanged: @escaping @MainActor (Bool) -> Void, onCommit: @escaping @MainActor () -> Void
+    ) where Label == Text {
+        self.init(
+            title: titleKey.key, text: Self.formatted(value, formatter), prompt: nil,
+            onEditingChanged: onEditingChanged, onCommit: onCommit)
+    }
+    public init<V>(
+        value: Binding<V>, formatter: Formatter, prompt: Text? = nil, @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.init(title: "", text: Self.formatted(value, formatter), prompt: prompt, labelBuilder: label)
+    }
+
     func nodes(_ context: Context) -> [Node] {
-        fieldNodes(title: title, text: text, prompt: prompt?.string, secure: false, context)
+        if let labelBuilder {
+            let field = fieldNode(
+                title: "", text: text, prompt: prompt?.string, secure: false, context: context,
+                onEditingChanged: onEditingChanged, onCommit: onCommit)
+            return titled(MovedNode(field, context.placing), labelBuilder(), context)
+        }
+        return fieldNodes(
+            title: title, text: text, prompt: prompt?.string, secure: false, context,
+            onEditingChanged: onEditingChanged, onCommit: onCommit)
     }
 }
 
@@ -59,8 +294,19 @@ public struct SecureField<Label: View>: Primitive {
 
 /// A field as it is where it stands: a box with words in it; in a list's row the words alone; in a form's row its title
 /// and, grouped, the words alone at the row's end (tango tasks/linux/oracle, `h5_form_*`, `h5_row_controls`).
+@MainActor private func fieldNode(
+    title: String, text: Binding<String>, prompt: String?, secure: Bool, context: Context,
+    onEditingChanged: (@MainActor (Bool) -> Void)? = nil, onCommit: (@MainActor () -> Void)? = nil
+) -> FieldNode {
+    let field = FieldNode(title: title, text: text, prompt: prompt ?? "", secure: secure, context: context)
+    field.submit = onCommit
+    field.editing = onEditingChanged
+    return field
+}
+
 @MainActor private func fieldNodes(
-    title: String, text: Binding<String>, prompt: String?, secure: Bool, _ context: Context
+    title: String, text: Binding<String>, prompt: String?, secure: Bool, _ context: Context,
+    onEditingChanged: (@MainActor (Bool) -> Void)? = nil, onCommit: (@MainActor () -> Void)? = nil
 ) -> [Node] {
     let environment = context.environment
     let isAutomatic = !environment.roundedFields && !environment.plainFields
@@ -71,8 +317,9 @@ public struct SecureField<Label: View>: Primitive {
     own.environment.formColumns = false
     if isAutomatic, inRow { own.environment.plainFields = true }
     // (a title beside the field is not its prompt too)
-    let field = FieldNode(
-        title: title, text: text, prompt: prompt ?? (hasTitle ? "" : title), secure: secure, context: own)
+    let field = fieldNode(
+        title: title, text: text, prompt: prompt ?? (hasTitle ? "" : title), secure: secure, context: own,
+        onEditingChanged: onEditingChanged, onCommit: onCommit)
     field.trails = hasTitle && inGroup
     let moved = MovedNode(field, context.placing)
     guard hasTitle else { return [moved] }
@@ -191,6 +438,8 @@ final class FieldNode: Node {
     let environment: EnvironmentValues
     let editor: LineEditor
     var submit: (@MainActor () -> Void)?
+    /// Told when editing starts, and when it ends at a commit.
+    var editing: (@MainActor (Bool) -> Void)?
     /// Whether words shorter than the field stand at its end.
     var trails = false
     /// Set by a search field: a magnifying glass before the text.
@@ -307,13 +556,26 @@ final class FieldNode: Node {
     /// Presses and drags place the caret and select; the keys are the editor's.
     private func takeInput(_ rect: CGRect, _ canvas: inout PaintCanvas, index: @escaping @MainActor (CGPoint) -> Int) {
         let interaction = canvas.interaction
-        let editor = LineEditor(id: id, text: text, secure: secure, submit: submit, interaction: interaction)
+        let editing = editing
+        let commit = submit
+        let onSubmit: (@MainActor () -> Void)? =
+            if commit != nil || editing != nil {
+                {
+                    editing?(false)
+                    commit?()
+                }
+            } else {
+                nil
+            }
+        let editor = LineEditor(
+            id: id, text: text, secure: secure, submit: onSubmit, interaction: interaction)
         let id = id
         let enabled = environment.isEnabled
         canvas.region(id, rect) {
             guard enabled else { return }
             $0.down = { point in
                 interaction.edits[id] = TextEdit(caret: index(point), anchor: index(point))
+                editing?(true)
                 interaction.changed()
             }
             $0.drag = { point in

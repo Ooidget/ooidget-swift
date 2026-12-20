@@ -4,6 +4,28 @@ import Foundation
 public protocol TextAttribute: Hashable {}
 
 extension Text {
+    /// How a line under or through words is drawn.
+    public struct LineStyle: Hashable, Sendable {
+        /// The pattern of a line's marks.
+        public struct Pattern: Hashable, Sendable {
+            let kind: Int
+            public static let solid = Pattern(kind: 0)
+            public static let dot = Pattern(kind: 1)
+            public static let dash = Pattern(kind: 2)
+            public static let dashDot = Pattern(kind: 3)
+            public static let dashDotDot = Pattern(kind: 4)
+        }
+        public var pattern: Pattern
+        public var color: Color?
+        public init(pattern: Pattern = .solid, color: Color? = nil) {
+            self.pattern = pattern
+            self.color = color
+        }
+        public static let single = LineStyle(pattern: .solid, color: nil)
+    }
+}
+
+extension Text {
     public func customAttribute<T: TextAttribute>(_ value: T) -> Text { self }
 
     /// A text laid out line by line: what a text renderer is given to draw.

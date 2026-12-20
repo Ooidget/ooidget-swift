@@ -13,33 +13,161 @@ public struct InlinePresentationIntent: OptionSet, Hashable, Sendable {
     public static let strikethrough = InlinePresentationIntent(rawValue: 32)
 }
 
+extension AttributedString {
+    /// An image that goes with the text, as a sticker or a face of the system's.
+    public struct AdaptiveImageGlyph: Hashable, Sendable {
+        let contentIdentifier: String
+        public init(contentIdentifier: String) { self.contentIdentifier = contentIdentifier }
+    }
+}
+
 extension AttributeScopes {
+    /// The text attributes Core Text has on Apple's systems.
+    public struct CoreTextAttributes {
+        public struct TextAlignmentAttribute: AttributedStringKey {
+            public typealias Value = Int
+            public static let name = "CTTextAlignment"
+        }
+        public struct LineHeightAttribute: AttributedStringKey {
+            public typealias Value = CGFloat
+            public static let name = "NSLineHeight"
+        }
+    }
+    /// The accessibility attributes of attributed text.
+    public struct AccessibilityAttributes {}
     public struct SwiftUIAttributes: AttributeScope {
-        public enum FontKey: AttributedStringKey {
+        public enum FontAttribute: AttributedStringKey, DecodableAttributedStringKey, EncodableAttributedStringKey {
             public typealias Value = Font
             public static let name = "SwiftUI.Font"
+            public static func decode(from decoder: Decoder) throws -> Font {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "a font is not decoded"))
+            }
+            public static func encode(_ value: Font, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode("\(value)")
+            }
         }
-        public enum BackgroundKey: AttributedStringKey {
+        public typealias FontKey = FontAttribute
+        public enum BackgroundColorAttribute: AttributedStringKey, DecodableAttributedStringKey,
+            EncodableAttributedStringKey
+        {
             public typealias Value = Color
             public static let name = "SwiftUI.BackgroundColor"
+            public static func decode(from decoder: Decoder) throws -> Color {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "a colour is not decoded"))
+            }
+            public static func encode(_ value: Color, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode("\(value)")
+            }
         }
-        public enum TrackingKey: AttributedStringKey {
+        public typealias BackgroundKey = BackgroundColorAttribute
+        public enum ForegroundColorAttribute: AttributedStringKey, DecodableAttributedStringKey,
+            EncodableAttributedStringKey
+        {
+            public typealias Value = Color
+            public static let name = "SwiftUI.ForegroundColor"
+            public static func decode(from decoder: Decoder) throws -> Color {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "a colour is not decoded"))
+            }
+            public static func encode(_ value: Color, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode("\(value)")
+            }
+        }
+        public enum TrackingAttribute: AttributedStringKey, DecodableAttributedStringKey, EncodableAttributedStringKey {
             public typealias Value = CGFloat
             public static let name = "SwiftUI.Tracking"
+            public static func decode(from decoder: Decoder) throws -> CGFloat {
+                try decoder.singleValueContainer().decode(CGFloat.self)
+            }
+            public static func encode(_ value: CGFloat, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value)
+            }
         }
-        public enum KerningKey: AttributedStringKey {
+        public typealias TrackingKey = TrackingAttribute
+        public enum KerningAttribute: AttributedStringKey, DecodableAttributedStringKey, EncodableAttributedStringKey {
             public typealias Value = CGFloat
             public static let name = "SwiftUI.Kern"
+            public static func decode(from decoder: Decoder) throws -> CGFloat {
+                try decoder.singleValueContainer().decode(CGFloat.self)
+            }
+            public static func encode(_ value: CGFloat, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value)
+            }
+        }
+        public typealias KerningKey = KerningAttribute
+        public enum BaselineOffsetAttribute: AttributedStringKey {
+            public typealias Value = CGFloat
+            public static let name = "SwiftUI.BaselineOffset"
+        }
+        public enum StrikethroughStyleAttribute: AttributedStringKey,
+            DecodableAttributedStringKey, EncodableAttributedStringKey
+        {
+            public typealias Value = Text.LineStyle
+            public static let name = "SwiftUI.StrikethroughStyle"
+            public static func decode(from decoder: Decoder) throws -> Text.LineStyle {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: [], debugDescription: "a line style is not decoded"))
+            }
+            public static func encode(_ value: Text.LineStyle, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value.pattern.kind)
+            }
+        }
+        public enum UnderlineStyleAttribute: AttributedStringKey,
+            DecodableAttributedStringKey, EncodableAttributedStringKey
+        {
+            public typealias Value = Text.LineStyle
+            public static let name = "SwiftUI.UnderlineStyle"
+            public static func decode(from decoder: Decoder) throws -> Text.LineStyle {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: [], debugDescription: "a line style is not decoded"))
+            }
+            public static func encode(_ value: Text.LineStyle, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value.pattern.kind)
+            }
+        }
+        public enum AdaptiveImageGlyphAttribute: AttributedStringKey,
+            DecodableAttributedStringKey, EncodableAttributedStringKey
+        {
+            public typealias Value = AttributedString.AdaptiveImageGlyph
+            public static let name = "NSAdaptiveImageGlyph"
+            public static func decode(from decoder: Decoder) throws -> AttributedString.AdaptiveImageGlyph {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: [], debugDescription: "an adaptive image glyph is not decoded"))
+            }
+            public static func encode(_ value: AttributedString.AdaptiveImageGlyph, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value.contentIdentifier)
+            }
         }
         public enum IntentKey: AttributedStringKey {
             public typealias Value = InlinePresentationIntent
             public static let name = "NSInlinePresentationIntent"
         }
         public let inlinePresentationIntent: IntentKey
-        public let font: FontKey
-        public let backgroundColor: BackgroundKey
-        public let tracking: TrackingKey
-        public let kern: KerningKey
+        public let font: FontAttribute
+        public let foregroundColor: ForegroundColorAttribute
+        public let backgroundColor: BackgroundColorAttribute
+        public let tracking: TrackingAttribute
+        public let kern: KerningAttribute
+        public let baselineOffset: BaselineOffsetAttribute
+        public let strikethroughStyle: StrikethroughStyleAttribute
+        public let underlineStyle: UnderlineStyleAttribute
+        public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute
+        public var accessibility: AccessibilityAttributes {
+            fatalError("accessibility attributes are not read here")
+        }
+        public var alignment: CoreTextAttributes.TextAlignmentAttribute {
+            fatalError("alignment is not read here")
+        }
+        public var lineHeight: CoreTextAttributes.LineHeightAttribute {
+            fatalError("line height is not read here")
+        }
         public let foundation: FoundationAttributes
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }

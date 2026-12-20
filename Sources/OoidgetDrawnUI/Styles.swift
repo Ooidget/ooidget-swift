@@ -296,6 +296,11 @@ public struct Font: Hashable, Sendable {
     /// A text with no font said is in this one: the body's, which asks no room below another text.
     static let standard = Font(size: 13)
 
+    /// A text style of the system's own: what `Font` names its sizes by.
+    public enum TextStyle: String, Codable, Hashable, Sendable, CaseIterable {
+        case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
+    }
+
     // (the sizes and lines macOS 27 gives its text styles; title2's is the height of a SwiftUI text in it, where
     // AppKit's style says 22)
     public static let largeTitle = Font(size: 26, lines: 31, pitch: 32, leading: 1.5)

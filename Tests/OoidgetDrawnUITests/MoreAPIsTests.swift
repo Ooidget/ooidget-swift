@@ -48,8 +48,32 @@ private struct Gesture: NSGestureRecognizerRepresentable {
     var body: some View { Color.clear.frame(width: 10, height: 10) }
 }
 
+private struct Weight: TextAttribute { let value: Int }
+
 @MainActor private struct PreviewStyle: PreviewModifier {
     func body(content: Content, context: Void) -> some View { content }
+}
+
+private struct FormattedField: View {
+    @State private var count = 3
+    @State private var edits: [Bool] = []
+    @State private var commits = 0
+    @State private var selection: TextSelection? = TextSelection(ranges: [0..<1])
+
+    var body: some View {
+        VStack {
+            TextField("Count", value: $count, format: .number)
+            TextField(text: .constant("Ada"), selection: $selection) {
+                Text("Person")
+            }
+            TextField(
+                "Edits", text: .constant(""),
+                onEditingChanged: { edits.append($0) },
+                onCommit: { commits += 1 })
+            Text("count \(count) edits \(edits.count) commits \(commits)")
+            Text("style \(Text.LineStyle.single.pattern == .solid ? "solid" : "other")")
+        }
+    }
 }
 
 @MainActor @Suite struct MoreAPIsTests {
@@ -115,6 +139,29 @@ private struct Gesture: NSGestureRecognizerRepresentable {
         }
         let fade = Fade()
         _ = fade.body(content: PlaceholderContentView<Fade>(), phase: .identity)
+    }
+
+    @Test func textFieldsTakeValuesLabelsAndReportEditing() throws {
+        let view = try Driven(FormattedField(), size: CGSize(width: 320, height: 240))
+        #expect(view.texts.contains("count 3 edits 0 commits 0"))
+        #expect(view.texts.contains("style solid"))
+        #expect(view.texts.contains("Person"))
+        view.click(try view.element("Count"))
+        view.type("5")
+        #expect(view.texts.contains("count 35 edits 0 commits 0"))
+        view.click(try view.element("Edits"))
+        view.type("x")
+        view.press(VirtualKey.enter)
+        #expect(view.texts.contains("count 35 edits 2 commits 1"))
+        #expect(Font.TextStyle.body == .body && Font.TextStyle.allCases.count == 11)
+        #expect(Text.LineStyle(pattern: .dash, color: .red) != .single)
+        #expect(Text.LineStyle.Pattern.dashDot != .dashDotDot)
+        var attributed = AttributedString("Hi")
+        attributed[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] = 2
+        #expect(attributed[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] == 2)
+        #expect(AttributeScopes.SwiftUIAttributes.FontAttribute.name == "SwiftUI.Font")
+        _ = AttributedString.AdaptiveImageGlyph(contentIdentifier: "glyph")
+        _ = Text("Hi").customAttribute(Weight(value: 2))
     }
 
 }
