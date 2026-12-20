@@ -31,14 +31,14 @@ extension TableColumn where Sort: SortComparator, RowValue == Sort.Compared, Lab
     }
 }
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
-    public init<V: Comparable & Sendable>(
+    public init<V: Comparable>(
         _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, V> & Sendable,
         @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
         column = _TableColumn(
             title: AnyView(Text(titleKey)), cell: { AnyView(content($0)) }, comparator: KeyPathComparator(value))
     }
-    public init<V: Comparable & Sendable>(
+    public init<V: Comparable>(
         _ title: Text, value: KeyPath<RowValue, V> & Sendable,
         @ViewBuilder content: @escaping (RowValue) -> Content
     ) {
@@ -47,10 +47,16 @@ extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
     }
 }
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
-    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable) {
+    public init(
+        _ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
         self.init(titleKey, value: value) { Text($0[keyPath: value]) }
     }
-    public init(_ title: Text, value: KeyPath<RowValue, String> & Sendable) {
+    public init(
+        _ title: Text, value: KeyPath<RowValue, String> & Sendable,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
         self.init(title, value: value) { Text($0[keyPath: value]) }
     }
 }
@@ -148,12 +154,14 @@ extension TableStyle where Self == InsetTableStyle {
     associatedtype TableRowBody: TableRowContent = Never
     var tableRowBody: TableRowBody { get }
     var _rowValue: TableRowValue? { get }
+    var _allRowValues: [TableRowValue] { get }
 }
 extension TableRowContent where TableRowBody == Never {
     public var tableRowBody: Never { fatalError("Never has no table row body") }
 }
 extension TableRowContent {
     public var _rowValue: TableRowValue? { nil }
+    public var _allRowValues: [TableRowValue] { _rowValue.map { [$0] } ?? [] }
     public func selectionDisabled(_ disabled: Bool = true) -> some TableRowContent { self }
     public func onHover(perform action: @escaping (Bool) -> Void) -> some TableRowContent { self }
     public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TableRowContent { self }
@@ -166,6 +174,7 @@ extension Never: TableRowContent {
     public typealias TableRowBody = Never
     public var tableRowBody: Never { fatalError("Never has no table row body") }
     public var _rowValue: Never? { nil }
+    public var _allRowValues: [Never] { [] }
 }
 extension _ConditionalContent: TableRowContent
 where First: TableRowContent, Second: TableRowContent, First.TableRowValue == Second.TableRowValue {
@@ -177,25 +186,42 @@ where First: TableRowContent, Second: TableRowContent, First.TableRowValue == Se
         case .second(let content): content._rowValue
         }
     }
+    public var _allRowValues: [First.TableRowValue] {
+        switch branch {
+        case .first(let content): content._allRowValues
+        case .second(let content): content._allRowValues
+        }
+    }
+}
+extension Optional: TableRowContent where Wrapped: TableRowContent {
+    public typealias TableRowBody = Never
+    public var tableRowBody: Never { fatalError("Never has no table row body") }
+    public var _rowValue: Wrapped.TableRowValue? { self?._rowValue }
+    public var _allRowValues: [Wrapped.TableRowValue] { self?._allRowValues ?? [] }
 }
 public struct TableRow<RowValue: Identifiable>: TableRowContent {
     public typealias TableRowBody = Never
     public let row: RowValue
     public var _rowValue: RowValue? { row }
+    public var _allRowValues: [RowValue] { [row] }
     public init(_ row: RowValue) { self.row = row }
 }
 public struct TupleTableRowContent<RowValue: Identifiable, T>: TableRowContent {
     public typealias TableRowBody = Never
     public var value: T
     var firstValue: RowValue?
+    var allValues: [RowValue]
     public var _rowValue: RowValue? { firstValue }
+    public var _allRowValues: [RowValue] { allValues }
     public init() where T == () {
         value = ()
         firstValue = nil
+        allValues = []
     }
-    init(_ value: T, first: RowValue?) {
+    init(_ value: T, rows: [RowValue]) {
         self.value = value
-        self.firstValue = first
+        self.firstValue = rows.first
+        self.allValues = rows
     }
 }
 @resultBuilder @MainActor public enum TableRowBuilder<Value: Identifiable> {
@@ -217,24 +243,59 @@ public struct TupleTableRowContent<RowValue: Identifiable, T>: TableRowContent {
 }
 
 extension Table {
-    public init<C: TableColumnContent>(
-        _ data: [Value], columnCustomization: Binding<TableColumnCustomization<Value>>,
+    public init<D: RandomAccessCollection, C: TableColumnContent>(
+        _ data: D, columnCustomization: Binding<TableColumnCustomization<Value>>,
         @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
-        self.init(data, nil, nil, columns()._columns)
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), nil, nil, columns()._columns)
     }
-    public init<C: TableColumnContent>(
-        _ data: [Value], selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>,
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value, Sort> columns: () -> C
+    )
+    where
+        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
+        Sort.Compared == Value
+    {
+        self.init(Array(data), nil, Self.keyPathSortOrder(sortOrder), columns()._columns)
+    }
+    public init<D: RandomAccessCollection, C: TableColumnContent>(
+        _ data: D, selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>,
         @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
-        self.init(data, List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
-
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), List<Value.ID, EmptyView>.one(selection), nil, columns()._columns)
     }
-    public init<C: TableColumnContent>(
-        _ data: [Value], selection: Binding<Set<Value.ID>>,
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>,
+        columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value, Sort> columns: () -> C
+    )
+    where
+        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
+        Sort.Compared == Value
+    {
+        self.init(
+            Array(data), List<Value.ID, EmptyView>.one(selection), Self.keyPathSortOrder(sortOrder),
+            columns()._columns)
+    }
+    public init<D: RandomAccessCollection, C: TableColumnContent>(
+        _ data: D, selection: Binding<Set<Value.ID>>,
         columnCustomization: Binding<TableColumnCustomization<Value>>,
         @TableColumnBuilder<Value, Never> columns: () -> C
-    ) where C.TableRowValue == Value, C.TableColumnSortComparator == Never {
-        self.init(data, List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
+    ) where D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Never {
+        self.init(Array(data), List<Value.ID, EmptyView>.several(selection), nil, columns()._columns)
+    }
+    public init<D: RandomAccessCollection, Sort: SortComparator, C: TableColumnContent>(
+        _ data: D, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>,
+        columnCustomization: Binding<TableColumnCustomization<Value>>,
+        @TableColumnBuilder<Value, Sort> columns: () -> C
+    )
+    where
+        D.Element == Value, C.TableRowValue == Value, C.TableColumnSortComparator == Sort,
+        Sort.Compared == Value
+    {
+        self.init(
+            Array(data), List<Value.ID, EmptyView>.several(selection), Self.keyPathSortOrder(sortOrder),
+            columns()._columns)
     }
 }

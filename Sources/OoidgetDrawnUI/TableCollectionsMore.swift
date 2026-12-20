@@ -154,18 +154,21 @@ public struct EquatableView<Content: View & Equatable>: View {
 }
 public struct EmptyTableRowContent<RowValue: Identifiable>: TableRowContent {
     public var _rowValue: RowValue? { nil }
+    public var _allRowValues: [RowValue] { [] }
     public init() {}
 }
 public struct TableForEachContent<Data: RandomAccessCollection>: TableRowContent where Data.Element: Identifiable {
     public typealias TableRowValue = Data.Element
     public var data: Data
     public var _rowValue: Data.Element? { data.first }
+    public var _allRowValues: [Data.Element] { Array(data) }
     public init(_ data: Data) { self.data = data }
 }
 public struct TableHeaderRowContent<RowValue: Identifiable, Content: View>: TableRowContent {
     public var rowValue: RowValue
     public var content: Content
     public var _rowValue: RowValue? { rowValue }
+    public var _allRowValues: [RowValue] { [rowValue] }
     public init(_ rowValue: RowValue, @ViewBuilder content: () -> Content) {
         self.rowValue = rowValue
         self.content = content()
@@ -176,6 +179,7 @@ where Data.Element: Identifiable {
     public typealias TableRowValue = Data.Element
     public var data: Data
     public var _rowValue: Data.Element? { data.first }
+    public var _allRowValues: [Data.Element] { Array(data) }
     public init(_ data: Data) { self.data = data }
 }
 public struct DisclosureTableRow<Row: Identifiable, Content: TableRowContent>: TableRowContent
@@ -184,6 +188,7 @@ where Content.TableRowValue == Row {
     public var isExpanded: Binding<Bool>?
     public var content: Content
     public var _rowValue: Row? { row }
+    public var _allRowValues: [Row] { [row] + content._allRowValues }
     public init(_ row: Row, isExpanded: Binding<Bool>? = nil, content: () -> Content) {
         self.row = row
         self.isExpanded = isExpanded

@@ -283,14 +283,14 @@ extension TableRowBuilder {
         _ c0: C0, _ c1: C1
     ) -> TupleTableRowContent<Value, (C0, C1)>
     where Value == C0.TableRowValue, C0.TableRowValue == C1.TableRowValue {
-        TupleTableRowContent<Value, (C0, C1)>((c0, c1), first: [c0._rowValue, c1._rowValue].compactMap { $0 }.first)
+        TupleTableRowContent<Value, (C0, C1)>((c0, c1), rows: [c0._allRowValues, c1._allRowValues].flatMap { $0 })
     }
     public static func buildBlock<C0: TableRowContent, C1: TableRowContent, C2: TableRowContent>(
         _ c0: C0, _ c1: C1, _ c2: C2
     ) -> TupleTableRowContent<Value, (C0, C1, C2)>
     where Value == C0.TableRowValue, C0.TableRowValue == C1.TableRowValue, C1.TableRowValue == C2.TableRowValue {
         TupleTableRowContent<Value, (C0, C1, C2)>(
-            (c0, c1, c2), first: [c0._rowValue, c1._rowValue, c2._rowValue].compactMap { $0 }.first)
+            (c0, c1, c2), rows: [c0._allRowValues, c1._allRowValues, c2._allRowValues].flatMap { $0 })
     }
     public static func buildBlock<C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent>(
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3
@@ -300,7 +300,8 @@ extension TableRowBuilder {
         C2.TableRowValue == C3.TableRowValue
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3)>(
-            (c0, c1, c2, c3), first: [c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue].compactMap { $0 }.first)
+            (c0, c1, c2, c3),
+            rows: [c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues].flatMap { $0 })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent
@@ -313,7 +314,9 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4)>(
             (c0, c1, c2, c3, c4),
-            first: [c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue].compactMap { $0 }.first)
+            rows: [c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues].flatMap {
+                $0
+            })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent,
@@ -327,9 +330,10 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4, C5)>(
             (c0, c1, c2, c3, c4, c5),
-            first: [c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue, c5._rowValue].compactMap {
-                $0
-            }.first)
+            rows: [
+                c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues,
+                c5._allRowValues,
+            ].flatMap { $0 })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent,
@@ -344,8 +348,10 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4, C5, C6)>(
             (c0, c1, c2, c3, c4, c5, c6),
-            first: [c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue, c5._rowValue, c6._rowValue]
-                .compactMap { $0 }.first)
+            rows: [
+                c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues,
+                c5._allRowValues, c6._allRowValues,
+            ].flatMap { $0 })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent,
@@ -360,10 +366,10 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4, C5, C6, C7)>(
             (c0, c1, c2, c3, c4, c5, c6, c7),
-            first: [
-                c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue, c5._rowValue, c6._rowValue,
-                c7._rowValue,
-            ].compactMap { $0 }.first)
+            rows: [
+                c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues,
+                c5._allRowValues, c6._allRowValues, c7._allRowValues,
+            ].flatMap { $0 })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent,
@@ -379,10 +385,10 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4, C5, C6, C7, C8)>(
             (c0, c1, c2, c3, c4, c5, c6, c7, c8),
-            first: [
-                c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue, c5._rowValue, c6._rowValue,
-                c7._rowValue, c8._rowValue,
-            ].compactMap { $0 }.first)
+            rows: [
+                c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues,
+                c5._allRowValues, c6._allRowValues, c7._allRowValues, c8._allRowValues,
+            ].flatMap { $0 })
     }
     public static func buildBlock<
         C0: TableRowContent, C1: TableRowContent, C2: TableRowContent, C3: TableRowContent, C4: TableRowContent,
@@ -398,9 +404,9 @@ extension TableRowBuilder {
     {
         TupleTableRowContent<Value, (C0, C1, C2, C3, C4, C5, C6, C7, C8, C9)>(
             (c0, c1, c2, c3, c4, c5, c6, c7, c8, c9),
-            first: [
-                c0._rowValue, c1._rowValue, c2._rowValue, c3._rowValue, c4._rowValue, c5._rowValue, c6._rowValue,
-                c7._rowValue, c8._rowValue, c9._rowValue,
-            ].compactMap { $0 }.first)
+            rows: [
+                c0._allRowValues, c1._allRowValues, c2._allRowValues, c3._allRowValues, c4._allRowValues,
+                c5._allRowValues, c6._allRowValues, c7._allRowValues, c8._allRowValues, c9._allRowValues,
+            ].flatMap { $0 })
     }
 }

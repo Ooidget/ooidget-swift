@@ -74,18 +74,21 @@ extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
     }
 }
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
-    public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String> & Sendable) {
+    public init<S: StringProtocol>(
+        _ title: S, value: KeyPath<RowValue, String> & Sendable,
+        comparator: String.StandardComparator = .localizedStandard
+    ) {
         self.init(title, value: value) { Text($0[keyPath: value]) }
     }
 }
 extension TableColumn where Sort == Never, Content == Text, Label == Text {
-    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String>) {
+    public init(_ titleKey: LocalizedStringKey, value: KeyPath<RowValue, String> & Sendable) {
         column = _TableColumn(title: AnyView(Text(titleKey)), cell: { AnyView(Text($0[keyPath: value])) })
     }
-    public init(_ title: Text, value: KeyPath<RowValue, String>) {
+    public init(_ title: Text, value: KeyPath<RowValue, String> & Sendable) {
         column = _TableColumn(title: AnyView(title), cell: { AnyView(Text($0[keyPath: value])) })
     }
-    public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String>) {
+    public init<S: StringProtocol>(_ title: S, value: KeyPath<RowValue, String> & Sendable) {
         column = _TableColumn(title: AnyView(Text(title)), cell: { AnyView(Text($0[keyPath: value])) })
     }
 }

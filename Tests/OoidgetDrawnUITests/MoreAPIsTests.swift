@@ -1348,4 +1348,53 @@ private struct FormattedField: View {
         #expect(driven.texts.contains("Name") && driven.texts.contains("Again"))
     }
 
+    @Test func tableRowsBuildersAndTreeInitializersWork() throws {
+        struct Item: Identifiable {
+            let id: Int
+            let name: String
+        }
+        struct Node: Identifiable {
+            let id: Int
+            let name: String
+            let children: [Node]?
+        }
+        let first = Item(id: 1, name: "One")
+        let second = Item(id: 2, name: "Two")
+        let rowsTable = Table(of: Item.self) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+            TableRow(second)
+        }
+        let rowsDriven = try Driven(rowsTable, size: CGSize(width: 240, height: 120))
+        #expect(rowsDriven.texts.contains("One") && rowsDriven.texts.contains("Two"))
+        let selected = Table(of: Item.self, selection: .constant(nil)) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+        }
+        #expect(try Driven(selected, size: CGSize(width: 240, height: 100)).texts.contains("One"))
+        let sorted = Table(sortOrder: .constant([KeyPathComparator(\Item.name)])) {
+            TableColumn("Name", value: \Item.name)
+        } rows: {
+            TableRow(first)
+            TableRow(second)
+        }
+        #expect(try Driven(sorted, size: CGSize(width: 240, height: 120)).texts.contains("Name"))
+        let child = Node(id: 2, name: "Child", children: nil)
+        let tree = [Node(id: 1, name: "Root", children: [child])]
+        let treeTable = Table(tree, children: \Node.children) {
+            TableColumn("Name", value: \Node.name)
+        }
+        let treeDriven = try Driven(treeTable, size: CGSize(width: 240, height: 120))
+        #expect(treeDriven.texts.contains("Root") && treeDriven.texts.contains("Child"))
+        let comparatorColumn: TableColumn<Item, KeyPathComparator<Item>, Text, Text> = TableColumn(
+            "Name", value: \Item.name, comparator: String.StandardComparator.localizedStandard
+        ) { Text($0.name) }
+        #expect(comparatorColumn._columns.count == 1)
+        let stringComparatorColumn: TableColumn<Item, KeyPathComparator<Item>, Text, Text> = TableColumn(
+            "Name", value: \Item.name, comparator: String.StandardComparator.localizedStandard)
+        #expect(stringComparatorColumn._columns.count == 1)
+    }
+
 }
