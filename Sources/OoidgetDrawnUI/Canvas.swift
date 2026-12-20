@@ -247,6 +247,11 @@ import OoidgetCoreGraphics
         for place in regions.indices.dropFirst(index) { regions[place].keys?.handlers.append(handler) }
     }
 
+    /// The same for the characters typed.
+    mutating func handleText(after index: Int, _ handler: @escaping @MainActor (String) -> Bool) {
+        for place in regions.indices.dropFirst(index) { regions[place].keys?.textHandlers.append(handler) }
+    }
+
     mutating func box(_ role: String, _ label: String, _ frame: CGRect) {
         let shown = visible.intersection(frame)
         guard !shown.isNull, shown.height > 0 else { return }

@@ -3,6 +3,7 @@ import OoidgetAppKit
 
 /// The host's virtual keys that the adapter acts on.
 enum VirtualKey {
+    static let (pageUp, pageDown) = (33, 34)
     static let backspace = 8, tab = 9, enter = 13, escape = 27, space = 32
     static let end = 35, home = 36, left = 37, up = 38, right = 39, down = 40, delete = 46
     static let a = 65, c = 67, v = 86, x = 88

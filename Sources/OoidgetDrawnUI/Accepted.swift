@@ -61,6 +61,8 @@ public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeCl
     public static let leftArrow = KeyEquivalent(code: VirtualKey.left)
     public static let rightArrow = KeyEquivalent(code: VirtualKey.right)
     public static let home = KeyEquivalent(code: VirtualKey.home)
+    public static let pageUp = KeyEquivalent(code: VirtualKey.pageUp)
+    public static let pageDown = KeyEquivalent(code: VirtualKey.pageDown)
     public static let end = KeyEquivalent(code: VirtualKey.end)
 }
 
@@ -77,7 +79,8 @@ public struct KeyPress: Sendable {
     public enum Result: Sendable { case handled, ignored }
     public let key: KeyEquivalent
     public let modifiers: EventModifiers
-    public var characters: String { "" }
+    /// What the key types, for `onKeyPress(characters:)`; "" for one asked for by its key.
+    public var characters = ""
 }
 
 extension View {
@@ -135,6 +138,19 @@ extension View {
         _ key: KeyEquivalent, action: @escaping @MainActor () -> KeyPress.Result
     ) -> some View {
         onKeyPress(keys: [key]) { _ in action() }
+    }
+    /// The characters of a set, as they are typed: those the action handles go no further. (Modifiers are not told.)
+    public func onKeyPress(
+        characters: CharacterSet, action: @escaping @MainActor (KeyPress) -> KeyPress.Result
+    ) -> some View {
+        around { node, rect, canvas in
+            let before = canvas.regionCount
+            node.place(rect, &canvas)
+            canvas.handleText(after: before) { text in
+                guard let first = text.first, text.unicodeScalars.allSatisfy(characters.contains) else { return false }
+                return action(KeyPress(key: KeyEquivalent(first), modifiers: [], characters: text)) == .handled
+            }
+        }
     }
     public func onKeyPress(
         keys: Set<KeyEquivalent>, action: @escaping @MainActor (KeyPress) -> KeyPress.Result

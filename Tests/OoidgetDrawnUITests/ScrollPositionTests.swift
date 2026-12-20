@@ -214,6 +214,26 @@ private struct Bars: View {
 }
 
 @MainActor @Suite struct ScrollPositionTests {
+    @Test func aNotchGlidesAndSeveralGoTheWholeWay() throws {
+        let said = Said()
+        let stage = try Stage(Lines(model: Model(), said: said))
+        stage.driven.host.easesWheel = true
+        stage.rest()
+        func offset() throws -> Double { try #require(said.offsets.last).1 }
+        stage.wheel(1)
+        _ = stage.driven.frame
+        stage.clock.now += 0.03
+        _ = stage.driven.frame
+        #expect(try offset() > 0 && offset() < 40)
+        stage.wheel(1)
+        stage.rest()
+        #expect(try offset() == 80)
+        // (a touchpad's: at once)
+        stage.wheel(0.5)
+        _ = stage.driven.frame
+        #expect(try offset() == 100)
+    }
+
     @Test func theGeometryIsToldWhenItChangesAndOnlyThen() throws {
         let (model, said) = (Model(), Said())
         let stage = try Stage(Lines(model: model, said: said))

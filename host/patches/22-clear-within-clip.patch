@@ -1,0 +1,69 @@
+--- a/ooidget-native/app/tests/ListDamageTest.cpp
++++ b/ooidget-native/app/tests/ListDamageTest.cpp
+@@ -196,11 +196,35 @@
+     oo_window_close(window);
+     oo_app_free(app);
+ }
++
++// A window with its own title bar is cleared to black before its frame is drawn: where only a part is drawn again, only
++// that part is cleared, and the rest stays as it was shown.
++void ownTitleBar()
++{
++    OoApp* app = oo_app_new("tests", OOIDGET_APP_FONT);
++    app->ownTitleBar = 40;
++    const char* bundle = R"J({ "components": { "scene": { "widget": { "size": [800, 600], "fit": "fill", "layers": [{ "slot": "scene" }] } } } })J";
++    OoWindow* window = oo_window_new_headless(app, (int)kW, (int)kH, bundle, "scene");
++    check(window != nullptr, "a headless window of its own title bar");
++    if (!window) return;
++    offscreen::OffscreenWindow surface(kW, kH);
++    check(window->canvas.initialise(&surface) || window->canvas.initialiseOffscreen(kW, kH, 96), "a canvas");
++    const Rect back{ 0, 0, 800, 600 }, box{ 100, 100, 50, 50 }, beside{ 160, 100, 40, 50 }, far{ 500, 400, 40, 40 };
++    for (const uint32_t colour : { 0x0000ffffu, 0x00ff00ffu, 0xff0000ffu }) {
++        window->fillList("scene", List().fill(back, 0xffffffff).fill(box, colour).bytes);
++        const auto px = paint(window);
++        check(shows(at(px, box), colour >> 8), "own title bar: what changed");
++        check(shows(at(px, beside), 0xffffff) && shows(at(px, far), 0xffffff), "own title bar: what did not change is kept");
++    }
++    oo_window_close(window);
++    oo_app_free(app);
++}
+ }
+ 
+ int main()
+ {
+     comparisons();
++    ownTitleBar();
+     badLists(List().command(Command::fill).put<uint8_t>(0).put<uint32_t>(5).bytes, "a list cut short");
+     badLists({ 200 }, "a list with an unknown command");
+     if (headless::failures) std::fprintf(stderr, "%d failures\n", headless::failures);
+--- a/ooidget-native/compat/d2dshim_gl.cpp
++++ b/ooidget-native/compat/d2dshim_gl.cpp
+@@ -1183,11 +1183,23 @@
+         glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+         return;
+     }
+-    setup({}, false, 2);
+-    nvgBeginPath(vg);
+-    nvgRect(vg, 0, 0, (float)w, (float)h);
+-    nvgFillColor(vg, nvgRGBAf(c.r, c.g, c.b, c.a));
+-    nvgFill(vg);
++    // (within the clips, by GL's scissor: NanoVG's is a coverage, and a fill that copies would put nothing, black, all round
++    // them - the rest of a frame of which a part is drawn again. A framebuffer's rows are top first, as the clips are)
++    const Rect r = clipBounds();
++    if (r.empty()) return;
++    if (queued || !instances.empty()) {
++        flush();
++        segment();
++    }
++    const float ox = layers.empty() ? 0.f : (float)layers.back().x, oy = layers.empty() ? 0.f : (float)layers.back().y, s = (float)ss;
++    const auto edge = [&](float v) { return (GLint)std::lround(s * v); };
++    const GLint x0 = edge(r.x - ox), y0 = edge(r.y - oy);
++    glEnable(GL_SCISSOR_TEST);
++    glScissor(x0, y0, std::max(0, edge(r.x + r.w - ox) - x0), std::max(0, edge(r.y + r.h - oy) - y0));
++    glClearColor(c.r * c.a, c.g * c.a, c.b * c.a, c.a);
++    glClear(GL_COLOR_BUFFER_BIT);
++    glDisable(GL_SCISSOR_TEST);
++    ++legacyOps;
+ }
+ 
+ // A scene batch and a NanoVG segment never have work pending at the same

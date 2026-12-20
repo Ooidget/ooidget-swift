@@ -39,6 +39,11 @@ public struct RenderedFrame {
     private lazy var ownSurface = SurfaceView(frame: CGRect(origin: .zero, size: size))
     private let graph = Graph()
     private let interaction = Interaction()
+    /// Whether a notch of a mouse's wheel moves a scroll view over a moment, as it does in a window that is shown.
+    public var easesWheel: Bool {
+        get { interaction.easesWheel }
+        set { interaction.easesWheel = newValue }
+    }
     private let measure: TextMeasuring
     private var regions: [Region] = []
     private var layers = 0
@@ -607,8 +612,10 @@ public struct RenderedFrame {
 
     private func type(_ text: String) -> Bool {
         guard interaction.menu == nil, let focus = interaction.focus,
-            let type = topLayer.last(where: { $0.id == focus && $0.keys != nil })?.keys?.type
+            let taker = topLayer.last(where: { $0.id == focus && $0.keys != nil })?.keys
         else { return interaction.menu != nil || layers > 0 }
+        if taker.textHandlers.contains(where: { $0(text) }) { return true }
+        guard let type = taker.type else { return layers > 0 }
         type(text)
         return true
     }

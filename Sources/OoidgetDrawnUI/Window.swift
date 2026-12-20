@@ -87,21 +87,26 @@ public import OoidgetKit
     /// A window shown on screen, dark as the desktop is unless `dark` says. Its view's tasks run while `application`
     /// does.
     public convenience init(
-        _ application: Application, title: String, view root: Root, size: CGSize, dark: Bool? = nil
+        _ application: Application, title: String, view root: Root, size: CGSize, dark: Bool? = nil,
+        chrome: WindowChrome? = nil
     ) throws {
-        try self.init(application, view: root, size: size, dark: dark) { bundle in
+        try self.init(application, view: root, size: size, dark: dark, chrome: chrome) { bundle in
             try OoidgetKit.Window(
                 application, title: title, width: Int(size.width), height: Int(size.height), bundle: bundle,
                 root: Self.root)
         }
+        isShown = true
+        view.easesWheel = application.environment["reducedMotion"]?.bool != true
         // (after the window: with none the app takes no posted work)
         try MainQueue.serve(through: application)
     }
 
     /// A window never shown (tests): `refresh` it after waiting for the view.
-    public convenience init(headless application: Application, view root: Root, size: CGSize, dark: Bool = false) throws
-    {
-        try self.init(application, view: root, size: size, dark: dark) { bundle in
+    public convenience init(
+        headless application: Application, view root: Root, size: CGSize, dark: Bool = false,
+        chrome: WindowChrome? = nil
+    ) throws {
+        try self.init(application, view: root, size: size, dark: dark, chrome: chrome) { bundle in
             try OoidgetKit.Window(
                 headless: application, width: Int(size.width), height: Int(size.height), bundle: bundle, root: Self.root
             )
@@ -109,7 +114,7 @@ public import OoidgetKit
     }
 
     private init(
-        _ application: Application, view root: Root, size: CGSize, dark: Bool?,
+        _ application: Application, view root: Root, size: CGSize, dark: Bool?, chrome: WindowChrome?,
         open: (String) throws -> OoidgetKit.Window
     ) throws {
         guard DrawListHost.isAvailable else {
@@ -118,7 +123,7 @@ public import OoidgetKit
         self.application = application
         let system = application.environment["dark"]?.bool ?? false
         view = ViewHost(application, view: root, size: size, dark: dark ?? system)
-        window = try open(Self.bundle(size))
+        window = try open(chrome?.bundle(root: Self.root, slot: Self.slot, size: size) ?? Self.bundle(size))
         appKitWindow = NSWindow(contentRect: CGRect(origin: .zero, size: size))
         hosting = NSHostingView(host: view)
         appKitWindow.contentView = hosting
@@ -171,7 +176,13 @@ public import OoidgetKit
         }
         if dark == nil {
             application.onEnvironment { [weak self] environment in
-                MainActor.assumeIsolated { self?.view.isDark = environment["dark"]?.bool ?? false }
+                MainActor.assumeIsolated {
+                    self?.view.isDark = environment["dark"]?.bool ?? false
+                    if self?.isShown == true {
+                        self?.view.easesWheel = environment["reducedMotion"]?.bool != true
+                    }
+                    self?.onEnvironment?(environment)
+                }
             }
         }
         window.onSlots { [weak self] slots in
@@ -266,6 +277,18 @@ public import OoidgetKit
                 }
             }
         }
+    }
+
+    /// Whether it is a window on a screen, not one of a test's.
+    private var isShown = false
+
+    /// The desktop's settings changed while the app runs (`Application.onEnvironment`, which has one handler: this
+    /// window's). For a window that follows the desktop, not one made with its own `dark`.
+    public var onEnvironment: ((JSON) -> Void)?
+
+    /// Where a press moves the window and a double click maximises it, for a window with a `WindowChrome`.
+    public var dragAreas: [WindowChrome.DragArea] = [] {
+        didSet { if dragAreas != oldValue { window.update(["drag": .array(dragAreas.map(\.json))]) } }
     }
 
     /// The window brought up to the view as it is now.

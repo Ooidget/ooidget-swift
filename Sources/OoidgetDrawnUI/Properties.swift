@@ -237,6 +237,8 @@ extension View {
                 if wants() != has { take(has) }
             } else if wants() != has {
                 // (the app asks for it, or takes it away)
+                // (a field starts at its text's end, as one Tab comes to)
+                if wants(), interaction.focus != id { interaction.edits[id] = nil }
                 interaction.focus = wants() ? id : nil
                 interaction.focusReported[id] = wants()
                 interaction.changed()

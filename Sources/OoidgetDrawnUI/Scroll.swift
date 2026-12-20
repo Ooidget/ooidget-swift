@@ -95,14 +95,20 @@ final class ScrollNode: Wrapper {
         let id = id
         let axis = axis
         let observers = canvas.claim(behavior.observers)
+        let notch = behavior.notch
         let followsWheel = observers.contains { $0.followsPhases }
         // (before the content's regions: they lie over it)
         canvas.region(id, shown) {
             $0.scroll = { dx, dy in
-                // (a wheel's notch moves forty points; + is up, so toward the start)
-                let moved = min(max(offset - 40 * (axis == .vertical ? dy : -dx), 0), furthest)
-                guard moved != offset else { return false }
+                // (+ is up, so toward the start)
+                let notches = axis == .vertical ? dy : -dx
+                let eased = interaction.easesWheel && notches != 0 && notches == notches.rounded()
+                // (one more notch adds to where the last is going, so that several in a row go the whole way)
+                let from = eased ? min(max(interaction.scrolled(id, axis), 0), furthest) : offset
+                let moved = min(max(from - notch * notches, 0), furthest)
+                guard moved != from else { return offset != from }
                 interaction.scroll(id, axis, to: moved)
+                if eased { interaction.scrollAnimations[id] = Self.wheelEase }
                 // (the next frame says until when)
                 if followsWheel { interaction.wheeled[id] = .infinity }
                 interaction.changed()
@@ -171,6 +177,7 @@ final class ScrollNode: Wrapper {
 
     /// A wheel has no end of its own: the scrolling is over when no notch has come for this long, in seconds.
     private static let wheelRest = 0.15
+    private static let wheelEase = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.17)
 }
 
 /// The size a scroll view's content had beyond its room at the last frame, for the anchors.
@@ -186,6 +193,8 @@ struct ScrollBehavior {
     var sizeChanges: UnitPoint?
     var alignment: UnitPoint?
     var margins = EdgeInsets()
+    /// How far a wheel's notch moves it.
+    var notch = 40.0
     /// The innermost first, as declared.
     var observers: [ScrollObserver] = []
 }
@@ -256,6 +265,12 @@ public struct ScrollAnchorRole: Hashable, Sendable {
 }
 
 extension View {
+    /// How far one notch of a mouse's wheel moves the scroll views in the view, in points. (Not of SwiftUI: a Mac has
+    /// this in its settings.)
+    public func scrollWheelNotch(_ points: CGFloat) -> some View {
+        environment(changing: { $0.scrolling.notch = Double(points) })
+    }
+
     public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View {
         environment(changing: {
             $0.scrolling.initial = anchor

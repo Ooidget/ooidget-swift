@@ -39,6 +39,9 @@ struct OpenMenu {
     var saidSecondScrollView = false
     /// The scroll views a wheel is turning, each until when it is taken to be.
     var wheeled: [String: Double] = [:]
+    /// Whether a whole notch of a wheel moves a scroll view over a moment, not at once. (A touchpad's parts of notches
+    /// are its motion already.)
+    var easesWheel = false
     /// The menu that is open; the one closed or replaced is told once.
     var menu: OpenMenu? {
         didSet {
@@ -131,6 +134,9 @@ struct KeyTaker {
     var tabs = true
     /// `onKeyPress`'s, the innermost first: each is offered a key before the part's own use of it.
     var handlers: [@MainActor (Int, _ shift: Bool, _ ctrl: Bool) -> Bool] = []
+
+    /// The same for the characters a key gives: one that is taken is not typed.
+    var textHandlers: [@MainActor (String) -> Bool] = []
 
     @MainActor func take(_ code: Int, shift: Bool, ctrl: Bool) -> Bool {
         handlers.contains { $0(code, shift, ctrl) } || key(code, shift, ctrl)

@@ -239,6 +239,8 @@ public struct Font: Hashable, Sendable {
     /// Digits of one width.
     var tabular = false
     var slanted = false
+    /// Inter as it is, not standing for the Mac's face: its own letters' size and widths.
+    var natural = false
     /// The line of a text style, which macOS leads more than its size alone asks.
     var lines: Double?
     /// How far a text style's next line is below one, where that is more than the line's own height.
@@ -248,6 +250,12 @@ public struct Font: Hashable, Sendable {
 
     public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> Font {
         Font(size: Double(size), weight: weight.value, mono: design == .monospaced)
+    }
+    /// A font by its name: Inter, which is there; another is the system's, as a font that is not installed is on a Mac.
+    public static func custom(_ name: String, size: CGFloat) -> Font {
+        var font = Font(size: Double(size))
+        font.natural = name == "Inter"
+        return font
     }
     public func weight(_ weight: Weight) -> Font {
         var copy = self

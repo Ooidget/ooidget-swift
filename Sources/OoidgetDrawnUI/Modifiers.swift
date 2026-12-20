@@ -346,6 +346,9 @@ extension View {
     }
     /// Glass in a capsule.
     public func glassEffect(_ glass: Glass = .regular) -> some View { glassEffect(glass, in: Capsule()) }
+    /// Keeps its room, and is neither seen, pressed nor read out.
+    /// (a view with no opacity is not placed, so nothing of it is there to find)
+    public func hidden() -> some View { opacity(0) }
     public func contentTransition(_ transition: ContentTransition) -> some View { environment(changing: { _ in }) }
     /// Accepted: no scroll bars are drawn.
     public func scrollIndicators(_ visibility: ScrollIndicatorVisibility) -> some View {
