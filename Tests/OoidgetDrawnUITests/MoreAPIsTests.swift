@@ -2162,6 +2162,80 @@ private struct FormattedField: View {
         #expect(equatable.content == Text("Equal"))
     }
 
+    @Test func h7ScrollTargetBehaviorsAndModifiersWork() throws {
+        _ = ContentMarginGuide.container
+        let geometry = ScrollGeometry(
+            contentOffset: .zero, contentSize: .zero, contentInsets: EdgeInsets(), containerSize: .zero)
+        #expect(!geometry.debugDescription.isEmpty && !ScrollPhase.idle.debugDescription.isEmpty)
+        #expect(ScrollInputKind() == ScrollInputKind.direct)
+        let phaseContext = ScrollPhaseChangeContext(geometry: geometry)
+        #expect(phaseContext.velocity == nil)
+        var position = ScrollPosition()
+        position.viewID = nil
+        _ = position.viewID
+        let paging = PagingScrollTargetBehavior()
+        let properties = paging.properties(context: ScrollTargetBehaviorPropertiesContext())
+        #expect(ScrollTargetBehaviorProperties() == properties)
+        var target = ScrollTarget()
+        paging.updateTarget(&target, context: ScrollTargetBehaviorContext())
+        let any = AnyScrollTargetBehavior(paging)
+        any.updateTarget(&target, context: ScrollTargetBehaviorContext())
+        _ = any.properties(context: ScrollTargetBehaviorPropertiesContext())
+        let aligned = ViewAlignedScrollTargetBehavior(anchor: nil)
+        let limited = ViewAlignedScrollTargetBehavior(limitBehavior: .alwaysByFew)
+        let defaultLimited = ViewAlignedScrollTargetBehavior()
+        aligned.updateTarget(&target, context: ScrollTargetBehaviorContext())
+        limited.updateTarget(&target, context: ScrollTargetBehaviorContext())
+        defaultLimited.updateTarget(&target, context: ScrollTargetBehaviorContext())
+        _ = aligned.properties(context: ScrollTargetBehaviorPropertiesContext())
+        let _: PagingScrollTargetBehavior = .paging
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(anchor: .center)
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(limitBehavior: .alwaysByOne)
+        let _: ViewAlignedScrollTargetBehavior = .viewAligned(limitBehavior: .never, anchor: .top)
+        _ = ViewAlignedScrollTargetBehavior.LimitBehavior.automatic
+        _ = ViewAlignedScrollTargetBehavior.LimitBehavior.always
+        var scroll = ScrollView(.vertical) { Text("Content") }
+        #expect(scroll.axes == .vertical)
+        scroll.axes = .horizontal
+        #expect(scroll.axes == .horizontal)
+        let legacyScroll = ScrollView(.vertical, showsIndicators: false) { Text("Content") }
+        _ = legacyScroll
+        var reader = ScrollViewReader { proxy in Text("Reader") }
+        reader.content = { _ in Text("Changed") }
+        let _: any View = reader
+        let view = Text("Base")
+            .contentMargins(for: .container, edges: .all, alignment: .center)
+            .edgesIgnoringSafeArea(.all)
+            .ignoresSafeArea(.container, edges: .top)
+            .ignoresSafeArea(.container, edges: .bottom, alignment: .center)
+            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.5) { _ in }
+            .onScrollVisibilityChange(threshold: 0.5) { _ in }
+            .refreshable {}
+            .safeAreaPadding(4)
+            .safeAreaPadding(EdgeInsets())
+            .safeAreaPadding(.all, 4)
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .scrollClipDisabled()
+            .scrollDisabled(true)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollIndicators(.visible, axes: .vertical)
+            .scrollIndicatorsFlash(onAppear: true)
+            .scrollIndicatorsFlash(trigger: 1)
+            .scrollInputBehavior(.enabled, for: .direct)
+            .scrollPosition(.constant(ScrollPosition()))
+            .scrollPosition(id: .constant(nil as Int?), anchor: .center)
+            .scrollTargetBehavior(paging)
+            .scrollTargetLayout()
+            .scrollTransition(.interactive, axis: .vertical) { _, _ in
+                EmptyVisualEffect()
+            }
+            .scrollTransition(topLeading: .identity, bottomTrailing: .identity) { _, _ in
+                EmptyVisualEffect()
+            }
+        let _: any View = view
+    }
+
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {

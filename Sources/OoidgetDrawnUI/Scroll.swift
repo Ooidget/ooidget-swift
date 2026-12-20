@@ -350,7 +350,18 @@ public struct ScrollView<Content: View>: Primitive {
     public var axis: Axis
     public var content: Content
     public var showsIndicators: Bool
-    public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
+    public var axes: Axis.Set {
+        get { axis == .vertical ? .vertical : .horizontal }
+        set { axis = newValue.contains(.vertical) ? .vertical : .horizontal }
+    }
+    public init(_ axes: Axis.Set = .vertical, @ViewBuilder content: () -> Content) {
+        axis = axes.contains(.vertical) ? .vertical : .horizontal
+        self.content = content()
+        showsIndicators = true
+    }
+    public init(
+        _ axes: Axis.Set = .vertical, showsIndicators: Bool, @ViewBuilder content: () -> Content
+    ) {
         axis = axes.contains(.vertical) ? .vertical : .horizontal
         self.content = content()
         self.showsIndicators = showsIndicators
@@ -530,7 +541,7 @@ extension Interaction {
 }
 
 public struct ScrollViewReader<Content: View>: Primitive {
-    let content: (ScrollViewProxy) -> Content
+    public var content: (ScrollViewProxy) -> Content
     public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content }
     func nodes(_ context: Context) -> [Node] {
         let inner = context.child("reader")
