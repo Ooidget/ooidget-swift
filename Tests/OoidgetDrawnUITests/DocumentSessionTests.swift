@@ -79,6 +79,42 @@ nonisolated final class TextDocument: ReferenceFileDocument, @unchecked Sendable
         #expect(view.texts.contains("Named") && !view.texts.contains("Untitled (Pinch copy)"), "\(view.texts)")
     }
 
+    /// A window's close: a changed document with no file asks where it is saved first, and stays open if that is
+    /// cancelled; one with a file, or with nothing changed, closes at once.
+    @Test func closingAsksWhereOnlyForAChangedNewDocument() throws {
+        let folder = try TemporaryFolder(prefix: "ooidget-document")
+        let file = folder.url.appendingPathComponent("e.txt")
+        let document = TextDocument()
+        let session = DocumentSession(document: document, url: nil)
+        session.draftFolder = folder.url.appendingPathComponent("drafts")
+        var asked = 0
+        session.chooseFile = {
+            asked += 1
+            return nil
+        }
+        #expect(session.closeRequested())
+        #expect(asked == 0)
+        document.edit("second", session.undo)
+        #expect(!session.closeRequested())
+        #expect(asked == 1)
+        session.chooseFile = {
+            asked += 1
+            return file
+        }
+        #expect(session.closeRequested())
+        #expect(asked == 2 && read(file) == "second" && session.url == file)
+
+        let saved = TextDocument()
+        let fromFile = DocumentSession(document: saved, url: file, untitled: "e")
+        fromFile.chooseFile = {
+            Issue.record("a document with a file asks nothing")
+            return nil
+        }
+        saved.edit("third", fromFile.undo)
+        #expect(fromFile.closeRequested())
+        #expect(read(file) == "third")
+    }
+
     /// A new document is written only when asked, to the file chosen.
     @Test func aNewDocumentAsksWhereOnlyWhenSaved() async throws {
         let folder = try TemporaryFolder(prefix: "ooidget-document")

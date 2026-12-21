@@ -30,6 +30,8 @@ public import OoidgetKit
     private var refreshAsked = false
     /// What whoever holds the window does once it is closed.
     var onClosed: (() -> Void)?
+    /// A say in the window's closing when asked from outside: true lets it close, false keeps it (to ask the person first).
+    public func onCloseRequest(_ handler: (() -> Bool)?) { window.onCloseRequest(handler) }
     /// The wait before a frame that asked for another of itself is shown again.
     private var pacing: Application.Timer?
     private static var frameMs: Int { 16 }

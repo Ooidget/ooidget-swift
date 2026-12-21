@@ -375,7 +375,8 @@ nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObjec
         onClose: {
             session.close()
             if let key { _OpenFiles.documents[key] = nil }
-        })
+        },
+        onCloseRequest: { session.closeRequested() })
     if opened, let key { _OpenFiles.documents[key] = document }
 }
 
@@ -877,7 +878,7 @@ extension App {
     /// A window for a document: always a new one. False when none could be made.
     @discardableResult static func openDocumentWindow(
         title: String, view: AnyView, undo: UndoManager, onSave: @escaping () -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void, onCloseRequest: (() -> Bool)? = nil
     ) -> Bool {
         guard let host = application else {
             _Desktop._report("no app is running to open \(title)")
@@ -900,6 +901,7 @@ extension App {
         })
         do {
             let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
+            if let onCloseRequest { window.onCloseRequest(onCloseRequest) }
             keep(window, as: "document-\(UUID().uuidString)", closing: onClose)
             return true
         } catch {

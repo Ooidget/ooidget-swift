@@ -123,6 +123,20 @@ import OoidgetUTType
         }
     }
 
+    /// The window's close was asked for from outside (its own close button, the compositor): what changed is written,
+    /// and a document with no file yet is saved where the person says, as the Mac asks before closing one that was never
+    /// saved. False keeps the window open (the save was cancelled); true lets it close.
+    func closeRequested() -> Bool {
+        // (a change of this turn is still in its group, not yet told of)
+        undo._closeEventGroup()
+        if url == nil, unsaved {
+            save()
+            return url != nil
+        }
+        close()
+        return true
+    }
+
     /// The window is closing: what has changed is written now, a new document to its draft.
     func close() {
         // (a change of this turn is still in its group, not yet told of)
