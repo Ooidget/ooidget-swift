@@ -44,7 +44,7 @@ public struct EnvironmentValues {
     public var scenePhase = ScenePhase.background
     public var undoManager: UndoManager?
     public var openURL = OpenURLAction { _ in .systemAction }
-    public internal(set) var colorScheme = ColorScheme.light
+    public var colorScheme = ColorScheme.light
     public internal(set) var accessibilityReduceMotion = false
     public internal(set) var accessibilityReduceTransparency = false
     public var isEnabled = true

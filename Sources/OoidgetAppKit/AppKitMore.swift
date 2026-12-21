@@ -134,9 +134,12 @@ extension NSImage.SymbolConfiguration {
         _colors = paletteColors
     }
 }
-extension NSGraphicsContext {
-    /// A context that draws into a bitmap of the app's own: none is made here.
-    public convenience init?(bitmapImageRep: NSBitmapImageRep) { nil }
+@MainActor extension NSGraphicsContext {
+    /// A context that draws into a bitmap of the app's own.
+    public convenience init?(bitmapImageRep: NSBitmapImageRep) {
+        guard let context = bitmapImageRep._bitmapContext else { return nil }
+        self.init(cgContext: context, flipped: false)
+    }
 }
 extension NSString {
     public struct DrawingOptions: OptionSet, Sendable {

@@ -135,4 +135,6 @@ public final class NSColor: Sendable, Hashable {
     public static let systemPink = system("pink", (0xff2d55, 1), (0xff375f, 1))
     public static let systemBrown = system("brown", (0xac7f5e, 1), (0xb78a66, 1))
     public static let systemGray = system("gray", (0x8e8e93, 1), (0x98989d, 1))
+    public static let darkGray = NSColor(white: 0x55 / 255.0, alpha: 1)
+    public static let lightGray = NSColor(white: 0xAA / 255.0, alpha: 1)
 }

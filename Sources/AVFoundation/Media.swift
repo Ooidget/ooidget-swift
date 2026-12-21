@@ -240,6 +240,10 @@ public final class AVPlayer: NSObject, @unchecked Sendable {
         playerItem?.player = self
     }
 
+    public convenience init(url: URL) {
+        self.init(playerItem: AVPlayerItem(url: url))
+    }
+
     func time(atHost host: Double) -> Double {
         let moved = from + (host - since) * Double(speed)
         let end = item?.duration.seconds ?? .nan

@@ -36,6 +36,26 @@ public func CGImageSourceCreateWithURL(_ url: CFURL, _ options: CFDictionary?) -
 }
 public func CGImageSourceGetCount(_ source: CGImageSource) -> Int { source.image == nil ? 0 : 1 }
 
+public enum CGImageSourceStatus: Int32, Sendable {
+    case statusUnexpectedEOF = -5
+    case statusInvalidData = -4
+    case statusUnknown = -3
+    case statusReadingHeader = -2
+    case statusIncomplete = -1
+    case statusComplete = 0
+}
+
+public func CGImageSourceGetType(_ source: CGImageSource) -> CFString? {
+    let bytes = [UInt8](source.data.prefix(8))
+    if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "public.png" }
+    if bytes.starts(with: [0xFF, 0xD8]) { return "public.jpeg" }
+    return nil
+}
+
+public func CGImageSourceGetStatusAtIndex(_ source: CGImageSource, _ index: Int) -> CGImageSourceStatus {
+    index == 0 && source.image != nil ? .statusComplete : .statusInvalidData
+}
+
 public func CGImageSourceCopyPropertiesAtIndex(_ source: CGImageSource, _ index: Int, _ options: CFDictionary?)
     -> CFDictionary?
 {

@@ -117,6 +117,8 @@ public final class MDLTransform: NSObject, @unchecked Sendable {
 }
 
 public final class MDLAsset: NSObject, @unchecked Sendable {
+    public var startTime: TimeInterval = 0
+    public var endTime: TimeInterval = 0
     public init(url: URL?, vertexDescriptor: MDLVertexDescriptor?, bufferAllocator: AnyObject?) { super.init() }
     public class func canImportFileExtension(_ extension: String) -> Bool { false }
     public func loadTextures() {}

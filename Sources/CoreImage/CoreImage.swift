@@ -36,12 +36,45 @@ public struct CIFormat: Hashable, Sendable {
     public static let BGRA8 = CIFormat(name: "BGRA8")
 }
 
+public let kCIInputImageKey = "inputImage"
+public let kCIInputCenterKey = "inputCenter"
+public let kCIInputRadiusKey = "inputRadius"
+public let kCIInputIntensityKey = "inputIntensity"
+
+public struct CIVector: @unchecked Sendable {
+    public var x: CGFloat
+    public var y: CGFloat
+    public var z: CGFloat
+    public var w: CGFloat
+    public init(x: CGFloat = 0, y: CGFloat = 0, z: CGFloat = 0, w: CGFloat = 0) {
+        self.x = x
+        self.y = y
+        self.z = z
+        self.w = w
+    }
+    public init(x: CGFloat, y: CGFloat) {
+        self.init(x: x, y: y, z: 0, w: 0)
+    }
+}
+
 public class CIFilter: @unchecked Sendable {
+    public let name: String
     public var outputImage: CIImage? { nil }
     public var message = Data()
     public var correctionLevel = "M"
     public class func qrCodeGenerator() -> CIFilter { CIFilter() }
-    public init() {}
+    public init() { name = "" }
+    public init?(name: String) {
+        guard
+            [
+                "CIPerspectiveTransform", "CIGaussianBlur", "CIQRCodeGenerator", "CIColorControls",
+                "CIColorMatrix", "CISaturationBlendMode",
+            ].contains(name)
+        else { return nil }
+        self.name = name
+    }
+    public func setValue(_ value: Any?, forKey key: String) {}
+    public func value(forKey key: String) -> Any? { nil }
 }
 
 public final class CIContext: @unchecked Sendable {

@@ -1,3 +1,5 @@
+// swift-format-ignore-file: AlwaysUseLowerCamelCase
+
 public import Foundation
 @_exported public import OoidgetCF
 import Synchronization
@@ -13,10 +15,11 @@ public final class CGColorSpace: @unchecked Sendable, Hashable {
     public static let displayP3: CFString = "kCGColorSpaceDisplayP3"
     // swift-format-ignore: AlwaysUseLowerCamelCase
     public static let genericGrayGamma2_2: CFString = "kCGColorSpaceGenericGrayGamma2_2"
+    public static let deviceGray: CFString = "kCGColorSpaceDeviceGray"
     public static let deviceRGB: CFString = "kCGColorSpaceDeviceRGB"
 
     private static let known: Set<CFString> = [
-        sRGB, linearSRGB, extendedSRGB, displayP3, genericGrayGamma2_2, deviceRGB,
+        sRGB, linearSRGB, extendedSRGB, displayP3, genericGrayGamma2_2, deviceGray, deviceRGB,
     ]
 
     /// Nil for a name not known here, as Apple's for one it does not know.
@@ -26,7 +29,9 @@ public final class CGColorSpace: @unchecked Sendable, Hashable {
     }
 
     /// How many components a colour in it has, alpha not counted.
-    public var numberOfComponents: Int { name == Self.genericGrayGamma2_2 ? 1 : 3 }
+    public var numberOfComponents: Int {
+        name == Self.genericGrayGamma2_2 || name == Self.deviceGray ? 1 : 3
+    }
 
     public static func == (a: CGColorSpace, b: CGColorSpace) -> Bool { a.name == b.name }
     public func hash(into hasher: inout Hasher) { hasher.combine(name) }
@@ -37,6 +42,7 @@ public final class CGColorSpace: @unchecked Sendable, Hashable {
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace(name: CGColorSpace.deviceRGB)! }
+public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace(name: CGColorSpace.deviceGray)! }
 
 /// A colour: components in sRGB, 0...1 (outside it for extended colours), and alpha.
 public final class CGColor: @unchecked Sendable, Hashable {

@@ -10,6 +10,7 @@ public import Foundation
         public static let closable = StyleMask(rawValue: 2)
         public static let miniaturizable = StyleMask(rawValue: 4)
         public static let resizable = StyleMask(rawValue: 8)
+        public static let utilityWindow = StyleMask(rawValue: 64)
     }
     public enum BackingStoreType: UInt, Sendable { case buffered = 2 }
 
@@ -46,6 +47,7 @@ public import Foundation
     }
     func _hide() { isVisible = false }
     public var isKeyWindow: Bool { isVisible }
+    public var isMainWindow: Bool { isVisible }
     public var appearance: NSAppearance?
     public var effectiveAppearance: NSAppearance { appearance ?? ._light }
     package private(set) var _contentSize: CGSize
@@ -266,6 +268,8 @@ public import Foundation
         case .rightMouseDown:
             rightPressed = hit(event)
             rightPressed?.rightMouseDown(with: event)
+        case .rightMouseDragged:
+            rightPressed?.rightMouseDragged(with: event)
         case .rightMouseUp:
             let target = rightPressed
             rightPressed = nil
@@ -288,6 +292,7 @@ public import Foundation
         case .keyUp: keyTarget.keyUp(with: event)
         case .flagsChanged: keyTarget.flagsChanged(with: event)
         case .mouseEntered: break
+        default: break
         }
     }
 
@@ -342,8 +347,22 @@ public import Foundation
 
 /// The application: its windows, and every event on its way to one.
 @MainActor open class NSApplication: NSResponder {
+    public enum ActivationPolicy: Int, Sendable {
+        case regular = 0
+        case accessory = 1
+        case prohibited = 2
+    }
     public static let shared = NSApplication()
     public private(set) var windows: [NSWindow] = []
+    public var appearance: NSAppearance?
+    public var isActive: Bool { true }
+    public let dockTile = NSDockTile()
+    private var policy = ActivationPolicy.regular
+    public func activationPolicy() -> ActivationPolicy { policy }
+    @discardableResult public func setActivationPolicy(_ policy: ActivationPolicy) -> Bool {
+        self.policy = policy
+        return true
+    }
     /// Its delegate, last to be offered an action no responder took.
     public weak var delegate: (any NSApplicationDelegate)?
     var _actionDelegate: NSObject? { delegate as? NSObject }
@@ -375,7 +394,15 @@ extension NSApplicationDelegate {
 }
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
-@MainActor public var NSApp: NSApplication { .shared }
+@MainActor public var NSApp: NSApplication! { .shared }
+
+@MainActor public final class NSDockTile: NSObject {
+    public var badgeLabel: String?
+    public var contentView: NSView?
+    public override init() { super.init() }
+    public func display() {}
+    public func displayIfNeeded() {}
+}
 
 /// What owns a window and the document it shows.
 @MainActor open class NSWindowController: NSResponder {

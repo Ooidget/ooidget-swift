@@ -5,9 +5,18 @@ public import Foundation
     public enum EventType: UInt, Sendable {
         case leftMouseDown = 1
         case leftMouseUp, rightMouseDown, rightMouseUp, mouseMoved, leftMouseDragged
+        case rightMouseDragged = 7
         case mouseEntered = 8
         case mouseExited, keyDown, keyUp, flagsChanged
+        case rotate = 18
         case scrollWheel = 22
+        case otherMouseDown = 25
+        case otherMouseUp = 26
+        case otherMouseDragged = 27
+        case gesture = 29
+        case magnify = 30
+        case swipe = 31
+        case pressure = 34
     }
 
     public struct EventTypeMask: OptionSet, Sendable {
@@ -20,10 +29,21 @@ public import Foundation
         public static let rightMouseUp = EventTypeMask(type: .rightMouseUp)
         public static let mouseMoved = EventTypeMask(type: .mouseMoved)
         public static let leftMouseDragged = EventTypeMask(type: .leftMouseDragged)
+        public static let rightMouseDragged = EventTypeMask(type: .rightMouseDragged)
+        public static let mouseEntered = EventTypeMask(type: .mouseEntered)
+        public static let mouseExited = EventTypeMask(type: .mouseExited)
         public static let keyDown = EventTypeMask(type: .keyDown)
         public static let keyUp = EventTypeMask(type: .keyUp)
         public static let flagsChanged = EventTypeMask(type: .flagsChanged)
+        public static let rotate = EventTypeMask(type: .rotate)
         public static let scrollWheel = EventTypeMask(type: .scrollWheel)
+        public static let otherMouseDown = EventTypeMask(type: .otherMouseDown)
+        public static let otherMouseUp = EventTypeMask(type: .otherMouseUp)
+        public static let otherMouseDragged = EventTypeMask(type: .otherMouseDragged)
+        public static let gesture = EventTypeMask(type: .gesture)
+        public static let magnify = EventTypeMask(type: .magnify)
+        public static let swipe = EventTypeMask(type: .swipe)
+        public static let pressure = EventTypeMask(type: .pressure)
         public static let any = EventTypeMask(rawValue: .max)
     }
 
@@ -50,6 +70,7 @@ public import Foundation
 
     public let type: EventType
     public private(set) weak var window: NSWindow?
+    public var trackingArea: NSTrackingArea?
     /// In the window's coordinates, from its bottom left.
     public let locationInWindow: CGPoint
     public let modifierFlags: ModifierFlags
@@ -158,7 +179,7 @@ extension NSApplication {
     public static let willTerminateNotification = Notification.Name("NSApplicationWillTerminateNotification")
     public var isHidden: Bool { false }
     public var mainWindow: NSWindow? { keyWindow }
-    public var effectiveAppearance: NSAppearance { ._light }
+    public var effectiveAppearance: NSAppearance { appearance ?? ._light }
     public var applicationIconImage: NSImage? {
         get { nil }
         set {}

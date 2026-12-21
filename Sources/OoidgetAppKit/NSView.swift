@@ -17,11 +17,13 @@ import Synchronization
     public let rect: CGRect
     public let options: Options
     public private(set) weak var owner: NSResponder?
+    public let userInfo: [AnyHashable: Any]?
 
     public init(rect: CGRect, options: Options, owner: NSResponder?, userInfo: [AnyHashable: Any]? = nil) {
         self.rect = rect
         self.options = options
         self.owner = owner
+        self.userInfo = userInfo
     }
 }
 
@@ -159,6 +161,8 @@ import Synchronization
     open func viewWillMove(toWindow newWindow: NSWindow?) {}
     open func viewDidMoveToWindow() {}
     open func viewDidMoveToSuperview() {}
+    open func viewDidHide() {}
+    open func viewDidUnhide() {}
     open func viewDidChangeEffectiveAppearance() {}
     open func viewDidChangeBackingProperties() {}
     open func viewWillStartLiveResize() {}
@@ -186,6 +190,16 @@ import Synchronization
     /// Not drawn into a bitmap here: see `NSBitmapImageRep` for pictures from files.
     open func cacheDisplay(in rect: CGRect, to rep: NSBitmapImageRep) {}
     open func bitmapImageRepForCachingDisplay(in rect: CGRect) -> NSBitmapImageRep? { nil }
+
+    open func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {}
+    open func unregisterDraggedTypes() {}
+    open func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { [] }
+    open func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { [] }
+    open func draggingExited(_ sender: (any NSDraggingInfo)?) {}
+    open func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { false }
+    open func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { false }
+    open func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {}
+    open func backingAlignedRect(_ rect: NSRect, options: NSAlignmentOptions) -> NSRect { rect }
 
     public func isDescendant(of view: NSView) -> Bool {
         self === view || superview?.isDescendant(of: view) == true

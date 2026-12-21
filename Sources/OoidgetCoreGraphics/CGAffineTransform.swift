@@ -67,6 +67,15 @@ extension CGPoint {
     }
 }
 
+extension CGSize {
+    public func applying(_ transform: CGAffineTransform) -> CGSize {
+        CGSize(
+            width: transform.a * width + transform.c * height,
+            height: transform.b * width + transform.d * height
+        )
+    }
+}
+
 extension CGRect {
     /// The box round the four corners once transformed.
     public func applying(_ transform: CGAffineTransform) -> CGRect {

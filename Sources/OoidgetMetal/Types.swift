@@ -201,6 +201,34 @@ public enum MTLMultisampleDepthResolveFilter: UInt, Sendable {
     case min, max
 }
 
+public struct MTLCounterSamplingPoint: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let atStageBoundary = MTLCounterSamplingPoint(rawValue: 1)
+    public static let atDrawBoundary = MTLCounterSamplingPoint(rawValue: 2)
+    public static let atTileDispatchBoundary = MTLCounterSamplingPoint(rawValue: 4)
+    public static let atBlitBoundary = MTLCounterSamplingPoint(rawValue: 8)
+}
+
+public struct MTLCommonCounterSet: RawRepresentable, Equatable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let timestamp = MTLCommonCounterSet(rawValue: "timestamp")
+    public static let stageUtilization = MTLCommonCounterSet(rawValue: "stageUtilization")
+    public static let statistic = MTLCommonCounterSet(rawValue: "statistic")
+}
+
+public typealias MTLTimestamp = (cpu: UInt64, gpu: UInt64)
+public typealias MTLResourceID = UInt64
+
+public struct MTLCounterResultTimestamp: Equatable, Sendable {
+    public var timestamp: UInt64
+    public init() { timestamp = 0 }
+    public init(timestamp: UInt64) { self.timestamp = timestamp }
+}
+
+public let MTLCounterErrorValue: UInt64 = UInt64.max
+
 public struct MTLClearColor: Equatable, Sendable {
     public var red, green, blue, alpha: Double
     public init() { (red, green, blue, alpha) = (0, 0, 0, 0) }

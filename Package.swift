@@ -48,7 +48,8 @@ if appleNamedModules {
     for name in [
         "SwiftUI", "AppKit", "Security", "UniformTypeIdentifiers", "CoreGraphics", "simd", "QuartzCore", "Combine",
         "Sparkle", "ImageIO", "Metal", "CoreLocation", "ModelIO", "MetalKit", "CryptoKit", "CoreMedia", "CoreVideo",
-        "IOSurface", "AVFoundation", "CoreText", "CoreImage", "os", "FoundationModels", "NaturalLanguage", "Speech",
+        "IOSurface", "AVFoundation", "AVFAudio", "Accelerate", "UIKit", "PhotosUI", "Photos", "Charts", "AVKit",
+        "UserNotifications", "CoreText", "CoreImage", "os", "FoundationModels", "NaturalLanguage", "Speech",
         "Translation", "Compression",
     ] {
         package.products.append(.library(name: name, targets: [name]))
@@ -98,6 +99,14 @@ if appleNamedModules {
                 "AppKit", "CoreMedia", "CoreVideo", "CoreGraphics", "OoidgetCoreGraphics", "QuartzCore", "IOSurface",
                 "COoidgetMedia",
             ]),
+        .target(name: "AVFAudio", dependencies: ["AVFoundation"]),
+        .target(name: "Accelerate"),
+        .target(name: "UIKit", dependencies: ["AppKit"]),
+        .target(name: "PhotosUI", dependencies: ["UIKit"]),
+        .target(name: "Photos", dependencies: ["UIKit", "CoreGraphics"]),
+        .target(name: "Charts", dependencies: ["SwiftUI"]),
+        .target(name: "AVKit", dependencies: ["AVFoundation", "SwiftUI"]),
+        .target(name: "UserNotifications"),
         .testTarget(name: "OoidgetMediaTests", dependencies: ["AVFoundation", "CoreVideo", "IOSurface"]),
         .target(name: "ModelIO", dependencies: ["OoidgetSIMD"]),
         .target(name: "MetalKit", dependencies: ["Metal", "ModelIO"]),
@@ -130,7 +139,7 @@ if appleNamedModules {
             name: "OoidgetSecurityTests",
             dependencies: ["OoidgetSecurity", .target(name: "CLibSecret", condition: .when(platforms: [.linux]))]),
         .target(name: "OoidgetUTType"),
-        .target(name: "CoreTransferable"),
+        .target(name: "CoreTransferable", dependencies: ["UniformTypeIdentifiers"]),
         .target(name: "DeveloperToolsSupport"),
         .target(name: "Spatial", dependencies: ["OoidgetCoreGraphics"]),
         .target(name: "CoreData"),

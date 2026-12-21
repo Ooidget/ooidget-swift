@@ -5,6 +5,23 @@ import CZlib
 // (`libproc`), and raw deflate of a Data (`NSData.compressed`), over zlib.
 @_exported public import Foundation
 
+#if os(Linux)
+    public func autoreleasepool<Result>(invoking body: () throws -> Result) rethrows -> Result {
+        try body()
+    }
+
+    extension URL {
+        public static var applicationSupportDirectory: URL {
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/share")
+        }
+        public static var documentsDirectory: URL {
+            FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+        }
+    }
+#endif
+
 public final class ListFormatter: @unchecked Sendable {
     public init() {}
     /// "a, b, and c": each word joined as English does.
@@ -113,6 +130,44 @@ extension NSData {
                     output.append(out.bindMemory(to: UInt8.self).baseAddress!, count: out.count - Int(stream.avail_out))
                 }
             } while stream.avail_out == 0 && failed == nil
+        }
+        if let failed { throw CompressionError(code: failed) }
+        return unsafeDowncast(NSData(data: output), to: Self.self)
+    }
+
+    /// Raw inflate, the inverse of `compressed(using: .zlib)`.
+    public func decompressed(using algorithm: CompressionAlgorithm) throws -> Self {
+        guard algorithm == .zlib else { throw CompressionError(code: -1) }
+        var stream = z_stream()
+        guard
+            inflateInit2_(
+                &stream, -15, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+                == Z_OK
+        else { throw CompressionError(code: -2) }
+        defer { inflateEnd(&stream) }
+        var output = Data()
+        var chunk = [UInt8](repeating: 0, count: 64 << 10)
+        let input = Data(referencing: self)
+        var failed: Int32?
+        input.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+            stream.next_in = UnsafeMutablePointer(mutating: source.bindMemory(to: UInt8.self).baseAddress)
+            stream.avail_in = UInt32(source.count)
+            var finished = false
+            while !finished && failed == nil {
+                chunk.withUnsafeMutableBytes { out in
+                    stream.next_out = out.bindMemory(to: UInt8.self).baseAddress
+                    stream.avail_out = UInt32(out.count)
+                    let status = inflate(&stream, Z_NO_FLUSH)
+                    if status == Z_STREAM_END {
+                        finished = true
+                    } else if status != Z_OK && status != Z_BUF_ERROR {
+                        failed = status
+                    } else if stream.avail_out == UInt32(out.count) && stream.avail_in == 0 {
+                        failed = Z_BUF_ERROR
+                    }
+                    output.append(out.bindMemory(to: UInt8.self).baseAddress!, count: out.count - Int(stream.avail_out))
+                }
+            }
         }
         if let failed { throw CompressionError(code: failed) }
         return unsafeDowncast(NSData(data: output), to: Self.self)

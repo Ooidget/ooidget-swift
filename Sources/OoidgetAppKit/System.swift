@@ -1,5 +1,6 @@
 public import Foundation
 public import OoidgetKit
+public import OoidgetUTType
 
 /// What the adapters reach the desktop through: set by whoever shows a window; replaced by tests.
 @MainActor public enum _Desktop {
@@ -83,6 +84,8 @@ public import OoidgetKit
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let urlReadingFileURLsOnly = ReadingOptionKey(rawValue: "NSPasteboardURLReadingFileURLsOnlyKey")
+        public static let urlReadingContentsConformToTypes = ReadingOptionKey(
+            rawValue: "NSPasteboardURLReadingContentsConformToTypesKey")
     }
 
     public static let general = NSPasteboard()
@@ -97,6 +100,17 @@ public import OoidgetKit
     public private(set) var changeCount = 0
 
     public var types: [PasteboardType]? { written.isEmpty ? nil : Array(written.keys) }
+
+    public var pasteboardItems: [NSPasteboardItem]? {
+        guard !written.isEmpty else { return nil }
+        let item = NSPasteboardItem()
+        for (type, data) in written { item.setData(data, forType: type) }
+        return [item]
+    }
+
+    public func canReadObject(forClasses classArray: [AnyClass], options: [ReadingOptionKey: Any]? = nil) -> Bool {
+        readObjects(forClasses: classArray, options: options)?.isEmpty == false
+    }
 
     @discardableResult public func clearContents() -> Int {
         written = [:]
@@ -148,6 +162,21 @@ public import OoidgetKit
     }
 }
 
+/// One item on a pasteboard: the kinds of data it carries.
+@MainActor public final class NSPasteboardItem: NSObject {
+    private var values: [NSPasteboard.PasteboardType: Data] = [:]
+    public override init() { super.init() }
+    public var types: [NSPasteboard.PasteboardType] { Array(values.keys) }
+    public func setData(_ data: Data, forType type: NSPasteboard.PasteboardType) { values[type] = data }
+    public func setString(_ string: String, forType type: NSPasteboard.PasteboardType) {
+        values[type] = Data(string.utf8)
+    }
+    public func data(forType type: NSPasteboard.PasteboardType) -> Data? { values[type] }
+    public func string(forType type: NSPasteboard.PasteboardType) -> String? {
+        values[type].flatMap { String(data: $0, encoding: .utf8) }
+    }
+}
+
 /// What can be put on a pasteboard as itself: a string, a URL.
 @MainActor public protocol NSPasteboardWriting {
     func _write(to pasteboard: NSPasteboard) -> Bool
@@ -177,6 +206,12 @@ extension NSURL: NSPasteboardWriting {
         reveal(first)
     }
     @discardableResult public func open(_ url: URL) -> Bool { _Desktop.open(url) }
+    public func icon(forFile fullPath: String) -> NSImage {
+        NSImage(size: CGSize(width: 128, height: 128))
+    }
+    public func icon(for content: UTType) -> NSImage {
+        NSImage(size: CGSize(width: 128, height: 128))
+    }
 }
 
 extension URL {

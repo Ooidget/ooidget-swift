@@ -172,6 +172,20 @@ final class OwnCapsuleNode: Wrapper {}
     ) -> _ConditionalContent<First, Second> {
         _ConditionalContent(branch: .second(second))
     }
+    @_disfavoredOverload public static func buildBlock<each Content: ToolbarContent>(
+        _ content: repeat each Content
+    ) -> some ToolbarContent {
+        var parts: [any ToolbarContent] = []
+        for part in repeat each content { parts.append(part) }
+        return TupleToolbarContent(parts: parts)
+    }
+    @_disfavoredOverload public static func buildBlock<each Content: CustomizableToolbarContent>(
+        _ content: repeat each Content
+    ) -> some CustomizableToolbarContent {
+        var parts: [any ToolbarContent] = []
+        for part in repeat each content { parts.append(part) }
+        return TupleCustomizableToolbarContent(parts: parts)
+    }
     public static func buildLimitedAvailability(_ content: any ToolbarContent) -> some ToolbarContent {
         TupleToolbarContent(parts: [content])
     }

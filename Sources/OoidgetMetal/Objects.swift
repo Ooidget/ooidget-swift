@@ -76,14 +76,69 @@ public final class MTLRenderPassColorAttachmentDescriptorArray: NSObject, @unche
         set { items[index] = newValue }
     }
 }
+public final class MTLRenderPassSampleBufferAttachmentDescriptor: NSObject, @unchecked Sendable {
+    public var sampleBuffer: (any MTLCounterSampleBuffer)?
+    public var startOfVertexSampleIndex = 0
+    public var endOfVertexSampleIndex = 0
+    public var startOfFragmentSampleIndex = 0
+    public var endOfFragmentSampleIndex = 0
+}
+public final class MTLRenderPassSampleBufferAttachmentDescriptorArray: NSObject, @unchecked Sendable {
+    private var items: [Int: MTLRenderPassSampleBufferAttachmentDescriptor] = [:]
+    public subscript(index: Int) -> MTLRenderPassSampleBufferAttachmentDescriptor? {
+        get {
+            if let kept = items[index] { return kept }
+            let made = MTLRenderPassSampleBufferAttachmentDescriptor()
+            items[index] = made
+            return made
+        }
+        set { items[index] = newValue }
+    }
+}
 public class MTLRenderPassDescriptor: NSObject, @unchecked Sendable {
     public let colorAttachments = MTLRenderPassColorAttachmentDescriptorArray()
     public var depthAttachment: MTLRenderPassDepthAttachmentDescriptor! = MTLRenderPassDepthAttachmentDescriptor()
     public var stencilAttachment: MTLRenderPassStencilAttachmentDescriptor! = MTLRenderPassStencilAttachmentDescriptor()
+    public let sampleBufferAttachments = MTLRenderPassSampleBufferAttachmentDescriptorArray()
     public var renderTargetWidth = 0
     public var renderTargetHeight = 0
     public var defaultRasterSampleCount = 0
     public class func renderPassDescriptor() -> MTLRenderPassDescriptor { MTLRenderPassDescriptor() }
+}
+public final class MTLComputePassSampleBufferAttachmentDescriptor: NSObject, @unchecked Sendable {
+    public var sampleBuffer: (any MTLCounterSampleBuffer)?
+    public var startOfEncoderSampleIndex = 0
+    public var endOfEncoderSampleIndex = 0
+}
+public final class MTLComputePassSampleBufferAttachmentDescriptorArray: NSObject, @unchecked Sendable {
+    private var items: [Int: MTLComputePassSampleBufferAttachmentDescriptor] = [:]
+    public subscript(index: Int) -> MTLComputePassSampleBufferAttachmentDescriptor? {
+        get {
+            if let kept = items[index] { return kept }
+            let made = MTLComputePassSampleBufferAttachmentDescriptor()
+            items[index] = made
+            return made
+        }
+        set { items[index] = newValue }
+    }
+}
+public final class MTLComputePassDescriptor: NSObject, @unchecked Sendable {
+    public let sampleBufferAttachments = MTLComputePassSampleBufferAttachmentDescriptorArray()
+    public var dispatchType = 0
+    public class func computePassDescriptor() -> MTLComputePassDescriptor { MTLComputePassDescriptor() }
+}
+public final class MTLCounterSampleBufferDescriptor: NSObject, @unchecked Sendable {
+    public var counterSet: (any MTLCounterSet)?
+    public var storageMode = MTLStorageMode.shared
+    public var sampleCount = 0
+}
+public protocol MTLCounterSet: AnyObject {
+    var name: String { get }
+}
+public protocol MTLCounterSampleBuffer: AnyObject {
+    var device: any MTLDevice { get }
+    var sampleCount: Int { get }
+    func resolveCounterRange(_ range: Range<Int>) throws -> Data?
 }
 
 public final class MTLRenderPipelineColorAttachmentDescriptor: NSObject, @unchecked Sendable {
@@ -262,6 +317,10 @@ public protocol MTLResource: AnyObject {
     var device: any MTLDevice { get }
     var storageMode: MTLStorageMode { get }
     var allocatedSize: Int { get }
+    var gpuResourceID: MTLResourceID { get }
+}
+extension MTLResource {
+    public var gpuResourceID: MTLResourceID { 0 }
 }
 
 public protocol MTLTexture: MTLResource {
@@ -290,8 +349,29 @@ public protocol MTLTexture: MTLResource {
 
 public protocol MTLBuffer: MTLResource {
     var length: Int { get }
+    var gpuAddress: UInt64 { get }
     func contents() -> UnsafeMutableRawPointer
     func didModifyRange(_ range: Range<Int>)
+}
+extension MTLBuffer {
+    public var gpuAddress: UInt64 { 0 }
+}
+
+public enum MTLDataType: UInt, Sendable {
+    case invalid = 0
+    case bool = 53
+    case int = 29
+    case int2, int3, int4
+    case uint = 33
+    case uint2, uint3, uint4
+    case float = 3
+    case float2, float3, float4
+}
+public final class MTLFunctionConstantValues: NSObject, @unchecked Sendable {
+    public override init() { super.init() }
+    public func setConstantValue(_ value: UnsafeRawPointer, type: MTLDataType, index: Int) {}
+    public func setConstantValue(_ value: UnsafeRawPointer, type: MTLDataType, name: String) {}
+    public func reset() {}
 }
 
 public protocol MTLFunction: AnyObject {
@@ -302,6 +382,12 @@ public protocol MTLLibrary: AnyObject {
     var label: String? { get set }
     var functionNames: [String] { get }
     func makeFunction(name: String) -> (any MTLFunction)?
+}
+extension MTLLibrary {
+    public func makeFunction(name: String, constantValues: MTLFunctionConstantValues) throws -> any MTLFunction {
+        guard let function = makeFunction(name: name) else { throw CocoaError(.featureUnsupported) }
+        return function
+    }
 }
 public protocol MTLSamplerState: AnyObject {
     var label: String? { get }
@@ -370,6 +456,12 @@ public protocol MTLBlitCommandEncoder: MTLCommandEncoder {
     func generateMipmaps(for texture: any MTLTexture)
     func copy(from sourceTexture: any MTLTexture, to destinationTexture: any MTLTexture)
 }
+extension MTLBlitCommandEncoder {
+    public func copy(
+        from sourceTexture: any MTLTexture, sourceSlice: Int, sourceLevel: Int, to destinationTexture: any MTLTexture,
+        destinationSlice: Int, destinationLevel: Int, sliceCount: Int, levelCount: Int
+    ) {}
+}
 public protocol MTLComputeCommandEncoder: MTLCommandEncoder {
     func setComputePipelineState(_ state: any MTLComputePipelineState)
     func setTexture(_ texture: (any MTLTexture)?, index: Int)
@@ -392,6 +484,8 @@ public protocol MTLCommandBuffer: AnyObject {
     var commandQueue: any MTLCommandQueue { get }
     var status: MTLCommandBufferStatus { get }
     var error: (any Error)? { get }
+    var gpuStartTime: Double { get }
+    var gpuEndTime: Double { get }
     func commit()
     func waitUntilScheduled()
     func waitUntilCompleted()
@@ -402,7 +496,18 @@ public protocol MTLCommandBuffer: AnyObject {
         -> (any MTLRenderCommandEncoder)?
     func makeBlitCommandEncoder() -> (any MTLBlitCommandEncoder)?
     func makeComputeCommandEncoder() -> (any MTLComputeCommandEncoder)?
+    func makeComputeCommandEncoder(descriptor computePassDescriptor: MTLComputePassDescriptor)
+        -> (any MTLComputeCommandEncoder)?
     func makeAccelerationStructureCommandEncoder() -> (any MTLAccelerationStructureCommandEncoder)?
+}
+extension MTLCommandBuffer {
+    public var gpuStartTime: Double { 0 }
+    public var gpuEndTime: Double { 0 }
+    public func makeComputeCommandEncoder(descriptor computePassDescriptor: MTLComputePassDescriptor)
+        -> (any MTLComputeCommandEncoder)?
+    {
+        makeComputeCommandEncoder()
+    }
 }
 public protocol MTLCommandQueue: AnyObject {
     var label: String? { get set }
@@ -435,6 +540,10 @@ public protocol MTLDevice: AnyObject {
     func makeAccelerationStructure(descriptor: MTLAccelerationStructureDescriptor)
         -> (any MTLAccelerationStructure)?
     func accelerationStructureSizes(descriptor: MTLAccelerationStructureDescriptor) -> MTLAccelerationStructureSizes
+    func supportsCounterSampling(_ point: MTLCounterSamplingPoint) -> Bool
+    var counterSets: [any MTLCounterSet]? { get }
+    func makeCounterSampleBuffer(descriptor: MTLCounterSampleBufferDescriptor) throws -> any MTLCounterSampleBuffer
+    func sampleTimestamps() -> MTLTimestamp
 }
 public enum MTLGPUFamily: Int, Sendable {
     case apple1 = 1001
@@ -450,6 +559,14 @@ public func MTLCreateSystemDefaultDevice() -> (any MTLDevice)? { GLDevice.shared
 public func MTLCopyAllDevices() -> [any MTLDevice] { GLDevice.shared.map { [$0] } ?? [] }
 
 extension MTLDevice {
+    public func supportsCounterSampling(_ point: MTLCounterSamplingPoint) -> Bool { false }
+    public var counterSets: [any MTLCounterSet]? { nil }
+    public func makeCounterSampleBuffer(descriptor: MTLCounterSampleBufferDescriptor) throws
+        -> any MTLCounterSampleBuffer
+    {
+        throw CocoaError(.featureUnsupported)
+    }
+    public func sampleTimestamps() -> MTLTimestamp { (cpu: 0, gpu: 0) }
     public func makeBuffer(bytes pointer: UnsafeRawPointer, length: Int) -> (any MTLBuffer)? {
         makeBuffer(bytes: pointer, length: length, options: [])
     }
@@ -466,6 +583,7 @@ extension MTLDevice {
     }
 }
 extension MTLRenderCommandEncoder {
+    public func setDepthBias(_ depthBias: Float, slopeScale: Float, clamp: Float) {}
     public func setFragmentAccelerationStructure(
         _ accelerationStructure: (any MTLAccelerationStructure)?, bufferIndex: Int
     ) {}

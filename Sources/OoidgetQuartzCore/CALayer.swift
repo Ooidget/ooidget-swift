@@ -59,14 +59,19 @@ public protocol CAAction {}
 /// Its space is y up (macOS's), unless an ancestor's `isGeometryFlipped` turns it over. Shadows' offsets are y up
 /// whatever the geometry, as on the Mac. Not as Core Animation: changes are shown at once (no implicit animations yet),
 /// there is no 3D (only the affine part of a transform is drawn).
+extension CALayer: Equatable, Hashable {
+    public static func == (a: CALayer, b: CALayer) -> Bool { a === b }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
 open class CALayer {
     public init() {}
 
     /// A layer like `layer` (Core Animation copies a layer for its presentation this way).
     public init(layer: Any) {
         guard let other = layer as? CALayer else { return }
-        (bounds, position, anchorPoint, zPosition, affine) =
-            (other.bounds, other.position, other.anchorPoint, other.zPosition, other.affine)
+        (bounds, position, anchorPoint, zPosition, affine, sublayerTransform) =
+            (other.bounds, other.position, other.anchorPoint, other.zPosition, other.affine, other.sublayerTransform)
         (isHidden, opacity, backgroundColor, borderColor, borderWidth) =
             (other.isHidden, other.opacity, other.backgroundColor, other.borderColor, other.borderWidth)
         (cornerRadius, cornerCurve, maskedCorners, masksToBounds) =
@@ -97,6 +102,24 @@ open class CALayer {
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { changed() } }
     open var zPosition: CGFloat = 0 { didSet { changed() } }
     private var affine = CGAffineTransform.identity { didSet { changed() } }
+
+    open var transform: CATransform3D {
+        get {
+            CATransform3D(
+                m11: affine.a, m12: affine.b, m13: 0, m14: 0,
+                m21: affine.c, m22: affine.d, m23: 0, m24: 0,
+                m31: 0, m32: 0, m33: 1, m34: 0,
+                m41: affine.tx, m42: affine.ty, m43: 0, m44: 1)
+        }
+        set {
+            affine = CGAffineTransform(
+                a: newValue.m11, b: newValue.m12, c: newValue.m21, d: newValue.m22,
+                tx: newValue.m41, ty: newValue.m42)
+        }
+    }
+
+    open var sublayerTransform = CATransform3DIdentity { didSet { changed() } }
+    open var isDoubleSided = true { didSet { changed() } }
 
     open func affineTransform() -> CGAffineTransform { affine }
     open func setAffineTransform(_ m: CGAffineTransform) { affine = m }

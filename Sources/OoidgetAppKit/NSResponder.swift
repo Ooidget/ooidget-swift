@@ -12,6 +12,7 @@ public import Foundation
     open func mouseUp(with event: NSEvent) { nextResponder?.mouseUp(with: event) }
     open func rightMouseDown(with event: NSEvent) { nextResponder?.rightMouseDown(with: event) }
     open func rightMouseUp(with event: NSEvent) { nextResponder?.rightMouseUp(with: event) }
+    open func rightMouseDragged(with event: NSEvent) { nextResponder?.rightMouseDragged(with: event) }
     open func mouseMoved(with event: NSEvent) { nextResponder?.mouseMoved(with: event) }
     open func cursorUpdate(with event: NSEvent) { nextResponder?.cursorUpdate(with: event) }
     open func magnify(with event: NSEvent) { nextResponder?.magnify(with: event) }

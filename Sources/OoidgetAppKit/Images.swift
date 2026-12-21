@@ -84,6 +84,11 @@ public import Foundation
         return nil
     }
 
+    public static let imageTypes: [String] = [
+        "public.png", "public.jpeg", "com.compuserve.gif", "public.tiff", "public.heic", "org.webmproject.webp",
+        "com.microsoft.bmp", "public.image",
+    ]
+
     /// The system's pictures are not here.
     public convenience init?(named name: NSImage.Name) { return nil }
     /// A symbol, drawn with its stand-in (a square the size of the text it goes with); nil for a name with none. It has
@@ -158,7 +163,7 @@ public import Foundation
         context.draw(image, in: rect, alpha: fraction)
     }
 
-    open func tiffRepresentation() -> Data? { nil }
+    open var tiffRepresentation: Data? { _cgImage?._encoded(.png) }
     open func lockFocus() {}
     open func unlockFocus() {}
 }
@@ -168,7 +173,7 @@ public enum NSCompositingOperation: UInt, Sendable {
     case copy, sourceOver, sourceIn, sourceOut, sourceAtop, destinationOver
 }
 
-@MainActor open class NSImageRep: NSObject {
+open class NSImageRep: NSObject {
     public struct HintKey: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -176,10 +181,17 @@ public enum NSCompositingOperation: UInt, Sendable {
 }
 
 /// A picture's pixels, and what they come to as a file.
-@MainActor open class NSBitmapImageRep: NSImageRep {
+open class NSBitmapImageRep: NSImageRep {
     public enum FileType: UInt, Sendable {
         case tiff = 0
         case bmp, gif, jpeg, png, jpeg2000
+    }
+    public enum ColorSpaceName: String, Sendable {
+        case deviceRGB = "NSDeviceRGBColorSpace"
+        case deviceWhite = "NSDeviceWhiteColorSpace"
+        case calibratedRGB = "NSCalibratedRGBColorSpace"
+        case calibratedWhite = "NSCalibratedWhiteColorSpace"
+        case named = "NSNamedColorSpace"
     }
     public struct PropertyKey: Hashable, Sendable {
         public let rawValue: String
@@ -187,20 +199,64 @@ public enum NSCompositingOperation: UInt, Sendable {
         public static let compressionFactor = PropertyKey("NSImageCompressionFactor")
     }
 
-    open private(set) var _image: CGImage
+    private var _storedImage: CGImage?
+    var _bitmapContext: CGContext?
+    private let _width: Int
+    private let _height: Int
+
+    open var _image: CGImage? {
+        if let context = _bitmapContext, let made = context.makeImage() { return made }
+        return _storedImage
+    }
+
+    open var size: CGSize
 
     public init(cgImage: CGImage) {
-        _image = cgImage
+        _storedImage = cgImage
+        _bitmapContext = nil
+        _width = cgImage.width
+        _height = cgImage.height
+        size = CGSize(width: cgImage.width, height: cgImage.height)
         super.init()
     }
 
+    public init?(
+        bitmapDataPlanes: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?, pixelsWide: Int, pixelsHigh: Int,
+        bitsPerSample: Int, samplesPerPixel: Int, hasAlpha: Bool, isPlanar: Bool, colorSpaceName: ColorSpaceName,
+        bytesPerRow: Int, bitsPerPixel: Int
+    ) {
+        precondition(!isPlanar, "Planar bitmaps are not supported.")
+        let space = CGColorSpaceCreateDeviceRGB()
+        let alpha: UInt32 =
+            hasAlpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
+        guard
+            let context = CGContext(
+                data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                space: space, bitmapInfo: alpha)
+        else { return nil }
+        _bitmapContext = context
+        _storedImage = nil
+        _width = pixelsWide
+        _height = pixelsHigh
+        size = CGSize(width: pixelsWide, height: pixelsHigh)
+        super.init()
+    }
+
+    public convenience init?(data: Data) {
+        guard let image = CGImage(encoded: data) else { return nil }
+        self.init(cgImage: image)
+    }
+
     open var cgImage: CGImage? { _image }
-    open var pixelsWide: Int { _image.width }
-    open var pixelsHigh: Int { _image.height }
-    open var size: CGSize { CGSize(width: _image.width, height: _image.height) }
+    open var pixelsWide: Int { _width }
+    open var pixelsHigh: Int { _height }
+    open var bitmapData: UnsafeMutablePointer<UInt8>? {
+        _bitmapContext?.data?.assumingMemoryBound(to: UInt8.self)
+    }
 
     /// The picture as a file: PNG, or JPEG (`compressionFactor` 0 to 1, 0.8 by default); nil for another kind.
     open func representation(using storageType: FileType, properties: [PropertyKey: Any]) -> Data? {
+        guard let _image else { return nil }
         switch storageType {
         case .png: return _image._encoded(.png)
         case .jpeg:
@@ -215,7 +271,7 @@ public enum NSCompositingOperation: UInt, Sendable {
 
     /// The colour of a pixel, from the top left (straight, in sRGB); nil outside the picture.
     open func colorAt(x: Int, y: Int) -> NSColor? {
-        guard let pixel = _image._straightPixel(x: x, y: y) else { return nil }
+        guard let pixel = _image?._straightPixel(x: x, y: y) else { return nil }
         return NSColor(
             srgbRed: CGFloat(pixel.0) / 255, green: CGFloat(pixel.1) / 255, blue: CGFloat(pixel.2) / 255,
             alpha: CGFloat(pixel.3) / 255)

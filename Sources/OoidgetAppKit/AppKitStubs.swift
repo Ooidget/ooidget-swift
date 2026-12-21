@@ -28,7 +28,21 @@ public struct NSDragOperation: OptionSet, Sendable {
 }
 public enum NSDraggingContext: Sendable { case withinApplication, outsideApplication }
 @MainActor open class NSDraggingSession {}
-public protocol NSDraggingInfo {}
+@MainActor public protocol NSDraggingInfo {
+    var draggingPasteboard: NSPasteboard { get }
+    var draggingLocation: NSPoint { get }
+}
+extension NSDraggingInfo {
+    public var draggingPasteboard: NSPasteboard { .general }
+    public var draggingLocation: NSPoint { .zero }
+}
+
+public struct NSAlignmentOptions: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let alignAllEdgesNearest = NSAlignmentOptions(rawValue: 1 << 0)
+}
+
 @MainActor open class NSTouchBar {}
 public struct NSKeyValueChangeKey: RawRepresentable, Hashable, Sendable {
     public var rawValue: String
@@ -46,8 +60,25 @@ extension NSView {
     }
 }
 
+@MainActor open class NSSharingServicePicker: NSObject {
+    public init(items: [Any]) { super.init() }
+    public func show(relativeTo rect: NSRect, of view: NSView, preferredEdge edge: NSRectEdge) {}
+}
+
 @MainActor open class NSItemProvider: NSObject {
     public override init() { super.init() }
+    public func loadFileRepresentation(
+        forTypeIdentifier typeIdentifier: String,
+        completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void
+    ) {
+        completionHandler(nil, nil)
+    }
+    public func loadDataRepresentation(
+        forTypeIdentifier typeIdentifier: String,
+        completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void
+    ) {
+        completionHandler(nil, nil)
+    }
 }
 
 public final class NSHelpManager {

@@ -68,7 +68,9 @@ extension Primitive {
         for part in repeat each content { parts.append(part) }
         return TupleView((repeat each content), parts: parts)
     }
-    public static func buildBlock<each Content>(_ content: repeat each Content) -> TupleContent<repeat each Content> {
+    @_disfavoredOverload public static func buildBlock<each Content>(_ content: repeat each Content)
+        -> TupleContent<repeat each Content>
+    {
         TupleContent((repeat each content))
     }
     public static func buildIf<Content>(_ content: Content?) -> Content? { content }

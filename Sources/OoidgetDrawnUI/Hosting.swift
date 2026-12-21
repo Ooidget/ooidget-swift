@@ -282,7 +282,7 @@ open class NSHostingView<Content: View>: NSView, NSAccessibilityElementProtocol,
     open func otherMouseUp(with event: NSEvent) {}
     open func performKeyEquivalent(with event: NSEvent) -> Bool { false }
     open func prepareForReuse() {}
-    open func rightMouseDragged(with event: NSEvent) {}
+    open override func rightMouseDragged(with event: NSEvent) { super.rightMouseDragged(with: event) }
     open func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { false }
     open func touchesBegan(with event: NSEvent) {}
     open func touchesCancelled(with event: NSEvent) {}
