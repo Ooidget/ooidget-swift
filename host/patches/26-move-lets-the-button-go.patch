@@ -1,0 +1,18 @@
+--- a/ooidget-native/compat/win32ui_wayland.cpp
++++ b/ooidget-native/compat/win32ui_wayland.cpp
+@@ -1758,7 +1758,14 @@
+         }
+         return 0;
+     case WM_NCLBUTTONDOWN:
+-        if (wp == HTCAPTION && w && w->toplevel) xdg_toplevel_move(w->toplevel, gWl.seat, gWl.serial);
++        if (wp == HTCAPTION && w && w->toplevel) {
++            // (a press the app was given - it asked for the move from its own drag: the compositor has the button now
++            // and no release comes, so the app is told the button is up as the move starts)
++            const bool held = (gWl.buttons & MK_LBUTTON) != 0;
++            gWl.buttons &= ~MK_LBUTTON;
++            xdg_toplevel_move(w->toplevel, gWl.seat, gWl.serial);
++            if (held) post(h, WM_LBUTTONUP, mouseKeys(), at(w));
++        }
+         return 0;
+     case WM_SETFONT:
+         if (w) w->font = (HFONT)wp;
