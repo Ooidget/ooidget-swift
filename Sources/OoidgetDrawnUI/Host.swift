@@ -444,8 +444,21 @@ public struct RenderedFrame {
         let kept = again ?? Kept(node: node, pass: pass, parts: pass.parts)
         let all = CGRect(origin: .zero, size: size)
         // (a Mac's window materials take their tint from the desktop behind the window, which a Wayland client cannot
-        //  see: these are the opaque colors the Mac showed, over its own desktop, in tango tasks/mac/windows/r9)
-        if paintsBackground { canvas.fill(all, canvas.pick((0xffffff, 1), (0x232427, 1))) }
+        //  see: these are the opaque colors the Mac showed, over its own desktop, in tango tasks/mac/windows/r9. The
+        //  default window is white in light and (34,37,39) in dark; the thick material is (35,36,39) in dark.)
+        if paintsBackground {
+            if let style = pass.windowBackground {
+                if let material = style._material {
+                    let dark = environment.colorScheme == .dark
+                    let rgb: UInt32 = dark ? (material == .thick ? 0x232427 : 0x222527) : 0xffffff
+                    canvas.fill(all, canvas.pick((rgb, 1), (rgb, 1)))
+                } else {
+                    canvas.paint(all, style, radius: 0)
+                }
+            } else {
+                canvas.fill(all, canvas.pick((0xffffff, 1), (0x222527, 1)))
+            }
+        }
         if measuresFitting { fittingDrawn = node.size(Proposal(size), canvas.measure) }
         node.placeAligned(in: all, .center, &canvas)
         for (index, presentation) in pass.presentations.enumerated() {

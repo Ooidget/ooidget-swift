@@ -25,9 +25,15 @@ public struct NamedCoordinateSpace: Hashable, Sendable, CoordinateSpaceProtocol 
 public struct ContextMenuSelection {}
 
 extension View {
+    /// A scene's window background (`placement` is `.window`): the window is filled with `style` behind its views.
+    /// A material is the opaque colour the Mac showed for it over its own desktop (tango tasks/mac/windows/r9), as a
+    /// Wayland client cannot blur a desktop it cannot see.
     public func containerBackground<S: ShapeStyle>(_ style: S, for placement: ContainerBackgroundPlacement)
-        -> some View
-    { environment(changing: { _ in }) }
+        -> AnyView
+    {
+        guard placement == .window else { return AnyView(self) }
+        return AnyView(attached("containerBackground") { $0.pass.windowBackground = AnyShapeStyle(style) })
+    }
     public func containerBackground<V: View>(
         for placement: ContainerBackgroundPlacement, alignment: Alignment = .center, @ViewBuilder content: () -> V
     ) -> some View {
