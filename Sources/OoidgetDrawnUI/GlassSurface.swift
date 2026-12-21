@@ -95,13 +95,7 @@ final class GlassNode: Wrapper {
         let shown = mover.frame(rect)
         if !glass.isIdentity {
             let outline = Outline(shape, in: shown)
-            // (the shadow falls outside the glass, where the material cannot show it)
-            let dark = canvas.appearance._isDark
-            canvas.outside(outline) { around in
-                around.shadow(
-                    outline.rect, radius: max(0, outline.radius), alpha: dark ? 0.32 : 0.10, blur: 16, y: 5)
-            }
-            canvas.backdrop(outline, .glass(glass, dark: dark, size: shown.size))
+            canvas.backdrop(outline, .glass(glass, dark: canvas.appearance._isDark, size: shown.size))
         }
         content.place(rect, &canvas)
     }
