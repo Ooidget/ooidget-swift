@@ -100,6 +100,9 @@ public protocol NSAnimatablePropertyContainer: AnyObject {}
 public protocol NSAppearanceCustomization: AnyObject {}
 public protocol NSDraggingDestination: AnyObject {}
 public protocol NSDraggingSource: AnyObject {}
+public protocol NSEditor: AnyObject {}
+public protocol NSExtensionRequestHandling: AnyObject {}
+public protocol NSSeguePerforming: AnyObject {}
 public protocol NSStandardKeyBindingResponding: AnyObject {}
 public protocol NSTouchBarProvider: AnyObject {}
 public protocol NSUserActivityRestoring: AnyObject {}

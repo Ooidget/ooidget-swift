@@ -256,19 +256,19 @@ public struct DismissWindowAction {
 
 // MARK: Documents
 
-/// What a document is read from. The file wrapper is the app's own type (Foundation has none off Apple's systems).
-public struct FileDocumentReadConfiguration<Wrapper> {
-    public let file: Wrapper
+/// What a document is read from: its file and the kind of file it is.
+public struct FileDocumentReadConfiguration {
+    public let file: FileWrapper
     public let contentType: UTType
-    public init(file: Wrapper, contentType: UTType) {
+    public init(file: FileWrapper, contentType: UTType) {
         self.file = file
         self.contentType = contentType
     }
 }
-public struct FileDocumentWriteConfiguration<Wrapper> {
-    public let existingFile: Wrapper?
+public struct FileDocumentWriteConfiguration {
+    public let existingFile: FileWrapper?
     public let contentType: UTType
-    public init(existingFile: Wrapper?, contentType: UTType) {
+    public init(existingFile: FileWrapper?, contentType: UTType) {
         self.existingFile = existingFile
         self.contentType = contentType
     }
@@ -276,13 +276,12 @@ public struct FileDocumentWriteConfiguration<Wrapper> {
 
 /// A document that is a value: its file is written from the value itself, and read into one.
 public protocol FileDocument {
-    associatedtype Wrapper
-    typealias ReadConfiguration = FileDocumentReadConfiguration<Wrapper>
-    typealias WriteConfiguration = FileDocumentWriteConfiguration<Wrapper>
     static var readableContentTypes: [UTType] { get }
     static var writableContentTypes: [UTType] { get }
     init(configuration: ReadConfiguration) throws
-    func fileWrapper(configuration: WriteConfiguration) throws -> Wrapper
+    typealias ReadConfiguration = FileDocumentReadConfiguration
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper
+    typealias WriteConfiguration = FileDocumentWriteConfiguration
 }
 extension FileDocument {
     public static var writableContentTypes: [UTType] { readableContentTypes }
@@ -302,15 +301,13 @@ extension FileDocument {
 /// A document that is one object, kept as the person edits it and saved from a snapshot of it.
 public protocol ReferenceFileDocument: ObservableObject {
     associatedtype Snapshot
-    /// The type a document's files are wrapped in: Foundation's `FileWrapper` on Apple's systems.
-    associatedtype Wrapper
-    typealias ReadConfiguration = FileDocumentReadConfiguration<Wrapper>
-    typealias WriteConfiguration = FileDocumentWriteConfiguration<Wrapper>
     static var readableContentTypes: [UTType] { get }
     static var writableContentTypes: [UTType] { get }
-    init(configuration: FileDocumentReadConfiguration<Wrapper>) throws
+    init(configuration: ReadConfiguration) throws
+    typealias ReadConfiguration = FileDocumentReadConfiguration
     func snapshot(contentType: UTType) throws -> Snapshot
-    func fileWrapper(snapshot: Snapshot, configuration: FileDocumentWriteConfiguration<Wrapper>) throws -> Wrapper
+    func fileWrapper(snapshot: Snapshot, configuration: WriteConfiguration) throws -> FileWrapper
+    typealias WriteConfiguration = FileDocumentWriteConfiguration
 }
 extension ReferenceFileDocument {
     public static var writableContentTypes: [UTType] { readableContentTypes }
@@ -327,10 +324,6 @@ extension ReferenceFileDocument {
     }
 }
 
-/// Windows each of a document: a new one opens on a new document of the app's making.
-/// A file wrapper the document group can make from a file on disk: the app's own type says how (Foundation's has `init(url:)`).
-public protocol _FileWrapperReadable { static func _read(contentsOf url: URL) throws -> Any }
-
 /// A value document as the session of an object document sees it: each snapshot is the value itself.
 nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObject, ReferenceFileDocument,
     @unchecked Sendable
@@ -338,15 +331,14 @@ nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObjec
     var document: Document
     let objectWillChange = ObservableObjectPublisher()
     typealias Snapshot = Document
-    typealias Wrapper = Document.Wrapper
     static var readableContentTypes: [UTType] { Document.readableContentTypes }
     static var writableContentTypes: [UTType] { Document.writableContentTypes }
     init(_ document: Document) { self.document = document }
-    init(configuration: FileDocumentReadConfiguration<Wrapper>) throws {
+    init(configuration: ReadConfiguration) throws {
         throw CocoaError(.fileReadUnknown)
     }
     func snapshot(contentType: UTType) throws -> Document { document }
-    func fileWrapper(snapshot: Document, configuration: FileDocumentWriteConfiguration<Wrapper>) throws -> Wrapper {
+    func fileWrapper(snapshot: Document, configuration: WriteConfiguration) throws -> FileWrapper {
         try snapshot.fileWrapper(configuration: configuration)
     }
 }
@@ -374,14 +366,9 @@ nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObjec
 }
 
 @MainActor private func _documentReadable<Document: ReferenceFileDocument>(_ url: URL) throws -> Document {
-    if let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type {
-        guard let file = try readable._read(contentsOf: url) as? Document.Wrapper else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        let kind = Document.readableContentTypes.first ?? .data
-        return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
-    }
-    throw CocoaError(.fileReadUnknown)
+    let file = try FileWrapper._read(contentsOf: url)
+    let kind = Document.readableContentTypes.first ?? .data
+    return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
 }
 
 /// What a document group does for an object document.
@@ -448,9 +435,7 @@ nonisolated final class FileDocumentBox<Document: FileDocument>: ObservableObjec
             !Document.readableContentTypes.isEmpty
             && Document.readableContentTypes.allSatisfy { $0.conforms(to: .package) }
         func read(_ url: URL) throws -> Document {
-            guard let readable = Document.Wrapper.self as? any _FileWrapperReadable.Type,
-                let file = try readable._read(contentsOf: url) as? Document.Wrapper
-            else { throw CocoaError(.fileReadUnknown) }
+            let file = try FileWrapper._read(contentsOf: url)
             let kind = Document.readableContentTypes.first ?? .data
             return try Document(configuration: FileDocumentReadConfiguration(file: file, contentType: kind))
         }

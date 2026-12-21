@@ -244,7 +244,11 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
 }
 
 /// A SwiftUI view as a view controller's: its view is the hosting view.
-@MainActor open class NSHostingController<Content: View>: NSViewController {
+@MainActor
+open class NSHostingController<Content: View>: NSViewController, NSCoding, NSEditor,
+    NSExtensionRequestHandling, NSSeguePerforming, NSStandardKeyBindingResponding, NSTouchBarProvider,
+    NSUserActivityRestoring, NSUserInterfaceItemIdentification
+{
     private let hosting: NSHostingView<Content>
     open var sizingOptions: NSHostingSizingOptions = .standardBounds
     open var safeAreaRegions: SafeAreaRegions = .all
@@ -266,9 +270,10 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
         super.init()
         view = hosting
     }
-    public required init?(coder: NSCoder) {
+    public nonisolated required init?(coder: NSCoder) {
         fatalError("NSHostingController requires a root view")
     }
+    public nonisolated func encode(with coder: NSCoder) {}
     open func sizeThatFits(in size: CGSize) -> CGSize {
         let fitting = hosting.intrinsicContentSize
         if fitting.width.isFinite && fitting.height.isFinite && fitting.width > 0 && fitting.height > 0 {
@@ -279,13 +284,18 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
     open override func loadView() { view = hosting }
 }
 
-@MainActor open class NSHostingMenu<Content: View>: NSMenu {
+@MainActor
+open class NSHostingMenu<Content: View>: NSMenu, NSAccessibilityElementProtocol, NSAccessibilityProtocol,
+    NSAppearanceCustomization, NSCoding, NSCopying, NSUserInterfaceItemIdentification
+{
     open var rootView: Content
     public init(rootView: Content) {
         self.rootView = rootView
         super.init(title: "")
     }
-    open func copy(with zone: NSZone? = nil) -> Any {
-        NSHostingMenu(rootView: rootView)
+    public nonisolated required init?(coder: NSCoder) { nil }
+    public nonisolated func encode(with coder: NSCoder) {}
+    public nonisolated func copy(with zone: NSZone? = nil) -> Any {
+        MainActor.assumeIsolated { NSHostingMenu(rootView: rootView) }
     }
 }

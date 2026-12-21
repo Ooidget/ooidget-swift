@@ -1490,7 +1490,6 @@ private struct ConcatNonModifier {}
         _ = CommandGroup(before: .appInfo) { Button("Before") {} }
         _ = CommandGroup(replacing: .appInfo) { Button("Replacing") {} }
         struct Doc: FileDocument {
-            typealias Wrapper = FileWrapper
             static var readableContentTypes: [UTType] { [] }
             init(configuration: ReadConfiguration) throws {}
             func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { fatalError() }
@@ -2175,10 +2174,9 @@ private struct ConcatNonModifier {}
         }
         _ = (search, suggestions, tokens, editableTokens, suggested, scoped)
         struct Doc: FileDocument {
-            typealias Wrapper = Data
             static var readableContentTypes: [UTType] { [.plainText] }
-            init(configuration: FileDocumentReadConfiguration<Data>) throws {}
-            func fileWrapper(configuration: FileDocumentWriteConfiguration<Data>) throws -> Data { Data() }
+            init(configuration: ReadConfiguration) throws {}
+            func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(data: Data()) }
         }
         let files = Text("Base")
             .fileExporter(isPresented: .constant(false), document: nil as Doc?, contentType: .plainText) { _ in }
@@ -5089,6 +5087,21 @@ private struct ConcatNonModifier {}
         ]
         #expect(protocols.count == 12)
         hosting.setFrameSize(NSSize(width: 20, height: 10))
+        let controller = NSHostingController(rootView: Text("Controller"))
+        let controllerProtocols: [Any] = [
+            controller as any NSCoding, controller as any NSEditor,
+            controller as any NSExtensionRequestHandling, controller as any NSSeguePerforming,
+            controller as any NSStandardKeyBindingResponding, controller as any NSTouchBarProvider,
+            controller as any NSUserActivityRestoring, controller as any NSUserInterfaceItemIdentification,
+        ]
+        #expect(controllerProtocols.count == 8)
+        let menu = NSHostingMenu(rootView: Text("Menu"))
+        let menuProtocols: [Any] = [
+            menu as any NSAccessibilityElementProtocol, menu as any NSAccessibilityProtocol,
+            menu as any NSAppearanceCustomization, menu as any NSCoding, menu as any NSCopying,
+            menu as any NSUserInterfaceItemIdentification,
+        ]
+        #expect(menuProtocols.count == 6)
 
         // The remaining H1 View declarations compile.
         let optionalTab: SampleTab? = SampleTab()
@@ -5830,7 +5843,6 @@ private struct SceneWindowValue: Codable, Hashable {
 }
 
 private struct TestFileDocument: FileDocument {
-    typealias Wrapper = FileWrapper
     static var readableContentTypes: [UTType] { [.plainText] }
     init(configuration: ReadConfiguration) throws {}
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(data: Data()) }
@@ -5838,7 +5850,6 @@ private struct TestFileDocument: FileDocument {
 
 private final class TestReferenceDocument: ReferenceFileDocument {
     typealias Snapshot = Data
-    typealias Wrapper = FileWrapper
     static var readableContentTypes: [UTType] { [.plainText] }
     init(configuration: ReadConfiguration) throws {}
     func snapshot(contentType: UTType) throws -> Data { Data() }

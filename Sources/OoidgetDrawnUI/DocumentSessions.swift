@@ -3,10 +3,6 @@ import Observation
 import OoidgetAppKit
 import OoidgetUTType
 
-/// A file wrapper the document group writes to disk: the app's own type says how (Foundation's has
-/// `write(to:options:originalContentsURL:)`).
-public protocol _FileWrapperWritable { static func _write(_ wrapper: Any, to url: URL) throws }
-
 /// One open document: its undo manager, where it is saved, and the saving. As on the Mac, a document that has a file is
 /// saved as it is changed; one that has none yet is saved when asked (Ctrl+S), to a file the person chooses, and until
 /// then is kept as a draft, so that closing its window loses nothing.
@@ -114,16 +110,12 @@ public protocol _FileWrapperWritable { static func _write(_ wrapper: Any, to url
 
     /// Writes the document; a failure is said, and is false.
     private func write(to target: URL) -> Bool {
-        guard let writer = Document.Wrapper.self as? any _FileWrapperWritable.Type else {
-            _Desktop._report("this app's documents cannot be written here")
-            return false
-        }
         do {
             let kind = Document.writableContentTypes.first ?? .data
             let snapshot = try document.snapshot(contentType: kind)
             let wrapper = try document.fileWrapper(
                 snapshot: snapshot, configuration: FileDocumentWriteConfiguration(existingFile: nil, contentType: kind))
-            try writer._write(wrapper, to: target)
+            try wrapper._write(to: target)
             return true
         } catch {
             _Desktop._report("\(target.path) was not saved: \(error.localizedDescription)")

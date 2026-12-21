@@ -6,14 +6,15 @@ import Testing
 @testable import OoidgetDrawnUI
 
 private struct ValueDocument: FileDocument {
-    typealias Wrapper = String
     var text: String
     static let readableContentTypes: [UTType] = [.plainText]
     init(configuration: ReadConfiguration) throws {
-        text = (configuration.file as? String) ?? ""
+        text = String(decoding: configuration.file.data, as: UTF8.self)
     }
     init(text: String) { self.text = text }
-    func fileWrapper(configuration: WriteConfiguration) throws -> String { text }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(data: Data(text.utf8))
+    }
 }
 
 @MainActor private struct NoStyle: GroupBoxStyle {
@@ -53,9 +54,12 @@ private struct ValueDocument: FileDocument {
 
 @MainActor @Suite struct APIConfigurationTests {
     @Test func aValueDocumentConformsAndItsConfigurationIsABinding() throws {
-        let document = try ValueDocument(configuration: .init(file: "read", contentType: .plainText))
+        let document = try ValueDocument(
+            configuration: .init(file: FileWrapper(data: Data("read".utf8)), contentType: .plainText))
         #expect(document.text == "read")
-        #expect(try document.fileWrapper(configuration: .init(existingFile: nil, contentType: .plainText)) == "read")
+        #expect(
+            try document.fileWrapper(configuration: .init(existingFile: nil, contentType: .plainText)).data
+                == Data("read".utf8))
         #expect(ValueDocument.writableContentTypes == [.plainText])
         var backing = "one"
         let binding = Binding(get: { backing }, set: { backing = $0 })
@@ -152,6 +156,32 @@ private struct ValueDocument: FileDocument {
         let configuration = URLDocumentConfiguration(fileURL: file, lastContentModificationDate: nil)
         _ = configuration.makeFileCoordinator()
         #expect(configuration.fileURL == file && configuration == configuration)
+    }
+
+    @Test func aFileWrapperKeepsAFolderAndReplacesItOnDisk() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Package.tango")
+        let wrapper = FileWrapper(directoryWithFileWrappers: [
+            "document.json": FileWrapper(data: Data("{}".utf8)),
+            "assets": FileWrapper(directoryWithFileWrappers: [
+                "a.bin": FileWrapper(regularFileWithContents: Data([1, 2]))
+            ]),
+        ])
+        try wrapper._write(to: target)
+        let read = try FileWrapper._read(contentsOf: target)
+        #expect(read.isDirectory)
+        #expect(read.fileWrappers?["document.json"]?.regularFileContents == Data("{}".utf8))
+        #expect(read.fileWrappers?["assets"]?.fileWrappers?["a.bin"]?.regularFileContents == Data([1, 2]))
+        let replacement = FileWrapper(directoryWithFileWrappers: [
+            "document.json": FileWrapper(data: Data("{\"v\":2}".utf8))
+        ])
+        try replacement._write(to: target)
+        let reread = try FileWrapper._read(contentsOf: target)
+        #expect(reread.fileWrappers?["document.json"]?.regularFileContents == Data("{\"v\":2}".utf8))
+        #expect(reread.fileWrappers?["assets"] == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["Package.tango"])
     }
 
 }

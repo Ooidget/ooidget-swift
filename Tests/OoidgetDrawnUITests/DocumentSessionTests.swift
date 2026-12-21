@@ -7,24 +7,16 @@ import Testing
 
 @testable import OoidgetDrawnUI
 
-final class TextFile: _FileWrapperWritable {
-    let text: String
-    init(_ text: String) { self.text = text }
-    static func _write(_ wrapper: Any, to url: URL) throws {
-        try (wrapper as? TextFile)?.text.write(to: url, atomically: true, encoding: .utf8)
-    }
-}
-
 nonisolated final class TextDocument: ReferenceFileDocument, @unchecked Sendable {
-    // (named, as another test of this module names a default for every document)
-    typealias Wrapper = TextFile
     static let readableContentTypes: [UTType] = [.data]
     var text = "first"
     init() {}
-    init(configuration: FileDocumentReadConfiguration<TextFile>) throws { text = configuration.file.text }
+    init(configuration: ReadConfiguration) throws {
+        text = String(decoding: configuration.file.data, as: UTF8.self)
+    }
     func snapshot(contentType: UTType) throws -> String { text }
-    func fileWrapper(snapshot: String, configuration: FileDocumentWriteConfiguration<TextFile>) throws -> TextFile {
-        TextFile(snapshot)
+    func fileWrapper(snapshot: String, configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(data: Data(snapshot.utf8))
     }
 
     @MainActor func edit(_ new: String, _ undo: UndoManager) {

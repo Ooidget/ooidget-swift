@@ -4,9 +4,13 @@ import OoidgetAppKit
 import OoidgetKit
 import OoidgetUTType
 
+#if canImport(Glibc)
+    import Glibc
+#endif
+
 // The newer document model: a document object read through a reader and written through a writer, by snapshots of its
 // contents. Its APIs take Foundation's `FileWrapper` and `Subprogress`, which Linux's Foundation does not have: the
-// wrapper is `AnyData` here (what the reader hands back) and progress is a value with no reading yet.
+// wrapper is the module's own (a file or a folder of them) and progress is a value with no reading yet.
 
 /// A part of work told how far it has gone. (Nothing reads it here yet.)
 public struct Subprogress: Sendable {
@@ -18,11 +22,146 @@ public final class NSFileCoordinator: @unchecked Sendable {
     public init() {}
 }
 
-/// A file, whole, as a reader of the newer document model gives its snapshot from: the bytes of the file.
-public struct FileWrapper: @unchecked Sendable {
-    public let data: Data
-    public init(data: Data) { self.data = data }
+/// A file, whole or a folder of files, as Foundation's `FileWrapper` on Apple's systems: what a document's
+/// configuration carries, and what a reader or writer of the newer document model gives its snapshot from.
+public final class FileWrapper: @unchecked Sendable {
+    public struct ReadingOptions: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+    }
+
+    public struct WritingOptions: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let atomic = WritingOptions(rawValue: 1)
+    }
+
+    private enum Content {
+        case file(Data)
+        case directory([String: FileWrapper])
+        case link
+    }
+
+    private let content: Content
+
+    private init(content: Content) { self.content = content }
+
+    public convenience init(data: Data) { self.init(content: .file(data)) }
+    public convenience init(regularFileWithContents data: Data) { self.init(content: .file(data)) }
+    public convenience init(directoryWithFileWrappers children: [String: FileWrapper]) {
+        self.init(content: .directory(children))
+    }
+
+    public convenience init(url: URL, options: ReadingOptions = []) throws {
+        try self.init(at: url.resolvingSymlinksInPath())
+    }
+
+    private convenience init(at url: URL) throws {
+        let files = FileManager.default
+        let attributes = try files.attributesOfItem(atPath: url.path)
+        switch attributes[.type] as? FileAttributeType {
+        case .typeDirectory?:
+            var children: [String: FileWrapper] = [:]
+            for name in try files.contentsOfDirectory(atPath: url.path) {
+                children[name] = try FileWrapper(at: url.appendingPathComponent(name))
+            }
+            self.init(content: .directory(children))
+        case .typeRegular?:
+            self.init(content: .file(try Data(contentsOf: url)))
+        default:
+            self.init(content: .link)
+        }
+    }
+
+    public var isDirectory: Bool { if case .directory = content { true } else { false } }
+    public var isSymbolicLink: Bool { if case .link = content { true } else { false } }
+    public var isRegularFile: Bool { !isDirectory && !isSymbolicLink }
+
+    public var fileWrappers: [String: FileWrapper]? {
+        if case .directory(let children) = content { children } else { nil }
+    }
+
+    public var regularFileContents: Data? {
+        if case .file(let data) = content { data } else { nil }
+    }
+
+    /// The bytes of a regular file (empty for a folder).
+    public var data: Data { regularFileContents ?? Data() }
+
+    public func write(to url: URL, options: WritingOptions = [], originalContentsURL: URL? = nil) throws {
+        let url = url.resolvingSymlinksInPath()
+        if case .file(let data) = content {
+            try data.write(to: url, options: options.contains(.atomic) ? .atomic : [])
+            return
+        }
+        guard options.contains(.atomic) else { return try place(at: url) }
+        let files = FileManager.default
+        let fresh = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).writing")
+        defer { try? files.removeItem(at: fresh) }
+        try place(at: fresh)
+        #if canImport(Glibc)
+            Glibc.sync()
+        #endif
+        if (try? files.attributesOfItem(atPath: url.path)) == nil {
+            try files.moveItem(at: fresh, to: url)
+        } else {
+            #if canImport(Glibc)
+                if renameat2(AT_FDCWD, fresh.path, AT_FDCWD, url.path, Self.exchange) != 0 {
+                    throw CocoaError(
+                        .fileWriteUnknown,
+                        userInfo: [
+                            NSFilePathErrorKey: url.path,
+                            NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO),
+                        ])
+                }
+            #else
+                try files.removeItem(at: url)
+                try files.moveItem(at: fresh, to: url)
+            #endif
+        }
+    }
+
+    private func place(at url: URL) throws {
+        switch content {
+        case .directory(let children):
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            for (name, child) in children {
+                // A name is one component: an asset called `../x` writes nothing outside.
+                guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else {
+                    throw CocoaError(.fileWriteInvalidFileName)
+                }
+                try child.place(at: url.appendingPathComponent(name))
+            }
+        case .file(let data):
+            try data.write(to: url)
+        case .link:
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    #if canImport(Glibc)
+        /// `RENAME_EXCHANGE` from `<linux/fs.h>`.
+        private static let exchange: UInt32 = 2
+    #endif
 }
+
+extension FileWrapper {
+    static func _read(contentsOf url: URL) throws -> FileWrapper {
+        try FileWrapper(url: url, options: [])
+    }
+    func _write(to url: URL) throws {
+        try write(to: url, options: .atomic, originalContentsURL: nil)
+    }
+}
+
+#if canImport(Glibc)
+    // The C library's, which its headers declare only for GNU sources.
+    @_silgen_name("renameat2")
+    private func renameat2(
+        _ olddirfd: Int32, _ oldpath: UnsafePointer<CChar>, _ newdirfd: Int32, _ newpath: UnsafePointer<CChar>,
+        _ flags: UInt32
+    ) -> Int32
+#endif
 
 /// Reads a snapshot of a document's contents from its source (usually a file).
 @MainActor public protocol DocumentReader<Snapshot> {
