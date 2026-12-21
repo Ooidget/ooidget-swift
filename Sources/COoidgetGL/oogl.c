@@ -639,7 +639,9 @@ int oogl_draw(const OoglDraw* d)
         if (d->cull) {
             p_glEnable(GL_CULL_FACE);
             p_glCullFace(d->cull == 1 ? GL_FRONT : GL_BACK);
-            p_glFrontFace(d->frontCCW ? GL_CCW : GL_CW);
+            // (Metal's y is up, GL's framebuffer's is down: the adapter turns the projection over in y, which turns
+            //  every triangle the other way, so a counter-clockwise front in Metal is clockwise in GL)
+            p_glFrontFace(d->frontCCW ? GL_CW : GL_CCW);
         } else {
             p_glDisable(GL_CULL_FACE);
         }
