@@ -43,24 +43,25 @@ final class SectionNode: Node {
     let content: Content
     let footer: Footer
     var isExpandable = false
-    init(header: Parent, content: Content, footer: Footer) {
+    var expansion: Binding<Bool>?
+    init(header: Parent, content: Content, footer: Footer, expansion: Binding<Bool>? = nil) {
         self.header = header
         self.content = content
         self.footer = footer
+        self.expansion = expansion
+    }
+}
+extension Section {
+    public init(
+        @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(header: header(), content: content(), footer: footer())
     }
 }
 extension Section: View where Parent: View, Content: View, Footer: View {
     public var body: Never { fatalError("Section is drawn by the adapter and has no body") }
 }
 extension Section: Primitive where Parent: View, Content: View, Footer: View {
-    public init(
-        @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer
-    ) {
-        self.header = header()
-        self.content = content()
-        self.footer = footer()
-    }
-
     func nodes(_ context: Context) -> [Node] {
         if context.environment.collectsItems { return menuNodes(context) }
         let place = context.environment.place
@@ -77,11 +78,16 @@ extension Section: Primitive where Parent: View, Content: View, Footer: View {
         if !inColumns { foot.environment.font = place == .form ? .subheadline : Font(size: 11, weight: 600) }
         if !inColumns { foot.environment.foreground = AnyShapeStyle(Color.secondary) }
         foot.environment.place = .plain
-        let headers = head.resolve(header)
+        let headers: [Node]
+        if let expansion {
+            headers = head.resolve(_DisclosureHeader(header: header, isExpanded: expansion))
+        } else {
+            headers = head.resolve(header)
+        }
         let footers = foot.resolve(footer)
-        let section = SectionNode(
-            header: headers.first, rows: context.child("rows").resolve(content), footer: footers.first)
-        section.isExpandable = isExpandable
+        let rows = expansion?.wrappedValue == false ? [] : context.child("rows").resolve(content)
+        let section = SectionNode(header: headers.first, rows: rows, footer: footers.first)
+        section.isExpandable = isExpandable || expansion != nil
         return [section]
     }
 
@@ -94,64 +100,76 @@ extension Section: Primitive where Parent: View, Content: View, Footer: View {
     }
 }
 
-extension Section where Parent == EmptyView, Content: View, Footer == EmptyView {
-    public init(@ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
+extension Section where Parent == EmptyView {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.init(header: EmptyView(), content: content(), footer: footer())
     }
 }
-extension Section where Parent == Text, Content: View, Footer == EmptyView {
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
+extension Section where Footer == EmptyView {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
+        self.init(header: header(), content: content(), footer: EmptyView())
+    }
+    public init(isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
+        self.init(header: header(), content: content(), footer: EmptyView(), expansion: isExpanded)
+        isExpandable = true
+    }
+}
+extension Section where Parent == EmptyView, Footer == EmptyView {
+    public init(@ViewBuilder content: () -> Content) {
+        self.init(header: EmptyView(), content: content(), footer: EmptyView())
+    }
+}
+extension Section where Parent == Text, Footer == EmptyView {
+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(header: Text(titleKey), content: content(), footer: EmptyView())
+    }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content) {
+        self.init(header: Text(titleResource), content: content(), footer: EmptyView())
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(header: Text(title), content: content(), footer: EmptyView())
+    }
+    public init(_ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) {
+        self.init(header: Text(titleKey), content: content(), footer: EmptyView(), expansion: isExpanded)
+        isExpandable = true
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(header: Text(titleResource), content: content(), footer: EmptyView(), expansion: isExpanded)
+        isExpandable = true
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(header: Text(title), content: content(), footer: EmptyView(), expansion: isExpanded)
+        isExpandable = true
     }
 }
 extension Section where Parent: View, Content: View, Footer == EmptyView {
+    public init(header: Parent, @ViewBuilder content: () -> Content) {
+        self.init(header: header, content: content(), footer: EmptyView())
+    }
     public init(@ViewBuilder header: () -> Parent, @ViewBuilder content: () -> Content) {
-        self.init(content: content, header: header, footer: { EmptyView() })
-    }
-    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) where Parent == Text {
-        self.init(content: content, header: { Text(titleKey) }, footer: { EmptyView() })
-    }
-    public init(_ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content) where Parent == Text {
-        self.init(content: content, header: { Text(titleResource) }, footer: { EmptyView() })
-    }
-    public init(_ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content)
-    where Parent == Text {
-        self.init(content: content, header: { Text(titleKey) }, footer: { EmptyView() })
-        isExpandable = true
-    }
-    public init<S: StringProtocol>(_ title: S, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content)
-    where Parent == Text {
-        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
-        isExpandable = true
-    }
-    public init(
-        _ titleResource: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content
-    )
-    where Parent == Text {
-        self.init(content: content, header: { Text(titleResource) }, footer: { EmptyView() })
-        isExpandable = true
+        self.init(header: header(), content: content(), footer: EmptyView())
     }
 }
 extension Section where Parent == EmptyView, Content: View, Footer: View {
+    public init(footer: Footer, @ViewBuilder content: () -> Content) {
+        self.init(header: EmptyView(), content: content(), footer: footer)
+    }
     public init(@ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { EmptyView() }, footer: footer)
+        self.init(header: EmptyView(), content: content(), footer: footer())
     }
 }
 extension Section where Parent: View, Content: View, Footer: View {
+    public init(header: Parent, footer: Footer, @ViewBuilder content: () -> Content) {
+        self.init(header: header, content: content(), footer: footer)
+    }
     public init(
         @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer, @ViewBuilder content: () -> Content
     ) {
-        self.init(content: content, header: header, footer: footer)
-    }
-}
-extension Section where Parent: View, Content: View, Footer == EmptyView {
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
-        self.init(content: content, header: header, footer: { EmptyView() })
-    }
-}
-extension Section where Parent == EmptyView, Content: View, Footer: View {
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
-        self.init(content: content, header: { EmptyView() }, footer: footer)
+        self.init(header: header(), content: content(), footer: footer())
     }
 }
 
@@ -159,11 +177,89 @@ extension Section: TableRowContent
 where Parent: TableRowContent, Content: TableRowContent, Footer: TableRowContent {
     public typealias TableRowValue = Content.TableRowValue
     public typealias TableRowBody = Never
+    public init<V, H>(@TableRowBuilder<V> content: () -> Content, @ContentBuilder header: () -> H)
+    where
+        Parent == TableHeaderRowContent<V, H>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue,
+        H: View
+    {
+        self.init(header: TableHeaderRowContent(header: header), content: content(), footer: EmptyTableRowContent<V>())
+    }
+    public init<V>(_ titleKey: LocalizedStringKey, @TableRowBuilder<V> content: () -> Content)
+    where Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(titleKey) }), content: content(),
+            footer: EmptyTableRowContent<V>())
+    }
+    @_disfavoredOverload public init<V>(
+        _ titleResource: LocalizedStringResource, @TableRowBuilder<V> content: () -> Content
+    )
+    where Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(titleResource) }), content: content(),
+            footer: EmptyTableRowContent<V>())
+    }
+    @_disfavoredOverload public init<V, S>(_ title: S, @TableRowBuilder<V> content: () -> Content)
+    where
+        Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue,
+        S: StringProtocol
+    {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(title) }), content: content(),
+            footer: EmptyTableRowContent<V>())
+    }
+    @_disfavoredOverload public init<V>(@TableRowBuilder<V> content: () -> Content)
+    where Parent == EmptyTableRowContent<V>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue {
+        self.init(header: EmptyTableRowContent<V>(), content: content(), footer: EmptyTableRowContent<V>())
+    }
     public var _rowValue: Content.TableRowValue? { _allRowValues.first }
     public var _allRowValues: [Content.TableRowValue] {
         let head = header._allRowValues.compactMap { $0 as? Content.TableRowValue }
         let foot = footer._allRowValues.compactMap { $0 as? Content.TableRowValue }
         return head + content._allRowValues + foot
+    }
+}
+
+extension Section where Parent: TableRowContent, Content: TableRowContent {
+    public init<V, H>(
+        isExpanded: Binding<Bool>, @TableRowBuilder<V> content: () -> Content, @ContentBuilder header: () -> H
+    )
+    where
+        Parent == TableHeaderRowContent<V, H>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue,
+        H: View
+    {
+        self.init(
+            header: TableHeaderRowContent(header: header), content: content(),
+            footer: EmptyTableRowContent<V>(), expansion: isExpanded)
+        isExpandable = true
+    }
+    public init<V>(
+        _ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @TableRowBuilder<V> content: () -> Content
+    ) where Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(titleKey) }), content: content(),
+            footer: EmptyTableRowContent<V>(), expansion: isExpanded)
+        isExpandable = true
+    }
+    @_disfavoredOverload public init<V>(
+        _ titleResource: LocalizedStringResource, isExpanded: Binding<Bool>,
+        @TableRowBuilder<V> content: () -> Content
+    ) where Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(titleResource) }), content: content(),
+            footer: EmptyTableRowContent<V>(), expansion: isExpanded)
+        isExpandable = true
+    }
+    @_disfavoredOverload public init<V, S>(
+        _ title: S, isExpanded: Binding<Bool>, @TableRowBuilder<V> content: () -> Content
+    )
+    where
+        Parent == TableHeaderRowContent<V, Text>, Footer == EmptyTableRowContent<V>, V == Content.TableRowValue,
+        S: StringProtocol
+    {
+        self.init(
+            header: TableHeaderRowContent(header: { Text(title) }), content: content(),
+            footer: EmptyTableRowContent<V>(), expansion: isExpanded)
+        isExpandable = true
     }
 }
 

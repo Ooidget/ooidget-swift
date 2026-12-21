@@ -236,9 +236,54 @@ extension TabViewCustomization.SectionCustomization {
 
 extension ForEach: TabContent where Content: TabContent {
     public typealias TabValue = Content.TabValue
+    public typealias Body = ForEach<Data, ID, Content>
+    public var body: ForEach<Data, ID, Content> { self }
+    @_disfavoredOverload public init<V>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where V == Content.TabValue {
+        self.init(data: data, id: { $0[keyPath: id] }, content: content)
+    }
+    @_disfavoredOverload public init<V>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V?> content: @escaping (Data.Element) -> Content
+    ) where V: Hashable, Content.TabValue == V? {
+        self.init(data: data, id: { $0[keyPath: id] }, content: content)
+    }
+}
+extension ForEach where ID == Data.Element.ID, Content: TabContent, Data.Element: Identifiable {
+    @_disfavoredOverload public init<V>(
+        _ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where V == Content.TabValue {
+        self.init(data: data, id: { $0.id }, content: content)
+    }
+    @_disfavoredOverload public init<V>(
+        _ data: Data, @TabContentBuilder<V?> content: @escaping (Data.Element) -> Content
+    ) where V: Hashable, Content.TabValue == V? {
+        self.init(data: data, id: { $0.id }, content: content)
+    }
+}
+extension ForEach where Data == Range<Int>, ID == Int, Content: TabContent {
+    @_disfavoredOverload public init<V>(
+        _ data: Range<Int>, @TabContentBuilder<V> content: @escaping (Int) -> Content
+    ) where V == Content.TabValue {
+        self.init(data: data, id: { $0 }, content: content)
+    }
+    @_disfavoredOverload public init<V>(
+        _ data: Range<Int>, @TabContentBuilder<V?> content: @escaping (Int) -> Content
+    ) where V: Hashable, Content.TabValue == V? {
+        self.init(data: data, id: { $0 }, content: content)
+    }
 }
 extension Group: TabContent where Content: TabContent {
     public typealias TabValue = Content.TabValue
+    public typealias Body = Group<Content>
+    public var body: Group<Content> { self }
+    @_disfavoredOverload public init<V>(@TabContentBuilder<V> content: () -> Content) where V == Content.TabValue {
+        self = Group._make(content())
+    }
+    @_disfavoredOverload public init<V>(@TabContentBuilder<V?> content: () -> Content)
+    where V: Hashable, Content.TabValue == V? {
+        self = Group._make(content())
+    }
 }
 extension TabContent {
     public func draggable<T: Transferable>(_ payload: @escaping () -> T) -> some TabContent<TabValue> { self }

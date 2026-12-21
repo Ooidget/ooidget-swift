@@ -174,14 +174,14 @@ public struct EmptyModifier: ViewModifier, Sendable {
     public typealias Body = Never
     public static var identity: EmptyModifier { .init() }
     public init() {}
-    @ViewBuilder public func body(content: Content) -> Never { fatalError("EmptyModifier draws no body") }
+    @ViewBuilder public func body(content: Content) -> EmptyModifier.Body { fatalError("EmptyModifier draws no body") }
 }
 
 /// A coordinate space with a name of an app's own.
 extension NamedCoordinateSpace {
     public init<T: Hashable>(named name: T) { self.init(name: String(describing: name)) }
     public var coordinateSpace: CoordinateSpace { _coordinateSpace }
-    public var _coordinateSpace: CoordinateSpace { .named(name ?? "scrollView") }
+    public var _coordinateSpace: CoordinateSpace { .named(AnyHashable(name ?? "scrollView")) }
     public static func scrollView(axis: Axis) -> NamedCoordinateSpace { .scrollView }
 }
 public struct GlobalCoordinateSpace: CoordinateSpaceProtocol, Sendable {

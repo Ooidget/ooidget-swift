@@ -449,6 +449,8 @@ public struct GeometryProxy {
 
     /// The view's place in the nearest scroll view, which changes as that is scrolled; the window with none around.
     public func frame(in space: NamedCoordinateSpace) -> CGRect { inScrollView }
+    @_disfavoredOverload public func frame(in coordinateSpace: CoordinateSpace) -> CGRect { inScrollView }
+    public func frame(in coordinateSpace: some CoordinateSpaceProtocol) -> CGRect { inScrollView }
 }
 
 /// A view made of the size it is given, which is all it is offered.

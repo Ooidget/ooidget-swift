@@ -85,6 +85,16 @@ public struct ProjectionTransform: Equatable, Sendable {
     }
 }
 
+extension CGPoint {
+    public func applying(_ m: ProjectionTransform) -> CGPoint {
+        let x = self.x * m.m11 + self.y * m.m21 + m.m31
+        let y = self.x * m.m12 + self.y * m.m22 + m.m32
+        let w = self.x * m.m13 + self.y * m.m23 + m.m33
+        if w != 0, w != 1 { return CGPoint(x: x / w, y: y / w) }
+        return CGPoint(x: x, y: y)
+    }
+}
+
 /// A library of Metal shaders an app provides.
 @dynamicMemberLookup public struct ShaderLibrary: Equatable, Sendable {
     let name: String

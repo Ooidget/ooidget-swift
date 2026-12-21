@@ -40,6 +40,7 @@ extension Optional: TableColumnContent where Wrapped: TableColumnContent {
     public typealias TableRowValue = Wrapped.TableRowValue
     public typealias TableColumnSortComparator = Wrapped.TableColumnSortComparator
     public typealias TableColumnBody = Never
+    public typealias TableRowBody = Never
     public var tableColumnBody: Never { fatalError("Never has no table column body") }
     public var _columns: [_TableColumn<Wrapped.TableRowValue>] { self?._columns ?? [] }
 }

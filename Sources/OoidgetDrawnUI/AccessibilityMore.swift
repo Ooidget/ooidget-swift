@@ -150,6 +150,14 @@ public struct AccessibilitySystemRotor: Sendable {
     @AccessibilityRotorContentBuilder var body: Body { get }
 }
 extension Never: AccessibilityRotorContent {}
+extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
+    public typealias Body = Never
+    public var body: Never { fatalError("ForEach rotor content is drawn by the adapter") }
+}
+extension Optional: AccessibilityRotorContent where Wrapped: AccessibilityRotorContent {
+    public typealias Body = Never
+    public var body: Never { _noBody() }
+}
 @resultBuilder public struct AccessibilityRotorContentBuilder {
     public static func buildExpression<T: AccessibilityRotorContent>(_ content: T) -> T { content }
     public static func buildBlock<T: AccessibilityRotorContent>(_ content: T) -> T { content }
@@ -230,6 +238,7 @@ public struct AccessibilityAttachmentModifier: ViewModifier, Sendable {
 
 /// A view with a modifier applied to its content.
 public struct ModifiedContent<Content, Modifier> {
+    public typealias Body = Never
     public var content: Content
     public var modifier: Modifier
     public init(content: Content, modifier: Modifier) {
@@ -239,21 +248,30 @@ public struct ModifiedContent<Content, Modifier> {
 }
 extension ModifiedContent: Sendable where Content: Sendable, Modifier: Sendable {}
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
-    public var body: some View {
+    public var body: ModifiedContent<Content, Modifier>.Body { fatalError("ModifiedContent has no body") }
+}
+extension ModifiedContent: Primitive where Content: View, Modifier: ViewModifier {
+    func nodes(_ context: Context) -> [Node] {
         if let attachment = modifier as? AccessibilityAttachmentModifier {
+            let own = context.child("body")
             if let wrap = attachment.wrap {
-                AnyView(content.wrapped(wrap))
-            } else {
-                AnyView(content)
+                return own.resolve(AnyView(content.wrapped(wrap)))
             }
-        } else {
-            content.modifier(modifier)
+            return own.resolve(AnyView(content))
         }
+        return context.resolve(ModifiedView(base: content, modifier: modifier))
     }
 }
-extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier {
-    public func body(content base: _ViewModifier_Content<Self>) -> some View {
-        base.modifier(self.content).modifier(self.modifier)
+protocol _ComposedModifier: ViewModifier {
+    func _nodes(base: AnyView, in context: Context) -> [Node]
+}
+extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier {}
+extension ModifiedContent: _ComposedModifier where Content: ViewModifier, Modifier: ViewModifier {
+    func _nodes(base: AnyView, in context: Context) -> [Node] {
+        let inner = ModifiedContent<AnyView, Content>(content: base, modifier: self.content)
+        let view = ModifiedContent<ModifiedContent<AnyView, Content>, Modifier>(
+            content: inner, modifier: self.modifier)
+        return context.resolve(view)
     }
 }
 extension ViewModifier {

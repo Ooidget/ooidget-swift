@@ -1,3 +1,5 @@
+// swift-format-ignore-file: ReturnVoidInsteadOfEmptyTuple
+
 import Combine
 import Foundation
 import Observation
@@ -126,19 +128,19 @@ extension View {
     public func renameAction(_ action: @escaping () -> Void) -> some View { self }
     public func reorderContainer<T: Identifiable, U: Hashable>(
         for type: T.Type, in collectionID: U.Type, isEnabled: Bool = true,
-        move: @escaping (ReorderDifference<T.ID, U>) -> Void
+        move: @escaping (ReorderDifference<T.ID, U>) -> ()
     ) -> some View { self }
     public func reorderContainer<T: Identifiable>(
         for type: T.Type, isEnabled: Bool = true,
-        move: @escaping (ReorderDifference<T.ID, ReorderableSingleCollectionIdentifier>) -> Void
+        move: @escaping (ReorderDifference<T.ID, ReorderableSingleCollectionIdentifier>) -> ()
     ) -> some View { self }
-    public func reorderContainer<T: Identifiable, U: Hashable, V: Hashable>(
+    public func reorderContainer<T, U: Hashable, V: Hashable>(
         for type: T.Type, itemID: KeyPath<T, U>, in collectionID: V.Type, isEnabled: Bool = true,
-        move: @escaping (ReorderDifference<U, V>) -> Void
+        move: @escaping (ReorderDifference<U, V>) -> ()
     ) -> some View { self }
-    public func reorderContainer<T: Identifiable, U: Hashable>(
+    public func reorderContainer<T, U: Hashable>(
         for type: T.Type, itemID: KeyPath<T, U>, isEnabled: Bool = true,
-        move: @escaping (ReorderDifference<U, ReorderableSingleCollectionIdentifier>) -> Void
+        move: @escaping (ReorderDifference<U, ReorderableSingleCollectionIdentifier>) -> ()
     ) -> some View { self }
     public func splitArrangementFixedLayoutSize(horizontal: Bool = true, vertical: Bool = true) -> some View { self }
     public func splitArrangementLayoutRatio(_ ratio: CGFloat?) -> some View { self }
@@ -153,11 +155,11 @@ extension View {
     public func tag<T: Hashable>(_ tag: T, includeOptional: Bool = true) -> some View { self }
     @_disfavoredOverload public func task(
         name: String? = nil, executorPreference: TaskExecutor, priority: TaskPriority = .userInitiated,
-        file: String = #fileID, line: Int = #line, action: @escaping () async -> Void
+        file: String = #fileID, line: Int = #line, action: sending @escaping () async -> Void
     ) -> some View { self }
     @_disfavoredOverload public func task(
         name: String? = nil, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line,
-        _ action: @escaping () async -> Void
+        _ action: sending @escaping () async -> Void
     ) -> some View { self }
 }
 

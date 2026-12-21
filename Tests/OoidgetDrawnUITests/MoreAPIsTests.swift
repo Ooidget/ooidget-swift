@@ -4928,6 +4928,189 @@ private struct ConcatNonModifier {}
         _ = Text("Open").onOpenURL { url in _ = url }
     }
 
+    @Test func h1DeclaredSignaturesWork() throws {
+        // Sections: every closure form, value headers and footers, and table rows.
+        let plain = Section { Text("Plain Content") }
+        let contentFooter = Section(content: { Text("C") }, footer: { Text("F") })
+        let contentHeader = Section(content: { Text("C") }, header: { Text("H") })
+        let all = Section(content: { Text("C") }, header: { Text("H") }, footer: { Text("F") })
+        let keyed = Section(LocalizedStringKey("Key")) { Text("Keyed") }
+        let resource = Section(LocalizedStringResource("Resource")) { Text("Resource") }
+        let string = Section("String" as String) { Text("String") }
+        let keyedExpanded = Section(LocalizedStringKey("Key"), isExpanded: .constant(true)) { Text("K") }
+        let resourceExpanded = Section(LocalizedStringResource("Resource"), isExpanded: .constant(true)) { Text("R") }
+        let stringExpanded = Section("String" as String, isExpanded: .constant(true)) { Text("S") }
+        let valueHeaderFooter = Section(header: Text("Value H"), footer: Text("Value F")) { Text("Value C") }
+        let valueFooter = Section(footer: Text("Footer Only")) { Text("Content") }
+        let valueHeader = Section(header: Text("Header Only")) { Text("Content") }
+        _ = (
+            plain, contentFooter, contentHeader, all, keyed, resource, string, keyedExpanded, resourceExpanded,
+            stringExpanded, valueHeaderFooter, valueFooter, valueHeader
+        )
+
+        let row = StorageRow(id: 1)
+        typealias RowSection = Section<
+            TableHeaderRowContent<StorageRow, Text>, TableRow<StorageRow>,
+            EmptyTableRowContent<StorageRow>
+        >
+        let headerContent = RowSection(content: { TableRow(row) }, header: { Text("Row Header") })
+        let keyedRows = RowSection(LocalizedStringKey("Rows")) { TableRow(row) }
+        let resourceRows = RowSection(LocalizedStringResource("Rows")) { TableRow(row) }
+        let stringRows = RowSection("Rows" as String) { TableRow(row) }
+        let emptyRows = Section<
+            EmptyTableRowContent<StorageRow>, TableRow<StorageRow>, EmptyTableRowContent<StorageRow>
+        > {
+            TableRow(row)
+        }
+        let expandedRows = RowSection(
+            isExpanded: .constant(true), content: { TableRow(row) }, header: { Text("Expanded Rows") })
+        let expandedKeyedRows = RowSection("Expanded", isExpanded: .constant(true)) { TableRow(row) }
+        #expect(headerContent._rowValue?.id == 1 && headerContent._allRowValues.map(\.id) == [1])
+        _ = (
+            keyedRows, resourceRows, stringRows, emptyRows, expandedRows, expandedKeyedRows
+        )
+
+        let expansionModel = SectionExpansionModel()
+        let expanded = try Driven(SectionExpansionView(model: expansionModel), size: CGSize(width: 240, height: 200))
+        #expect(expanded.texts.contains("Expanded Inside") && expanded.texts.contains("Section Head"))
+        expanded.click(try expanded.element("Section Head", role: "button"))
+        #expect(!expanded.texts.contains("Expanded Inside") && expanded.texts.contains("Section Head"))
+        expanded.click(try expanded.element("Section Head", role: "button"))
+        #expect(expanded.texts.contains("Expanded Inside"))
+
+        // ForEach conformances and builders.
+        let rangeTabs = ForEach(0..<2) { index in
+            Tab("Tab \(index)", value: index) { Text("Tab Page \(index)") }
+        }
+        let _: any TabContent<Int> = rangeTabs
+        let identifiableTabs = ForEach([StorageRow(id: 1), StorageRow(id: 2)]) { item in
+            Tab("Tab \(item.id)", value: item.id) { Text("Page \(item.id)") }
+        }
+        let _: any TabContent<Int> = identifiableTabs
+        let keyedTabs = ForEach([1, 2], id: \.self) { value in
+            Tab("Keyed \(value)", value: value) { Text("Page \(value)") }
+        }
+        let _: any TabContent<Int> = keyedTabs
+        let keyedTableRows = ForEach([row], id: \.id) { item in TableRow(item) }
+        let _: any TableRowContent = keyedTableRows
+        let rangeTableRows = ForEach(0..<2) { index in TableRow(StorageRow(id: index)) }
+        let _: any TableRowContent = rangeTableRows
+        let rotorForEach = ForEach(0..<1) { _ in BothRotor() }
+        let _: any AccessibilityRotorContent = rotorForEach
+        let toolbarForEach = ForEach([1], id: \.self) { _ in BothToolbar() }
+        let _: any ToolbarContent = toolbarForEach
+
+        // Groups over scenes and tabs.
+        let groupScene = Group { WindowGroup { Text("Scene Window") } }
+        let _: any Scene = groupScene
+        let groupTab = Group { Tab("Grouped", value: 1) { Text("Grouped Page") } }
+        let _: any TabContent<Int> = groupTab
+        let groupPlain = Group { Text("Grouped Plain") }
+        let _: any View = groupPlain
+
+        // Layout caches, subviews and grid members.
+        let emptySubviews = LayoutSubviews(([LayoutSubview]())[...])
+        let _: Range<LayoutSubviews.Index>.Type = LayoutSubviews.Indices.self
+        let _: IndexingIterator<LayoutSubviews>.Type = LayoutSubviews.Iterator.self
+        var gridCache = GridLayout().makeCache(subviews: emptySubviews)
+        GridLayout().updateCache(&gridCache, subviews: emptySubviews)
+        let gridSpacing = GridLayout().spacing(subviews: emptySubviews, cache: &gridCache)
+        #expect(gridSpacing.distance(to: ViewSpacing(), along: .horizontal) == 8)
+        #expect(GridLayout().sizeThatFits(proposal: .unspecified, subviews: emptySubviews, cache: &gridCache) == .zero)
+        #expect(
+            GridLayout().explicitAlignment(
+                of: HorizontalAlignment.leading, in: .zero, proposal: .unspecified, subviews: emptySubviews,
+                cache: &gridCache) == nil)
+        #expect(
+            GridLayout().explicitAlignment(
+                of: VerticalAlignment.top, in: .zero, proposal: .unspecified, subviews: emptySubviews,
+                cache: &gridCache) == nil)
+        GridLayout().placeSubviews(in: .zero, proposal: .unspecified, subviews: emptySubviews, cache: &gridCache)
+        let _: _HStackLayout.Cache = HStackLayout().makeCache(subviews: emptySubviews)
+        let _: _VStackLayout.Cache = VStackLayout().makeCache(subviews: emptySubviews)
+        let _: ZStackLayout.Cache = Void()
+        #expect(
+            HStackLayout.Cache.self == _HStackLayout.Cache.self && VStackLayout.Cache.self == _VStackLayout.Cache.self)
+
+        // Anchors, geometry and transforms.
+        let pointAnchor = Anchor<CGPoint>(.point(.zero))
+        let samePointAnchor = Anchor<CGPoint>(.point(.zero))
+        #expect(pointAnchor == samePointAnchor && Set([pointAnchor, samePointAnchor]).count == 1)
+        let arraySource = Anchor<[Int]>.Source([Anchor<Int>.Source]())
+        let optionalSource = Anchor<Int?>.Source(nil as Anchor<Int>.Source?)
+        #expect(arraySource == Anchor<[Int]>.Source([]) && optionalSource == Anchor<Int?>.Source(nil))
+        #expect(Anchor<CGRect>.Source.rect(.zero) == Anchor<CGRect>.Source.rect(.zero))
+        #expect(Anchor<CGPoint>.Source.unitPoint(.center) == Anchor<CGPoint>.Source.unitPoint(.center))
+
+        let proxy = GeometryProxy(.zero, in: [])
+        #expect(proxy.frame(in: .global) == .zero)
+        #expect(proxy.frame(in: CoordinateSpace.local) == .zero)
+        #expect(proxy.frame(in: LocalCoordinateSpace()) == .zero)
+        #expect(proxy.frame(in: NamedCoordinateSpace.scrollView) == .zero)
+        let namedSpace = CoordinateSpace.named(AnyHashable(42))
+        #expect(namedSpace == .named(AnyHashable(42)))
+
+        var translation = ProjectionTransform()
+        translation.m31 = 3
+        translation.m32 = 4
+        #expect(CGPoint(x: 1, y: 2).applying(translation) == CGPoint(x: 4, y: 6))
+        #expect(CGPoint(x: 1, y: 2).applying(ProjectionTransform()) == CGPoint(x: 1, y: 2))
+
+        // ContentUnavailableView, view modifiers and hosting protocols.
+        let systemKey = ContentUnavailableView(LocalizedStringKey("Title"), systemImage: "star")
+        let systemResource = ContentUnavailableView(LocalizedStringResource("Title"), systemImage: "star")
+        let systemString = ContentUnavailableView("Title" as String, systemImage: "star")
+        let searchView:
+            ContentUnavailableView<
+                SearchUnavailableContent.Label, SearchUnavailableContent.Description, SearchUnavailableContent.Actions
+            > = .search(text: "query")
+        let searchText:
+            ContentUnavailableView<
+                SearchUnavailableContent.Label, SearchUnavailableContent.Description, SearchUnavailableContent.Actions
+            > = .search(text: "other")
+        _ = (systemKey, systemResource, systemString, searchView, searchText)
+        let modified = Text("Base").modifier(WrapModifier())
+        let drivenModifier = try Driven(modified, size: CGSize(width: 160, height: 100))
+        #expect(drivenModifier.texts.contains("Base") && drivenModifier.texts.contains("Modified"))
+        let directModified = ModifiedContent(content: Text("Direct"), modifier: WrapModifier())
+        let drivenDirect = try Driven(directModified, size: CGSize(width: 160, height: 100))
+        #expect(drivenDirect.texts.contains("Direct") && drivenDirect.texts.contains("Modified"))
+        let noBody: any ViewModifier = NoBodyModifier()
+        #expect(type(of: noBody) == NoBodyModifier.self)
+        let _: EmptyModifier.Body.Type = Never.self
+        let hosting = NSHostingView(rootView: Text("Hosting"))
+        let protocols: [Any] = [
+            hosting as any NSAccessibilityElementProtocol, hosting as any NSAccessibilityProtocol,
+            hosting as any NSAnimatablePropertyContainer, hosting as any NSAppearanceCustomization,
+            hosting as any NSCoding, hosting as any NSDraggingDestination, hosting as any NSDraggingSource,
+            hosting as any NSStandardKeyBindingResponding, hosting as any NSTouchBarProvider,
+            hosting as any NSUserActivityRestoring, hosting as any NSUserInterfaceItemIdentification,
+            hosting as any NSUserInterfaceValidations,
+        ]
+        #expect(protocols.count == 12)
+        hosting.setFrameSize(NSSize(width: 20, height: 10))
+
+        // The remaining H1 View declarations compile.
+        let optionalTab: SampleTab? = SampleTab()
+        let _: any TabContent<Int> = optionalTab
+        _ = Text("Aspect").aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
+        _ = Text("Space").coordinateSpace(name: 7)
+        _ = Text("Geometry").onGeometryChange(
+            for: Int.self, of: { Int($0.size.width) }, action: { old, new in _ = old + new })
+        struct PlainKey: Hashable {
+            let value: Int
+        }
+        _ = Text("Reorder")
+            .reorderContainer(for: StorageRow.self, in: Int.self) { _ in }
+            .reorderContainer(for: StorageRow.self) { _ in }
+            .reorderContainer(for: PlainKey.self, itemID: \.value, in: Int.self) { _ in }
+            .reorderContainer(for: PlainKey.self, itemID: \.value) { _ in }
+        _ = Text("Task").task(id: 1, name: "task", executorPreference: TaskExecutor()) {}
+        _ = Text("Task").task(id: 1, name: "task") {}
+        _ = Text("Task").task(name: "task", executorPreference: TaskExecutor()) {}
+        _ = Text("Task").task(name: "task") {}
+    }
+
 }
 
 private struct TaggedIndex: Comparable, Hashable, Sendable {
@@ -5082,4 +5265,44 @@ extension FocusedValues {
 
 @Observable final class MoreAPIsObservableModel: Identifiable {
     let id = 1
+}
+
+@MainActor @Observable private final class SectionExpansionModel {
+    var isOpen = true
+}
+
+private struct SectionExpansionView: View {
+    @Bindable var model: SectionExpansionModel
+    var body: some View {
+        List {
+            Section(isExpanded: $model.isOpen) {
+                Text("Expanded Inside")
+            } header: {
+                Text("Section Head")
+            }
+        }
+    }
+}
+
+@MainActor private struct WrapModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        VStack {
+            content
+            Text("Modified")
+        }
+    }
+}
+
+@MainActor private struct NoBodyModifier: ViewModifier {
+    typealias Body = Never
+}
+
+@MainActor private struct BothRotor: View, AccessibilityRotorContent {
+    typealias Body = Never
+    var body: Never { return _noBody() }
+}
+
+@MainActor private struct BothToolbar: View, ToolbarContent {
+    typealias Body = Never
+    var body: Never { return _noBody() }
 }

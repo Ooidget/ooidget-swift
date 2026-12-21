@@ -122,18 +122,26 @@ public struct _ViewModifier_Content<Modifier: ViewModifier>: Primitive {
     typealias Content = _ViewModifier_Content<Self>
     @ViewBuilder func body(content: Content) -> Body
 }
+extension ViewModifier where Body == Never {
+    public func body(content: Content) -> Body { fatalError("\(Self.self) has no body") }
+}
 
-private struct ModifiedView<Base: View, Modifier: ViewModifier>: Primitive {
+struct ModifiedView<Base: View, Modifier: ViewModifier>: Primitive {
     let base: Base
     let modifier: Modifier
     func nodes(_ context: Context) -> [Node] {
         // (the modifier's own state and environment are its, as a view's are)
         let own = context.child("modifier")
         context.link(modifier, own)
+        if let composed = modifier as? any _ComposedModifier {
+            return composed._nodes(base: AnyView(base), in: own.child("body"))
+        }
         return own.child("body").resolve(modifier.body(content: _ViewModifier_Content(view: AnyView(base))))
     }
 }
 
 extension View {
-    public func modifier<M: ViewModifier>(_ modifier: M) -> some View { ModifiedView(base: self, modifier: modifier) }
+    public func modifier<T>(_ modifier: T) -> ModifiedContent<Self, T> {
+        ModifiedContent(content: self, modifier: modifier)
+    }
 }

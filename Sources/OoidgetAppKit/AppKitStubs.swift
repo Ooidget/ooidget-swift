@@ -94,3 +94,13 @@ public enum NSAccessibility {
 }
 
 public protocol NSAccessibilityElementProtocol: AnyObject {}
+public protocol NSAccessibilityProtocol: AnyObject {}
+public protocol NSAnimatablePropertyContainer: AnyObject {}
+public protocol NSAppearanceCustomization: AnyObject {}
+public protocol NSDraggingDestination: AnyObject {}
+public protocol NSDraggingSource: AnyObject {}
+public protocol NSStandardKeyBindingResponding: AnyObject {}
+public protocol NSTouchBarProvider: AnyObject {}
+public protocol NSUserActivityRestoring: AnyObject {}
+public protocol NSUserInterfaceItemIdentification: AnyObject {}
+public protocol NSUserInterfaceValidations: AnyObject {}

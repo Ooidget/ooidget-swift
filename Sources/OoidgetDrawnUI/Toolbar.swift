@@ -186,6 +186,10 @@ extension Optional: ToolbarContent where Wrapped: ToolbarContent {
     public typealias Body = Never
     public var body: Never { fatalError("Optional toolbar content is drawn by the adapter") }
 }
+extension ForEach: ToolbarContent where Content: ToolbarContent {
+    public typealias Body = Never
+    public var body: Never { fatalError("ForEach toolbar content is drawn by the adapter") }
+}
 extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
 extension Optional: ToolbarPrimitive where Wrapped: ToolbarContent {
     func entries(_ context: Context, ofSidebar: Bool) -> [ToolbarEntry] {

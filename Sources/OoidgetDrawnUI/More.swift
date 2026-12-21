@@ -152,7 +152,7 @@ extension View {
     public func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View {
         environment(changing: { _ in })
     }
-    public func coordinateSpace(name: String) -> some View { environment(changing: { _ in }) }
+    public func coordinateSpace<T: Hashable>(name: T) -> some View { environment(changing: { _ in }) }
     public func focusEffectDisabled(_ disabled: Bool = true) -> some View { environment(changing: { _ in }) }
     public func scrollContentBackground(_ visibility: Visibility) -> some View { environment(changing: { _ in }) }
     public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {

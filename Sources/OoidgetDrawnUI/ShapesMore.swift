@@ -65,10 +65,10 @@ extension Edge {
                 get { AnimatableData(value: radius) }
                 set { radius = newValue.value }
             }
-            public init(floatLiteral value: Float) {
+            public init(floatLiteral value: Edge.Corner.Style.FloatLiteralType) {
                 self = .fixed(CGFloat(value))
             }
-            public init(integerLiteral value: Int) {
+            public init(integerLiteral value: Edge.Corner.Style.IntegerLiteralType) {
                 self = .fixed(CGFloat(value))
             }
             public static var concentric: Style { .init(isConcentric: true) }

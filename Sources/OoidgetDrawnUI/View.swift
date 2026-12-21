@@ -168,18 +168,20 @@ public struct AnyView: Primitive {
 extension ForEach: View where Content: View {
     public var body: Never { fatalError("ForEach is drawn by the adapter and has no body") }
 }
-extension ForEach: Primitive where Content: View {
+extension ForEach {
     public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content)
     {
         self.data = data
         self.id = { $0[keyPath: id] }
         self.content = content
     }
-    init(_ data: Data, id: @escaping (Data.Element) -> ID, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+    init(_ data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content) {
         self.data = data
         self.id = id
         self.content = content
     }
+}
+extension ForEach: Primitive where Content: View {
     func nodes(_ context: Context) -> [Node] {
         let inMenu = context.environment.collectsItems
         let graph = context.graph
@@ -226,14 +228,14 @@ extension ForEach: Primitive where Content: View {
     }
 }
 
-extension ForEach where Data == Range<Int>, ID == Int, Content: View {
+extension ForEach where Data == Range<Int>, ID == Int {
     /// A view for each number of a range that does not change.
     public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) {
         self.init(data, id: \.self, content: content)
     }
 }
 
-extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content: View {
+extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID {
     @_disfavoredOverload public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) {
         self.init(data, id: \.id, content: content)
     }
@@ -242,6 +244,21 @@ extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Conte
 extension ForEach: TableRowContent where Content: TableRowContent {
     public typealias TableRowValue = Content.TableRowValue
     public typealias TableRowBody = Never
+    @_disfavoredOverload public init<V>(
+        _ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where ID == Data.Element.ID, V == Content.TableRowValue, Data.Element: Identifiable {
+        self.init(data: data, id: { $0.id }, content: content)
+    }
+    @_disfavoredOverload public init<V>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content
+    ) where V == Content.TableRowValue {
+        self.init(data: data, id: { $0[keyPath: id] }, content: content)
+    }
+    @_disfavoredOverload public init<V>(
+        _ data: Range<Int>, @TableRowBuilder<V> content: @escaping (Int) -> Content
+    ) where Data == Range<Int>, ID == Int, V == Content.TableRowValue {
+        self.init(data: data, id: { $0 }, content: content)
+    }
     public var _rowValue: Content.TableRowValue? { _allRowValues.first }
     public var _allRowValues: [Content.TableRowValue] { data.flatMap { content($0)._allRowValues } }
 }

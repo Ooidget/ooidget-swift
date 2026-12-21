@@ -8,6 +8,8 @@ import OoidgetAppKit
 
 extension Optional: TabContent where Wrapped: TabContent {
     public typealias TabValue = Wrapped.TabValue
+    public typealias Body = Wrapped?
+    public var body: Wrapped? { self }
 }
 extension _ConditionalContent: TabContent
 where First: TabContent, Second: TabContent, First.TabValue == Second.TabValue {

@@ -4,7 +4,12 @@ import OoidgetKit
 
 /// SwiftUI in AppKit's tree: a view that draws a SwiftUI view into itself and gives it the input that falls on it. The
 /// AppKit views the SwiftUI view holds (`NSViewRepresentable`) are its subviews, drawn where SwiftUI puts them.
-@MainActor open class NSHostingView<Content: View>: NSView {
+@MainActor
+open class NSHostingView<Content: View>: NSView, NSAccessibilityElementProtocol, NSAccessibilityProtocol,
+    NSAnimatablePropertyContainer, NSAppearanceCustomization, NSCoding, NSDraggingDestination, NSDraggingSource,
+    NSStandardKeyBindingResponding, NSTouchBarProvider, NSUserActivityRestoring, NSUserInterfaceItemIdentification,
+    NSUserInterfaceValidations
+{
     let host: ViewHost<Content>
     var _sizing = NSHostingSizingOptions.standardBounds
     /// The frame last drawn, the size and appearance it was made at, and whether anything of it has changed since.
@@ -52,7 +57,8 @@ import OoidgetKit
         )
     }
 
-    public required init?(coder: NSCoder) { nil }
+    public nonisolated required init?(coder: NSCoder) { nil }
+    public nonisolated func encode(with coder: NSCoder) {}
 
     isolated deinit { stopFrames?() }
 
@@ -78,7 +84,7 @@ import OoidgetKit
     open override func cursorUpdate(with event: NSEvent) { super.cursorUpdate(with: event) }
     open override func magnify(with event: NSEvent) { super.magnify(with: event) }
     open override func rotate(with event: NSEvent) { super.rotate(with: event) }
-    open override func setFrameSize(_ size: CGSize) { super.setFrameSize(size) }
+    open override func setFrameSize(_ size: NSSize) { super.setFrameSize(size) }
     open override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties() }
     open override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance() }
     open override func viewDidEndLiveResize() { super.viewDidEndLiveResize() }

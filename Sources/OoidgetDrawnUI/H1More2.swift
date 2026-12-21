@@ -6,8 +6,8 @@ import OoidgetAppKit
 import OoidgetCoreGraphics
 
 extension Anchor.Source where Value == CGPoint {
-    public static func unitPoint(_ point: UnitPoint) -> Anchor<CGPoint>.Source {
-        Anchor<CGPoint>.Source(.point)
+    public static func unitPoint(_ point: UnitPoint) -> Anchor<Value>.Source {
+        Anchor<Value>.Source(.point)
     }
 }
 extension AnyView {
@@ -197,16 +197,16 @@ extension Scene {
 extension View {
     public func task<T: Equatable>(
         id: T, name: String? = nil, priority: TaskPriority = .userInitiated, file: String = #fileID,
-        line: Int = #line, _ action: @escaping () async -> Void
+        line: Int = #line, _ action: sending @escaping @MainActor () async -> Void
     ) -> some View {
-        taskWithID(id: id, priority: priority) { await action() }
+        taskWithID(id: id, priority: priority, action: action)
     }
     public func task<T: Equatable>(
         id: T, name: String? = nil, executorPreference taskExecutor: TaskExecutor,
         priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line,
-        _ action: @escaping () async -> Void
+        _ action: sending @escaping @MainActor () async -> Void
     ) -> some View {
-        taskWithID(id: id, priority: priority) { await action() }
+        taskWithID(id: id, priority: priority, action: action)
     }
 }
 

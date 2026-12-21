@@ -70,15 +70,26 @@ public struct ZStack<Content: View>: Primitive {
 
 /// Views as one, to a modifier or a builder; their container lays them out.
 @MainActor public struct Group<Content> {
+    public typealias Body = Never
     let content: Content
     private init(_content: Content) { self.content = _content }
+    static func _make(_ content: Content) -> Group<Content> { Group(_content: content) }
+}
+extension Group {
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
 }
 extension Group: View where Content: View {
     public var body: Never { fatalError("Group is drawn by the adapter and has no body") }
 }
 extension Group: Primitive where Content: View {
-    public init(@ViewBuilder content: () -> Content) { self.content = content() }
     func nodes(_ context: Context) -> [Node] { context.child("group").resolve(content) }
+}
+extension Group where Content: Scene {
+    @_disfavoredOverload public init(@SceneBuilder content: () -> Content) { self.init(_content: content()) }
+}
+extension Group: Scene where Content: Scene {
+    public var body: Never { _noBody() }
+    public func _describe(_ into: inout [_SceneInfo]) { content._describe(&into) }
 }
 extension Group: TableColumnContent where Content: TableColumnContent {
     public typealias TableRowValue = Content.TableRowValue
@@ -181,6 +192,10 @@ public enum ContentMode: Sendable { case fit, fill }
 
 extension View {
     /// A picture that is resizable keeps its shape within (`fit`) or over (`fill`) the room it is offered.
+    public func aspectRatio(_ aspectRatio: CGSize, contentMode: ContentMode) -> some View {
+        self.aspectRatio(
+            aspectRatio.height != 0 ? aspectRatio.width / aspectRatio.height : nil, contentMode: contentMode)
+    }
     public func aspectRatio(_ ratio: CGFloat? = nil, contentMode: ContentMode) -> some View {
         wrapped { node, _ in
             if let picture = node.find(PictureNode.self) {
@@ -497,17 +512,18 @@ public struct ContentUnavailableView<Label: View, Description: View, Actions: Vi
 
 extension ContentUnavailableView
 where Label == OoidgetDrawnUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
-    public init<S: StringProtocol>(_ title: S, systemImage: String, description: Text? = nil) {
-        self.init(label: { OoidgetDrawnUI.Label(title, systemImage: systemImage) }, description: { description })
+    public init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) {
+        self.init(label: { OoidgetDrawnUI.Label(title, systemImage: name) }, description: { description })
     }
-}
-
-extension ContentUnavailableView
-where Label == OoidgetDrawnUI.Label<Text, Image>, Description == Text, Actions == EmptyView {
-    public static func search(text: String) -> Self {
-        Self(
-            label: { OoidgetDrawnUI.Label("No Results for “\(text)”", systemImage: "magnifyingglass") },
-            description: { Text("Check the spelling or try a new search.") })
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, systemImage name: String, description: Text? = nil
+    ) {
+        self.init(label: { OoidgetDrawnUI.Label(titleResource, systemImage: name) }, description: { description })
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, systemImage name: String, description: Text? = nil
+    ) {
+        self.init(label: { OoidgetDrawnUI.Label(title, systemImage: name) }, description: { description })
     }
 }
 extension ContentUnavailableView
@@ -528,6 +544,11 @@ where
     Actions == SearchUnavailableContent.Actions
 {
     public static var search: Self {
+        Self(
+            label: { SearchUnavailableContent.Label() }, description: { SearchUnavailableContent.Description() },
+            actions: { SearchUnavailableContent.Actions() })
+    }
+    public static func search(text: String) -> Self {
         Self(
             label: { SearchUnavailableContent.Label() }, description: { SearchUnavailableContent.Description() },
             actions: { SearchUnavailableContent.Actions() })

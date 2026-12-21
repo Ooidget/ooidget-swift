@@ -123,13 +123,18 @@ public enum LayoutDirection: Hashable, CaseIterable, Sendable { case leftToRight
 
 /// The views a layout places.
 public struct LayoutSubviews: @MainActor Equatable, RandomAccessCollection {
+    public typealias Element = LayoutSubview
+    public typealias Index = Int
+    public typealias Indices = Range<LayoutSubviews.Index>
+    public typealias SubSequence = LayoutSubviews
+    public typealias Iterator = IndexingIterator<LayoutSubviews>
     /// (nothing here is laid out from the right)
     public var layoutDirection = LayoutDirection.leftToRight
     let items: ArraySlice<LayoutSubview>
     init(_ items: ArraySlice<LayoutSubview>) { self.items = items }
     public var startIndex: Int { items.startIndex }
     public var endIndex: Int { items.endIndex }
-    public subscript(position: Int) -> LayoutSubview { items[position] }
+    public subscript(position: Int) -> LayoutSubviews.Element { items[position] }
     public subscript(bounds: Range<Int>) -> LayoutSubviews { LayoutSubviews(items[bounds]) }
     public subscript<S: Sequence>(indices: S) -> LayoutSubviews where S.Element == Int {
         LayoutSubviews(indices.map { items[$0] }[...])
@@ -191,7 +196,7 @@ extension Layout {
         passedOn(guide.guideKey, bounds, proposal, subviews, &cache)
     }
 
-    private func passedOn(
+    func passedOn(
         _ key: GuideKey, _ bounds: CGRect, _ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: inout Cache
     ) -> CGFloat? {
         guard key.fraction == nil, let first = subviews.first else { return nil }
@@ -333,7 +338,19 @@ extension LayoutSubviews {
     }
 }
 
+public struct _HStackLayout {
+    public struct Cache {
+        public init() {}
+    }
+}
+public struct _VStackLayout {
+    public struct Cache {
+        public init() {}
+    }
+}
+
 public struct HStackLayout: Layout, NativeLayout {
+    public typealias Cache = _HStackLayout.Cache
     public var alignment: VerticalAlignment
     public var spacing: CGFloat?
     public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) {
@@ -349,11 +366,12 @@ public struct HStackLayout: Layout, NativeLayout {
     private func node(_ parts: [Node]) -> any PlacingNode {
         StackNode(axis: .horizontal, spacing: spacing.map { Double($0) }, alignment: across, children: parts)
     }
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public func makeCache(subviews: Subviews) -> Cache { Cache() }
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         subviews.size(proposal, in: node)
     }
     public func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
     ) {
         subviews.place(in: bounds, proposal, in: node)
     }
@@ -363,6 +381,7 @@ public struct HStackLayout: Layout, NativeLayout {
 }
 
 public struct VStackLayout: Layout, NativeLayout {
+    public typealias Cache = _VStackLayout.Cache
     public var alignment: HorizontalAlignment
     public var spacing: CGFloat?
     public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) {
@@ -378,11 +397,12 @@ public struct VStackLayout: Layout, NativeLayout {
     private func node(_ parts: [Node]) -> any PlacingNode {
         StackNode(axis: .vertical, spacing: spacing.map { Double($0) }, alignment: across, children: parts)
     }
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public func makeCache(subviews: Subviews) -> Cache { Cache() }
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         subviews.size(proposal, in: node)
     }
     public func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
     ) {
         subviews.place(in: bounds, proposal, in: node)
     }
@@ -392,6 +412,7 @@ public struct VStackLayout: Layout, NativeLayout {
 }
 
 public struct ZStackLayout: Layout, NativeLayout {
+    public typealias Cache = Void
     public var alignment: Alignment
     public init(alignment: Alignment = .center) { self.alignment = alignment }
     private func node(_ parts: [Node]) -> any PlacingNode { ZStackNode(parts, alignment: alignment) }
@@ -409,6 +430,9 @@ public struct ZStackLayout: Layout, NativeLayout {
 }
 
 public struct GridLayout: Layout, NativeLayout {
+    public struct Cache {
+        public init() {}
+    }
     public var alignment: Alignment
     public var horizontalSpacing, verticalSpacing: CGFloat?
     public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil) {
@@ -416,16 +440,39 @@ public struct GridLayout: Layout, NativeLayout {
         self.horizontalSpacing = horizontalSpacing
         self.verticalSpacing = verticalSpacing
     }
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public func makeCache(subviews: GridLayout.Subviews) -> GridLayout.Cache { GridLayout.Cache() }
+    public func updateCache(_ cache: inout GridLayout.Cache, subviews: GridLayout.Subviews) {
+        cache = makeCache(subviews: subviews)
+    }
+    public func spacing(subviews: GridLayout.Subviews, cache: inout GridLayout.Cache) -> ViewSpacing {
+        guard let first = subviews.first else { return ViewSpacing() }
+        return subviews.dropFirst().reduce(first.spacing) { $0.union($1.spacing) }
+    }
+    public func sizeThatFits(
+        proposal: ProposedViewSize, subviews: GridLayout.Subviews, cache: inout GridLayout.Cache
+    ) -> CGSize {
         guard let first = subviews.first else { return .zero }
         return gridNode(subviews.map(\.node), alignment, horizontalSpacing, verticalSpacing, nil)
             .size(proposal.proposal, first.measure)
     }
     /// (a layout of an app's own that asks the grid has rows, not cells, for views: the rows cannot be placed apart)
     public func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: GridLayout.Subviews,
+        cache: inout GridLayout.Cache
     ) {
         _Desktop._report("GridLayout asked by another layout: its views are not placed")
+    }
+    public func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: GridLayout.Subviews, cache: inout GridLayout.Cache
+    ) -> CGFloat? {
+        passedOn(guide.guideKey, bounds, proposal, subviews, &cache)
+    }
+    public func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: GridLayout.Subviews, cache: inout GridLayout.Cache
+    ) -> CGFloat? {
+        passedOn(guide.guideKey, bounds, proposal, subviews, &cache)
     }
     fileprivate func native(_ content: any View, _ context: Context) -> [Node] {
         grid(alignment, horizontalSpacing, verticalSpacing, content, context)

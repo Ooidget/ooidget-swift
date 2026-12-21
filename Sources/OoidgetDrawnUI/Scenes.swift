@@ -567,6 +567,13 @@ extension Commands {
 extension Never: Commands {
     public func _menus(_ into: inout [_CommandMenu]) {}
 }
+extension Optional: Commands where Wrapped: Commands {
+    public typealias Body = Never
+    public var body: Never { return _noBody() }
+    public func _menus(_ into: inout [_CommandMenu]) {
+        if let wrapped = self { wrapped._menus(&into) }
+    }
+}
 
 /// A menu's items, said as views: where they go (a title, or a place in a menu there is) and what they are.
 public struct _CommandMenu {

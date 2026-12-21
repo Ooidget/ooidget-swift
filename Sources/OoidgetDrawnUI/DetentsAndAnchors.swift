@@ -61,7 +61,7 @@ public enum PopoverAttachmentAnchor: Sendable {
 }
 
 /// A value found in a view's layout (its bounds or a point in them), for something anchored to another view.
-public struct Anchor<Value>: Equatable, Hashable {
+public struct Anchor<Value> {
     public struct Source: Hashable, Sendable {
         enum Kind: Hashable, Sendable {
             case bounds, point, rect, topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom
@@ -76,10 +76,16 @@ public struct Anchor<Value>: Equatable, Hashable {
     init(_ source: Source) { self.source = source }
     init() { source = Source(.bounds) }
 }
+extension Anchor: Equatable where Value: Equatable {
+    public static func == (lhs: Anchor<Value>, rhs: Anchor<Value>) -> Bool { lhs.source == rhs.source }
+}
+extension Anchor: Hashable where Value: Hashable {
+    public func hash(into hasher: inout Hasher) { hasher.combine(source) }
+}
 
 extension Anchor.Source where Value == CGRect {
     public static var bounds: Anchor<CGRect>.Source { Anchor<CGRect>.Source(.bounds) }
-    public static func rect(_ rect: CGRect) -> Anchor<CGRect>.Source { Anchor<CGRect>.Source(.rect) }
+    public static func rect(_ rect: CGRect) -> Anchor<Value>.Source { Anchor<Value>.Source(.rect) }
 }
 extension Anchor.Source where Value == CGPoint {
     public static var topLeading: Anchor<CGPoint>.Source { Anchor<CGPoint>.Source(.topLeading) }
@@ -91,13 +97,13 @@ extension Anchor.Source where Value == CGPoint {
     public static var bottomLeading: Anchor<CGPoint>.Source { Anchor<CGPoint>.Source(.bottomLeading) }
     public static var bottom: Anchor<CGPoint>.Source { Anchor<CGPoint>.Source(.bottom) }
     public static var bottomTrailing: Anchor<CGPoint>.Source { Anchor<CGPoint>.Source(.bottomTrailing) }
-    public static func point(_ point: CGPoint) -> Anchor<CGPoint>.Source { Anchor<CGPoint>.Source(.point) }
+    public static func point(_ point: CGPoint) -> Anchor<Value>.Source { Anchor<Value>.Source(.point) }
 }
 extension Anchor.Source {
-    public init(_ sources: [Anchor<Value>.Source]) where Value == [AnyHashable] {
-        self.init(.array(sources.count))
+    public init<T>(_ array: [Anchor<T>.Source]) where Value == [T] {
+        self.init(.array(array.count))
     }
-    public init(_ source: Anchor<Value>.Source?) where Value == AnyHashable? {
-        self.init(.optional(source != nil))
+    public init<T>(_ anchor: Anchor<T>.Source?) where Value == T? {
+        self.init(.optional(anchor != nil))
     }
 }

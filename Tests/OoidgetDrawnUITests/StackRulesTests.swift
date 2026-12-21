@@ -809,10 +809,13 @@ private struct Steps: Layout {
 
 private struct Asking: Layout {
     let base: VStackLayout
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func makeCache(subviews: Subviews) -> VStackLayout.Cache { base.makeCache(subviews: subviews) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) -> CGSize {
         base.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache
+    ) {
         base.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
     }
 }

@@ -9,9 +9,9 @@ public struct ContainerBackgroundPlacement: Equatable, Hashable, Sendable {
     let value: Int
     public static let window = ContainerBackgroundPlacement(value: 0)
 }
-public enum CoordinateSpace: Hashable, Sendable {
+public enum CoordinateSpace: Hashable {
     case local, global
-    case named(String)
+    case named(AnyHashable)
     public var isLocal: Bool { self == .local }
     public var isGlobal: Bool { self == .global }
 }
@@ -94,6 +94,26 @@ extension View {
             }
         }
     }
+    public func onGeometryChange<T: Equatable>(
+        for type: T.Type, of transform: @escaping (GeometryProxy) -> T,
+        action: @escaping (_ oldValue: T, _ newValue: T) -> Void
+    ) -> some View {
+        wrapped { node, context in
+            let last: GeometryMemory<T> = context.graph.storage(
+                context.path + "/geometry", initial: GeometryMemory<T>()
+            ).value
+            let graph = context.graph
+            return AroundNode(node) { node, rect, canvas in
+                node.place(rect, &canvas)
+                let now = transform(GeometryProxy(rect, in: canvas.scrollViews, shift: canvas.shift))
+                if last.value != now {
+                    let old = last.value ?? now
+                    last.value = now
+                    graph.afterRender.append { action(old, now) }
+                }
+            }
+        }
+    }
 
     public func task<ID: Equatable>(
         id: ID, priority: TaskPriority = .userInitiated, _ action: @escaping @MainActor () async -> Void
@@ -148,7 +168,7 @@ extension DynamicViewContent {
         self
     }
     public func reorderable() -> some DynamicViewContent<Data> { self }
-    public func reorderable<T: Hashable & Sendable>(collectionID: T) -> some DynamicViewContent<Data> { self }
+    public func reorderable(collectionID: some Hashable & Sendable) -> some DynamicViewContent<Data> { self }
 }
 extension ForEach where Content: View {
     /// Rows that can be dragged to other places among these, in a list.

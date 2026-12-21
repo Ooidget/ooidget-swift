@@ -214,14 +214,22 @@ public struct TableForEachContent<Data: RandomAccessCollection>: TableRowContent
     public init(_ data: Data) { self.data = data }
 }
 public struct TableHeaderRowContent<RowValue: Identifiable, Content: View>: TableRowContent {
-    public var rowValue: RowValue
+    var storedRowValue: RowValue?
+    public var rowValue: RowValue {
+        get { storedRowValue! }
+        set { storedRowValue = newValue }
+    }
     public var content: Content
-    public var tableRowBody: some TableRowContent { TableRow(rowValue) }
-    public var _rowValue: RowValue? { rowValue }
-    public var _allRowValues: [RowValue] { [rowValue] }
+    public var tableRowBody: some TableRowContent { storedRowValue.map { TableRow($0) } }
+    public var _rowValue: RowValue? { storedRowValue }
+    public var _allRowValues: [RowValue] { storedRowValue.map { [$0] } ?? [] }
     public init(_ rowValue: RowValue, @ViewBuilder content: () -> Content) {
-        self.rowValue = rowValue
+        storedRowValue = rowValue
         self.content = content()
+    }
+    init(header: () -> Content) {
+        storedRowValue = nil
+        content = header()
     }
 }
 public struct TableOutlineGroupContent<Data: RandomAccessCollection>: TableRowContent
