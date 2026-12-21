@@ -869,6 +869,11 @@ extension App {
         }
     }
 
+    /// Whether a document window draws the app's menu bar in its own top. False where the
+    /// desktop's menu bar is outside the window, as the Mac's screen bar is: the shortcuts stay,
+    /// the bar takes no room.
+    public static var drawsDocumentMenuBar = true
+
     /// A window for a document: always a new one. False when none could be made.
     @discardableResult static func openDocumentWindow(
         title: String, view: AnyView, undo: UndoManager, onSave: @escaping () -> Void,
@@ -880,7 +885,11 @@ extension App {
         }
         let bar = MenuBar(app: appName, commands: scenes.flatMap(\.commands), save: onSave)
         let root = VStack(spacing: 0) {
-            bar
+            if _Scenes.drawsDocumentMenuBar {
+                bar
+            } else {
+                bar.frame(height: 0).clipped().allowsHitTesting(false)
+            }
             view
         }
         .environment(changing: {
