@@ -106,7 +106,6 @@ private let harmful: [String] = [
     "struct S { float a[4096*4096]; };\n",
     "#define N 100000000\nfloat f() { float a[N]; return a[0]; }\n",
     "float f() { float[100000000] a; return a[0]; }\n",
-    "float f() { float a[] = {1.0}; return a[0]; }\n",
     "float f() { float4 a[4096]; float4 b[4096]; return a[0].x; }\n",
     "float4 f(texture2d<float> t) { return t" + String(repeating: ".read(uint2(0))", count: 10_000) + "; }\n",
     "float f(float x) { return " + String(repeating: "(float)", count: 30_000) + "x; }\n",
@@ -367,5 +366,21 @@ private let harmful: [String] = [
         } throws: { error in
             (error as NSError).localizedDescription.hasPrefix("program_source:\(line):")
         }
+    }
+
+    /// GLSL wants an array's length written: a Metal declaration may leave it to the
+    /// initializer, which is counted. A comment that looks like one is left alone.
+    @Test func anArrayWhoseLengthItsInitializerGivesIsTaken() throws {
+        let source = "// a[] = { 1, 2 };\nconst float2 a[] = { float2(1, 2), float2(3, 4) };"
+        let filled = MetalTranslation.fillingArrayLengths(source)
+        #expect(filled.contains("// a[] = { 1, 2 };") && filled.contains("a[2] = { float2(1, 2)"))
+        let withArray = effect.replacingOccurrences(
+            of: "    if (in.on) { return in.tint * saturate(fmod(frame.time * in.speed, 2.0f)); }",
+            with: """
+                    const float2 road[] = { float2(0, 0), float2(1, 1), };
+                    if (in.on) { return float4(road[1], 0, 1); }
+                """)
+        let glsl = try #require(try MetalTranslation.translate(withArray).first { $0.name == "paint" }?.glsl)
+        #expect(glsl.contains("road[2]"))
     }
 }

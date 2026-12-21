@@ -56,7 +56,9 @@ package enum MetalTranslation {
         if lines.contains("\\\n") {
             throw MetalTranslationError(line: 1, column: 1, message: "no line may be joined to the next with '\\' here")
         }
-        let translator = Translator(lines)
+        // (GLSL wants an array's length written: an initializer says it as well as the brackets do)
+        let sized = fillingArrayLengths(lines)
+        let translator = Translator(sized)
         try translator.read()
         let entries = translator.functions.filter { $0.stage != nil }
         // (each is a whole stage of its own: Tango's shaders have two)
@@ -65,6 +67,146 @@ package enum MetalTranslation {
                 line: 1, column: 1, message: "at most \(entryLimit) vertex and fragment functions")
         }
         return try entries.map { try translator.entry($0) }
+    }
+
+    /// GLSL wants an array's length written out. Where a declaration leaves it to its
+    /// initializer (`float2 road[] = { … };`), the elements are counted and the brackets filled:
+    /// `float2 road[65] = { … };`. Lines keep their lines; only the columns after it move.
+    static func fillingArrayLengths(_ source: String) -> String {
+        var out = ""
+        out.reserveCapacity(source.count + 16)
+        var i = source.startIndex
+        let end = source.endIndex
+        while i < end {
+            let c = source[i]
+            let next = source.index(after: i)
+            if c == "/", next < end, source[next] == "/" {
+                while i < end {
+                    out.append(source[i])
+                    i = source.index(after: i)
+                    if source[source.index(before: i)] == "\n" { break }
+                }
+                continue
+            }
+            if c == "/", next < end, source[next] == "*" {
+                out.append(c)
+                out.append(source[next])
+                i = source.index(after: next)
+                while i < end {
+                    out.append(source[i])
+                    if source[i] == "*", source.index(after: i) < end, source[source.index(after: i)] == "/" {
+                        out.append(source[source.index(after: i)])
+                        i = source.index(after: source.index(after: i))
+                        break
+                    }
+                    i = source.index(after: i)
+                }
+                continue
+            }
+            if c == "\"" || c == "'" {
+                out.append(c)
+                i = next
+                while i < end {
+                    let d = source[i]
+                    out.append(d)
+                    i = source.index(after: i)
+                    if d == "\\", i < end {
+                        out.append(source[i])
+                        i = source.index(after: i)
+                    } else if d == c {
+                        break
+                    }
+                }
+                continue
+            }
+            if c == "[" {
+                var close = next
+                while close < end, source[close].isWhitespace { close = source.index(after: close) }
+                if close < end, source[close] == "]" {
+                    var equals = source.index(after: close)
+                    while equals < end, source[equals].isWhitespace { equals = source.index(after: equals) }
+                    if equals < end, source[equals] == "=" {
+                        var open = source.index(after: equals)
+                        while open < end, source[open].isWhitespace { open = source.index(after: open) }
+                        if open < end, source[open] == "{",
+                           let counted = initializerCount(source, at: open),
+                           (1...arrayLimit).contains(counted.count) {
+                            out += "[\(counted.count)]"
+                            i = source.index(after: close)
+                            continue
+                        }
+                    }
+                }
+            }
+            out.append(c)
+            i = next
+        }
+        return out
+    }
+
+    /// How many entries the initializer at `open` holds, and where its own `}` is: a comma
+    /// outside the entries' brackets and parentheses separates two. A trailing comma adds none.
+    static func initializerCount(_ source: String, at open: String.Index) -> (count: Int, close: String.Index)? {
+        var i = source.index(after: open)
+        let end = source.endIndex
+        var depth = 0
+        var count = 1
+        var empty = true
+        var trailingComma = false
+        while i < end {
+            let c = source[i]
+            let next = source.index(after: i)
+            if c == "/", next < end, source[next] == "/" {
+                while i < end, source[i] != "\n" { i = source.index(after: i) }
+                continue
+            }
+            if c == "/", next < end, source[next] == "*" {
+                i = source.index(after: next)
+                while i < end {
+                    if source[i] == "*", source.index(after: i) < end, source[source.index(after: i)] == "/" {
+                        i = source.index(after: source.index(after: i))
+                        break
+                    }
+                    i = source.index(after: i)
+                }
+                continue
+            }
+            if c == "\"" || c == "'" {
+                i = next
+                while i < end {
+                    let d = source[i]
+                    i = source.index(after: i)
+                    if d == "\\", i < end { i = source.index(after: i) } else if d == c { break }
+                }
+                empty = false
+                trailingComma = false
+                continue
+            }
+            switch c {
+            case "{", "(", "[":
+                depth += 1
+                empty = false
+                trailingComma = false
+            case "}", ")", "]":
+                if depth == 0 {
+                    guard !empty else { return nil }
+                    return (trailingComma ? count - 1 : count, i)
+                }
+                depth -= 1
+                empty = false
+                trailingComma = false
+            case "," where depth == 0:
+                count += 1
+                trailingComma = true
+            default:
+                if !c.isWhitespace {
+                    empty = false
+                    trailingComma = false
+                }
+            }
+            i = next
+        }
+        return nil
     }
 
     /// A GLSL compiler's log said as Metal's: "program_source:LINE:COLUMN: error: …" for each error it names (NVIDIA's
