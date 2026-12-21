@@ -1,0 +1,90 @@
+--- a/ooidget-native/Canvas.cpp
++++ b/ooidget-native/Canvas.cpp
+@@ -3170,10 +3170,40 @@
+     g.displayP3 = c.glassInDisplayP3 && !c.holdsP3() ? 1.f : 0.f;
+     return g;
+ }
++// The glass's levels as a colour matrix, where a backdrop filter can do no more (Skia: one blur and a
++// matrix): out = black + slope Y + slope saturation (c - Y), Y its luma. The roll-off (curve) is not
++// linear and is left out; the two blurs become the wider one, which is most of what a regular glass shows.
++static std::array<float, 20> glassMatrix(const Canvas::Glass& g)
++{
++    std::array<float, 20> m{};
++    const float luma[3] = { 0.2126f, 0.7152f, 0.0722f };
++    const float share = g.slope * (1 - g.saturation);
++    for (int row = 0; row < 3; ++row) {
++        for (int i = 0; i < 3; ++i) m[row * 5 + i] = share * luma[i];
++        m[row * 5 + row] += g.slope * g.saturation;
++        m[row * 5 + 4] = g.black;
++    }
++    m[18] = 1;
++    return m;
++}
+ void Canvas::glass(const std::vector<float>& P, const Glass& g)
+ {
+-    if (P.size() < 6 || sk()) return;
++    if (P.size() < 6) return;
+     const Glass inSpace = glassIn(*this, g);
++    if (sk()) {
++        skSync();
++        const auto [x0f, y0f, x1f, y1f] = edgesOf(P);
++        const float blur = g.wide > 0 && (g.mix != 0 || g.lift != 0) ? g.wide : g.sigma;
++        const float pad = 3 * blur + 1;
++        Rect dev;
++        if (!(x1f > x0f) ||
++            !deviceRect({ x0f - pad, y0f - pad, x1f - x0f + 2 * pad, y1f - y0f + 2 * pad }, dev))
++            return;
++        const float k = dev.w / (x1f - x0f + 2 * pad);   // (device pixels per unit, here)
++        const auto matrix = glassMatrix(inSpace);
++        skf::backdrop(skFrame, P, blur * k, matrix.data(), g.bend * k, g.width * k);
++        return;
++    }
+ #if OOIDGET_UI_GL
+     if (glassOnCard(P, inSpace)) return;
+ #endif
+--- a/ooidget-native/compat/d2dshim_gl_effects.cpp
++++ b/ooidget-native/compat/d2dshim_gl_effects.cpp
+@@ -83,6 +83,10 @@
+                                                 "uniform float lift, mixed, black, slope, saturation, curve, low, high, displayP3;\n"
+                                                 "uniform int two;\n"
+                                                 "void main() {\n"
++                                                "  vec2 p0 = floor(gl_FragCoord.xy);\n"
++                                                "  vec2 raw = vec2(0.0);\n"
++                                                "  if (bend > 0.0) raw = texelFetch(map, ivec2(p0), 0).rg - 0.5;\n"
++                                                "  float rim = clamp(length(raw) * 2.0, 0.0, 1.0);\n"
+                                                 "  vec2 q = taken();\n"
+                                                 "  if (outside(q)) { o = vec4(0.0); return; }\n"
+                                                 "  vec3 c = straight(face, q).rgb;\n"
+@@ -91,10 +95,32 @@
+                                                 "    vec3 lifted = c + abs(lift) * ((lift > 0.0 ? max(c, y) : min(c, y)) - c);\n"
+                                                 "    c = (1.0 - mixed) * lifted + mixed * y;\n"
+                                                 "  }\n"
++                                                "  // (the rim shows the backdrop sharp, bent through the bevel; the inside scatters it)\n"
++                                                "  if (rim > 0.0) {\n"
++                                                "    vec3 sharp = straight(seen, q).rgb;\n"
++                                                "    if (bend > 0.0) {\n"
++                                                "      vec2 qr = floor(p0 + 0.5 + bend * 1.012 * raw);\n"
++                                                "      vec2 qb = floor(p0 + 0.5 + bend * 0.988 * raw);\n"
++                                                "      sharp.r = straight(seen, qr).r;\n"
++                                                "      sharp.b = straight(seen, qb).b;\n"
++                                                "    }\n"
++                                                "    c = mix(c, sharp, rim * 0.92);\n"
++                                                "  }\n"
+                                                 "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+                                                 "  float a = texelFetch(seen, ivec2(q + pad), 0).a;\n"
+                                                 "  vec3 v = black + slope * luma + slope * saturation * (c - luma) - curve * luma * luma;\n"
+                                                 "  v = clamp(clamp(v, low, max(low, high)), 0.0, 1.0);\n"
++                                                "  // (the lit bevel's Fresnel rim, and the contact darkening on the far side)\n"
++                                                "  if (rim > 0.0) {\n"
++                                                "    vec3 n = vec3(raw / max(length(raw), 1e-5), 0.0);\n"
++                                                "    vec3 lightDir = normalize(vec3(-0.55, -0.84, 0.55));\n"
++                                                "    float edge = smoothstep(0.35, 1.0, rim);\n"
++                                                "    float lit = max(dot(-n, lightDir), 0.0);\n"
++                                                "    float dark = max(dot(n, lightDir), 0.0);\n"
++                                                "    v += vec3(0.30 * pow(lit, 2.0) + 0.05) * edge;\n"
++                                                "    v -= vec3(0.08 * dark) * edge;\n"
++                                                "    v = clamp(v, 0.0, 1.0);\n"
++                                                "  }\n"
+                                                 "  o = vec4((displayP3 > 0.0 ? toSRGB(v) : v) * a, a);\n"
+                                                 "}\n";
+ const char* const kFrost = HEAD BENT "uniform sampler2D face;\n"
