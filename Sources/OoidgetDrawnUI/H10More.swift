@@ -6,9 +6,13 @@ import OoidgetAppKit
 import OoidgetCoreGraphics
 import OoidgetUTType
 
-public struct PresentedWindowContent<Value, Content: View>: View {
+public struct PresentedWindowContent<Data, Content>: View where Data: Decodable & Encodable & Hashable, Content: View {
     let content: Content
-    public var body: some View { content }
+    public typealias Body = Never
+    public var body: Never { _noBody() }
+}
+extension PresentedWindowContent: Primitive where Data: Decodable & Encodable & Hashable, Content: View {
+    func nodes(_ context: Context) -> [Node] { context.holding(content, as: "presented") }
 }
 
 public struct BackgroundTask<Input, Output> {
@@ -42,28 +46,42 @@ public struct WindowDragGesture: Gesture {
 
 extension WindowGroup {
     @_disfavoredOverload public init(_ titleKey: LocalizedStringKey, @ViewBuilder makeContent: () -> Content) {
-        self.init(String(describing: titleKey), content: makeContent)
+        self.init(storedTitle: String(describing: titleKey), id: nil, content: makeContent())
     }
     @_disfavoredOverload public init(_ title: Text, @ViewBuilder makeContent: () -> Content) {
-        self.init(title.string, content: makeContent)
+        self.init(storedTitle: title.string, id: nil, content: makeContent())
     }
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder makeContent: () -> Content) {
-        self.init(String(title), content: makeContent)
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, @ViewBuilder makeContent: () -> Content
+    ) {
+        self.init(storedTitle: titleResource.key, id: nil, content: makeContent())
     }
-    @_disfavoredOverload public init(@ViewBuilder makeContent: () -> Content) { self.init(content: makeContent) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder makeContent: () -> Content) {
+        self.init(storedTitle: String(title), id: nil, content: makeContent())
+    }
+    @_disfavoredOverload public init(@ViewBuilder makeContent: () -> Content) {
+        self.init(storedTitle: "", id: nil, content: makeContent())
+    }
     @_disfavoredOverload public init(id: String, @ViewBuilder makeContent: () -> Content) {
-        self.init("", id: id, content: makeContent)
+        self.init(storedTitle: "", id: id, content: makeContent())
     }
     @_disfavoredOverload public init(
         _ titleKey: LocalizedStringKey, id: String, @ViewBuilder makeContent: () -> Content
     ) {
-        self.init(String(describing: titleKey), id: id, content: makeContent)
+        self.init(storedTitle: String(describing: titleKey), id: id, content: makeContent())
     }
     @_disfavoredOverload public init(_ title: Text, id: String, @ViewBuilder makeContent: () -> Content) {
-        self.init(title.string, id: id, content: makeContent)
+        self.init(storedTitle: title.string, id: id, content: makeContent())
     }
-    public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder makeContent: () -> Content) {
-        self.init(String(title), id: id, content: makeContent)
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, id: String, @ViewBuilder makeContent: () -> Content
+    ) {
+        self.init(storedTitle: titleResource.key, id: id, content: makeContent())
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, id: String, @ViewBuilder makeContent: () -> Content
+    ) {
+        self.init(storedTitle: String(title), id: id, content: makeContent())
     }
 }
 
@@ -218,11 +236,23 @@ extension NewDocumentButton where Label == Text {
     ) {
         label = Text(titleKey)
     }
+    @_disfavoredOverload public init<T: FileDocument>(
+        _ titleResource: LocalizedStringResource, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(titleResource)
+    }
     public init<T: ReferenceFileDocument>(
         _ titleKey: LocalizedStringKey, for type: T.Type = T.self, contentType: UTType? = nil,
         prepareDocument: @escaping () async throws -> T? = { nil }
     ) {
         label = Text(titleKey)
+    }
+    @_disfavoredOverload public init<T: ReferenceFileDocument>(
+        _ titleResource: LocalizedStringResource, for type: T.Type = T.self, contentType: UTType? = nil,
+        prepareDocument: @escaping () async throws -> T? = { nil }
+    ) {
+        label = Text(titleResource)
     }
     public init<T: FileDocument>(
         _ title: Text? = nil, for type: T.Type = T.self, contentType: UTType? = nil,
@@ -291,7 +321,7 @@ extension View {
     public func onPasteCommand<T>(
         of types: [UTType], validator: @escaping ([NSItemProvider]) -> T?, perform action: @escaping (T) -> Void
     ) -> some View { self }
-    public func presentedWindowStyle(_ style: WindowStyle) -> some View { self }
+    public func presentedWindowStyle<S: WindowStyle>(_ style: S) -> some View { self }
     public func windowDismissBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
     public func windowFullScreenBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
     public func windowMinimizeBehavior(_ behavior: WindowInteractionBehavior) -> some View { self }
@@ -305,30 +335,32 @@ extension WindowGroup {
         @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            String(describing: titleKey),
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: String(describing: titleKey), id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         _ title: Text, for type: T.Type = T.self,
         @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            title.string,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: title.string, id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
-        _ title: String, for type: T.Type = T.self,
+        _ titleResource: LocalizedStringResource, for type: T.Type = T.self,
         @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            title,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: titleResource.key, id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
+    }
+    @_disfavoredOverload public init<S: StringProtocol, T: Decodable & Encodable & Hashable, U: View>(
+        _ title: S, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            storedTitle: String(title), id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         for type: T.Type = T.self, @ViewBuilder content: @escaping (Binding<T>) -> U,
@@ -343,48 +375,69 @@ extension WindowGroup {
         defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            "", id: id,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: "", id: id,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         _ titleKey: LocalizedStringKey, id: String, for type: T.Type = T.self,
         @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            String(describing: titleKey), id: id,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: String(describing: titleKey), id: id,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         _ title: Text, id: String, for type: T.Type = T.self,
         @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            title.string, id: id,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue())))
-            })
+            storedTitle: title.string, id: id,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleResource: LocalizedStringResource, id: String, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            storedTitle: titleResource.key, id: id,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
+    }
+    @_disfavoredOverload public init<S: StringProtocol, T: Decodable & Encodable & Hashable, U: View>(
+        _ title: S, id: String, for type: T.Type = T.self,
+        @ViewBuilder content: @escaping (Binding<T>) -> U, defaultValue: @escaping () -> T
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            storedTitle: String(title), id: id,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T>.constant(defaultValue()))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         _ titleKey: LocalizedStringKey, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            String(describing: titleKey),
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil)))
-            })
+            storedTitle: String(describing: titleKey), id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         _ title: Text, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
     ) where Content == PresentedWindowContent<T, U> {
         self.init(
-            title.string,
-            content: {
-                PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil)))
-            })
+            storedTitle: title.string, id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))))
+    }
+    @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
+        _ titleResource: LocalizedStringResource, for type: T.Type,
+        @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            storedTitle: titleResource.key, id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))))
+    }
+    @_disfavoredOverload public init<S: StringProtocol, T: Decodable & Encodable & Hashable, U: View>(
+        _ title: S, for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
+    ) where Content == PresentedWindowContent<T, U> {
+        self.init(
+            storedTitle: String(title), id: nil,
+            content: PresentedWindowContent<T, U>(content: content(Binding<T?>.constant(nil))))
     }
     @_disfavoredOverload public init<T: Decodable & Encodable & Hashable, U: View>(
         for type: T.Type, @ViewBuilder content: @escaping (Binding<T?>) -> U
@@ -430,10 +483,34 @@ extension WindowGroup {
     }
 }
 
-public struct DefaultWindowStyle { public init() {} }
-public struct HiddenTitleBarWindowStyle { public init() {} }
-public struct PlainWindowStyle { public init() {} }
-public struct TitleBarWindowStyle { public init() {} }
+public struct DefaultWindowStyle: WindowStyle {
+    public typealias _Body = Never
+    public init() {}
+}
+public struct HiddenTitleBarWindowStyle: WindowStyle {
+    public typealias _Body = Never
+    public init() {}
+}
+public struct PlainWindowStyle: WindowStyle {
+    public typealias _Body = Never
+    public init() {}
+}
+public struct TitleBarWindowStyle: WindowStyle {
+    public typealias _Body = Never
+    public init() {}
+}
+extension WindowStyle where Self == DefaultWindowStyle {
+    public static var automatic: DefaultWindowStyle { .init() }
+}
+extension WindowStyle where Self == HiddenTitleBarWindowStyle {
+    public static var hiddenTitleBar: HiddenTitleBarWindowStyle { .init() }
+}
+extension WindowStyle where Self == PlainWindowStyle {
+    public static var plain: PlainWindowStyle { .init() }
+}
+extension WindowStyle where Self == TitleBarWindowStyle {
+    public static var titleBar: TitleBarWindowStyle { .init() }
+}
 public struct ImmersionChangeContext { public var amount: Double? }
 public struct DefaultDocumentGroupLaunchActions: View {
     public init() {}
@@ -457,6 +534,6 @@ extension OpenWindowAction.SharingBehavior {
     public static var required: OpenWindowAction.SharingBehavior { .init() }
 }
 extension OpenURLAction.Result {
-    public static func systemAction(_ url: URL?) -> OpenURLAction.Result { .systemAction }
-    public static func systemAction(_ url: URL?, prefersInApp: Bool) -> OpenURLAction.Result { .systemAction }
+    public static func systemAction(_ url: URL) -> OpenURLAction.Result { .systemAction }
+    public static func systemAction(_ url: URL? = nil, prefersInApp: Bool) -> OpenURLAction.Result { .systemAction }
 }

@@ -28,14 +28,17 @@ public struct FileWrapper: @unchecked Sendable {
 @MainActor public protocol DocumentReader<Snapshot> {
     associatedtype Snapshot
     associatedtype Source = URL
-    func read(from source: Source, progress: Subprogress) async throws -> Snapshot
+    func read(from source: sending Self.Source, progress: consuming Subprogress) async throws -> sending Self.Snapshot
 }
 
 /// Writes a snapshot of a document's contents to its destination (usually a file).
 @MainActor public protocol DocumentWriter<Snapshot> {
     associatedtype Snapshot
     associatedtype Destination = URL
-    func write(snapshot: Snapshot, to destination: Destination, previous: Snapshot?, progress: Subprogress) async throws
+    func write(
+        snapshot: sending Self.Snapshot, to destination: sending Self.Destination, previous: sending Self.Snapshot?,
+        progress: consuming Subprogress
+    ) async throws
 }
 
 /// A document object that is read from files.
@@ -43,8 +46,8 @@ public struct FileWrapper: @unchecked Sendable {
     associatedtype Reader: DocumentReader
     typealias ReadConfiguration = DocumentReadConfiguration
     static var readableContentTypes: [UTType] { get }
-    func reader(configuration: ReadConfiguration) -> Reader
-    func apply(snapshot: Reader.Snapshot, previous: Reader.Snapshot?) async throws
+    func reader(configuration: sending Self.ReadConfiguration) -> sending Self.Reader
+    func apply(snapshot: sending Self.Reader.Snapshot, previous: sending Self.Reader.Snapshot?) async throws
 }
 
 /// A document object that is written to files.
@@ -52,8 +55,8 @@ public struct FileWrapper: @unchecked Sendable {
     associatedtype Writer: DocumentWriter
     typealias WriteConfiguration = DocumentWriteConfiguration
     static var writableContentTypes: [UTType] { get }
-    func writer(configuration: WriteConfiguration) -> Writer
-    func snapshot(contentType: UTType) async throws -> Writer.Snapshot
+    func writer(configuration: sending Self.WriteConfiguration) -> sending Self.Writer
+    func snapshot(contentType: UTType) async throws -> sending Self.Writer.Snapshot
 }
 
 extension ReadableDocument where Self: WritableDocument {
@@ -110,14 +113,14 @@ public struct DocumentCreationContext: Hashable, CustomStringConvertible, Sendab
 @MainActor public struct FileWrapperDocumentReader<Snapshot>: DocumentReader {
     public typealias ReadConfiguration = DocumentReadConfiguration
     public typealias Source = URL
-    let makeSnapshot: @MainActor (FileWrapper) async throws -> Snapshot
+    let makeSnapshot: @MainActor (FileWrapper) async throws -> sending Snapshot
     public init(
-        _ configuration: FileWrapperDocumentReader<Snapshot>.ReadConfiguration,
-        makeSnapshot: @escaping @MainActor (FileWrapper) async throws -> Snapshot
+        _ configuration: sending FileWrapperDocumentReader<Snapshot>.ReadConfiguration,
+        makeSnapshot: @escaping @MainActor (FileWrapper) async throws -> sending Snapshot
     ) {
         self.makeSnapshot = makeSnapshot
     }
-    public func read(from source: URL, progress: Subprogress) async throws -> Snapshot {
+    public func read(from source: sending URL, progress: consuming Subprogress) async throws -> sending Snapshot {
         let data = try Data(contentsOf: source)
         return try await makeSnapshot(FileWrapper(data: data))
     }
@@ -129,13 +132,15 @@ public struct DocumentCreationContext: Hashable, CustomStringConvertible, Sendab
     public typealias Destination = URL
     let makeFileWrapper: @MainActor (Snapshot, FileWrapper?) async throws -> FileWrapper
     public init(
-        _ configuration: FileWrapperDocumentWriter<Snapshot>.WriteConfiguration,
+        _ configuration: sending FileWrapperDocumentWriter<Snapshot>.WriteConfiguration,
         makeFileWrapper: @escaping @MainActor (Snapshot, FileWrapper?) async throws -> FileWrapper
     ) {
         self.makeFileWrapper = makeFileWrapper
     }
-    public func write(snapshot: Snapshot, to destination: URL, previous: Snapshot?, progress: Subprogress) async throws
-    {
+    public func write(
+        snapshot: sending Snapshot, to destination: sending URL, previous: sending Snapshot?,
+        progress: consuming Subprogress
+    ) async throws {
         let old = try? FileWrapper(data: Data(contentsOf: destination))
         let wrapper = try await makeFileWrapper(snapshot, old)
         try wrapper.data.write(to: destination, options: .atomic)

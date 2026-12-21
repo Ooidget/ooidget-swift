@@ -1,4 +1,5 @@
 public import Foundation
+import Observation
 import OoidgetAppKit
 import OoidgetKit
 public import OoidgetUTType
@@ -97,11 +98,8 @@ public struct _ModifiedScene<Base: Scene>: Scene {
     }
 }
 
-public struct WindowStyle: Sendable {
-    public static let automatic = WindowStyle()
-    public static let hiddenTitleBar = WindowStyle()
-    public static let titleBar = WindowStyle()
-    public static let plain = WindowStyle()
+public protocol WindowStyle {
+    associatedtype _Body: View
 }
 public struct WindowResizability: Sendable, Equatable {
     let kind: Int
@@ -153,7 +151,7 @@ extension Scene {
     public func windowResizability(_ resizability: WindowResizability) -> some Scene {
         changed { $0.contentSized = resizability == .contentSize }
     }
-    public func windowStyle(_ style: WindowStyle) -> some Scene { changed { _ in } }
+    public func windowStyle<S: WindowStyle>(_ style: S) -> some Scene { changed { _ in } }
     public func windowBackgroundDragBehavior(_ behavior: WindowInteractionBehavior) -> some Scene { changed { _ in } }
     public func restorationBehavior(_ behavior: SceneRestorationBehavior) -> some Scene { changed { _ in } }
     public func defaultPosition(_ position: UnitPoint) -> some Scene { changed { _ in } }
@@ -176,7 +174,24 @@ public struct Window<Content: View>: Scene {
     public typealias Body = Never
     public var body: Never { return _noBody() }
 
-    public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder content: () -> Content) {
+    public init(_ titleKey: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content) {
+        self.title = titleKey.key
+        self.id = id
+        self.content = content()
+    }
+    public init(_ title: Text, id: String, @ViewBuilder content: () -> Content) {
+        self.title = title.string
+        self.id = id
+        self.content = content()
+    }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, id: String, @ViewBuilder content: () -> Content
+    ) {
+        self.title = titleResource.key
+        self.id = id
+        self.content = content()
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder content: () -> Content) {
         self.title = String(title)
         self.id = id
         self.content = content()
@@ -195,15 +210,21 @@ public struct WindowGroup<Content: View>: Scene {
     public typealias Body = Never
     public var body: Never { return _noBody() }
 
-    public init(@ViewBuilder content: () -> Content) {
-        title = ""
-        id = nil
-        self.content = content()
-    }
-    public init<S: StringProtocol>(_ title: S, id: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = String(title)
+    init(storedTitle: String, id: String?, content: Content) {
+        self.title = storedTitle
         self.id = id
-        self.content = content()
+        self.content = content
+    }
+    public init(@ViewBuilder content: () -> Content) {
+        self.init(storedTitle: "", id: nil, content: content())
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(storedTitle: String(title), id: nil, content: content())
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, id: String, @ViewBuilder content: () -> Content
+    ) {
+        self.init(storedTitle: String(title), id: id, content: content())
     }
     public func _describe(_ into: inout [_SceneInfo]) {
         let content = content
@@ -609,8 +630,12 @@ public struct _CommandList: Commands {
     public static func buildOptional(_ commands: _CommandList?) -> _CommandList {
         commands ?? _CommandList(commands: [])
     }
-    public static func buildEither(first commands: _CommandList) -> _CommandList { commands }
-    public static func buildEither(second commands: _CommandList) -> _CommandList { commands }
+    public static func buildEither<T: Commands, U: Commands>(first: T) -> _ConditionalContent<T, U> {
+        _ConditionalContent(branch: .first(first))
+    }
+    public static func buildEither<T: Commands, U: Commands>(second: U) -> _ConditionalContent<T, U> {
+        _ConditionalContent(branch: .second(second))
+    }
     public static func buildIf<T: Commands>(_ content: T?) -> T? { content }
     public static func buildLimitedAvailability(_ content: any Commands) -> some Commands {
         _CommandList(commands: [content])
@@ -638,14 +663,37 @@ public struct CommandGroup<Content: View>: Commands {
     }
 }
 
+extension _ConditionalContent: Commands where First: Commands, Second: Commands {
+    public typealias Body = Never
+    public var body: Never { return _noBody() }
+    public func _menus(_ into: inout [_CommandMenu]) {
+        switch branch {
+        case .first(let commands): commands._menus(&into)
+        case .second(let commands): commands._menus(&into)
+        }
+    }
+}
+
 /// A menu of the app's own.
 public struct CommandMenu<Content: View>: Commands {
     let title: String
     let content: Content
     public typealias Body = Never
     public var body: Never { return _noBody() }
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
-        self.title = String(title)
+    public init(_ nameKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.title = nameKey.key
+        self.content = content()
+    }
+    @_disfavoredOverload public init(_ name: LocalizedStringResource, @ViewBuilder content: () -> Content) {
+        self.title = name.key
+        self.content = content()
+    }
+    public init(_ name: Text, @ViewBuilder content: () -> Content) {
+        self.title = name.string
+        self.content = content()
+    }
+    @_disfavoredOverload public init<S: StringProtocol>(_ name: S, @ViewBuilder content: () -> Content) {
+        self.title = String(name)
         self.content = content()
     }
     public func _menus(_ into: inout [_CommandMenu]) {
@@ -658,7 +706,7 @@ public struct CommandMenu<Content: View>: Commands {
 /// The delegate an app is given, made once and set as the application's.
 @propertyWrapper @MainActor
 public struct NSApplicationDelegateAdaptor<DelegateType: NSObject & NSApplicationDelegate>:
-    _AppDelegateAdaptor
+    _AppDelegateAdaptor, DynamicProperty
 {
     private final class Box {
         var value: DelegateType?
@@ -666,8 +714,11 @@ public struct NSApplicationDelegateAdaptor<DelegateType: NSObject & NSApplicatio
     private let box = Box()
     private let make: () -> DelegateType
 
-    public init(_ type: DelegateType.Type = DelegateType.self) {
+    fileprivate init(_make type: DelegateType.Type) {
         make = { DelegateType() }
+    }
+    public init(_ type: DelegateType.Type = DelegateType.self) {
+        self.init(_make: type)
     }
     public var wrappedValue: DelegateType {
         if let value = box.value { return value }
@@ -678,8 +729,16 @@ public struct NSApplicationDelegateAdaptor<DelegateType: NSObject & NSApplicatio
     public func _install() { NSApp.delegate = wrappedValue }
 }
 extension NSApplicationDelegateAdaptor where DelegateType: ObservableObject {
+    public init(_ delegateType: DelegateType.Type = DelegateType.self) {
+        self.init(_make: delegateType)
+    }
     public var projectedValue: ObservedObject<DelegateType>.Wrapper {
         ObservedObject(wrappedValue: wrappedValue).projectedValue
+    }
+}
+extension NSApplicationDelegateAdaptor where DelegateType: Observable {
+    public init(_ delegateType: DelegateType.Type = DelegateType.self) {
+        self.init(_make: delegateType)
     }
 }
 @MainActor public protocol _AppDelegateAdaptor { func _install() }

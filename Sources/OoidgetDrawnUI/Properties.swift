@@ -31,8 +31,10 @@ extension String: _AppStorageValue {
     public func _write(_ store: UserDefaults, _ key: String) { store.set(self, forKey: key) }
 }
 extension URL: _AppStorageValue {
-    public static func _read(_ store: UserDefaults, _ key: String) -> URL? { store.url(forKey: key) }
-    public func _write(_ store: UserDefaults, _ key: String) { store.set(self, forKey: key) }
+    public static func _read(_ store: UserDefaults, _ key: String) -> URL? {
+        store.string(forKey: key).flatMap(URL.init(string:)) ?? store.url(forKey: key)
+    }
+    public func _write(_ store: UserDefaults, _ key: String) { store.set(absoluteString, forKey: key) }
 }
 extension Data: _AppStorageValue {
     public static func _read(_ store: UserDefaults, _ key: String) -> Data? { store.data(forKey: key) }
@@ -98,12 +100,14 @@ extension Optional: _AppStorageValue where Wrapped: _AppStorageValue {
 }
 
 extension AppStorage where Value: _AppStorageValue {
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
+    @_disfavoredOverload public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
         self.init(key, store, wrappedValue, read: { Value._read($0, $1) }, write: { $0._write($1, $2) })
     }
 }
 extension AppStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
-    public init(_ key: String, store: UserDefaults? = nil) { self.init(wrappedValue: nil, key, store: store) }
+    @_disfavoredOverload public init(_ key: String, store: UserDefaults? = nil) {
+        self.init(wrappedValue: nil, key, store: store)
+    }
 }
 extension AppStorage where Value: RawRepresentable, Value.RawValue == String {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
@@ -123,6 +127,128 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
             write: { $1.set($0.rawValue, forKey: $2) })
     }
 }
+extension AppStorage {
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool {
+        self.init(
+            key, store, wrappedValue, read: { $0._readBool($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int {
+        self.init(
+            key, store, wrappedValue, read: { $0._readInt($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double {
+        self.init(
+            key, store, wrappedValue, read: { $0._readDouble($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String {
+        self.init(
+            key, store, wrappedValue, read: { $0._readString($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL {
+        self.init(
+            key, store, wrappedValue, read: { $0._readURL($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data {
+        self.init(
+            key, store, wrappedValue, read: { $0._readData($1) }, write: { $0._write($1, $2) })
+    }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date {
+        self.init(
+            key, store, wrappedValue, read: { $0._readDate($1) }, write: { $0._write($1, $2) })
+    }
+}
+extension AppStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? {
+        self.init(key, store, nil, read: { $0._readBool($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? {
+        self.init(key, store, nil, read: { $0._readInt($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? {
+        self.init(key, store, nil, read: { $0._readDouble($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? {
+        self.init(key, store, nil, read: { $0._readString($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == URL? {
+        self.init(key, store, nil, read: { $0._readURL($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? {
+        self.init(key, store, nil, read: { $0._readData($1) }, write: { $0._write($1, $2) })
+    }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Date? {
+        self.init(key, store, nil, read: { $0._readDate($1) }, write: { $0._write($1, $2) })
+    }
+}
+extension AppStorage {
+    public init<R>(_ key: String, store: UserDefaults? = nil)
+    where Value == R?, R: RawRepresentable, R.RawValue == String {
+        self.init(
+            key, store, nil,
+            read: { defaults, key in
+                guard let raw = defaults.string(forKey: key) else { return nil }
+                return R(rawValue: raw).map { Optional.some($0) }
+            },
+            write: { value, defaults, key in
+                if let value { defaults.set(value.rawValue, forKey: key) } else { defaults.removeObject(forKey: key) }
+            })
+    }
+    public init<R>(_ key: String, store: UserDefaults? = nil)
+    where Value == R?, R: RawRepresentable, R.RawValue == Int {
+        self.init(
+            key, store, nil,
+            read: { defaults, key in
+                guard defaults.object(forKey: key) != nil else { return nil }
+                return R(rawValue: defaults.integer(forKey: key)).map { Optional.some($0) }
+            },
+            write: { value, defaults, key in
+                if let value { defaults.set(value.rawValue, forKey: key) } else { defaults.removeObject(forKey: key) }
+            })
+    }
+    public init<RowValue>(
+        wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String, store: UserDefaults? = nil
+    ) where Value == TableColumnCustomization<RowValue>, RowValue: Identifiable {
+        self.init(
+            key, store, wrappedValue,
+            read: { defaults, key in _readStoredJSON(Value.self, defaults, key) },
+            write: { _writeStoredJSON($0, $1, $2) })
+    }
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil)
+    where Value == TabViewCustomization {
+        self.init(
+            key, store, wrappedValue,
+            read: { defaults, key in _readStoredJSON(Value.self, defaults, key) },
+            write: { _writeStoredJSON($0, $1, $2) })
+    }
+    public init(wrappedValue: Value = ToolbarLabelStyle.automatic, _ key: String, store: UserDefaults? = nil)
+    where Value == ToolbarLabelStyle {
+        self.init(
+            key, store, wrappedValue,
+            read: { defaults, key in
+                defaults.object(forKey: key) == nil ? nil : ToolbarLabelStyle(value: defaults.integer(forKey: key))
+            },
+            write: { value, defaults, key in defaults.set(value.value, forKey: key) })
+    }
+}
+
+private func _readStoredJSON<T: Decodable>(_ type: T.Type, _ store: UserDefaults, _ key: String) -> T? {
+    guard let data = store.data(forKey: key) else { return nil }
+    return try? JSONDecoder().decode(T.self, from: data)
+}
+
+private func _writeStoredJSON<T: Encodable>(_ value: T, _ store: UserDefaults, _ key: String) {
+    if let data = try? JSONEncoder().encode(value) { store.set(data, forKey: key) }
+}
+
+extension UserDefaults {
+    fileprivate func _readBool(_ key: String) -> Bool? { Bool._read(self, key) }
+    fileprivate func _readInt(_ key: String) -> Int? { Int._read(self, key) }
+    fileprivate func _readDouble(_ key: String) -> Double? { Double._read(self, key) }
+    fileprivate func _readString(_ key: String) -> String? { String._read(self, key) }
+    fileprivate func _readURL(_ key: String) -> URL? { URL._read(self, key) }
+    fileprivate func _readData(_ key: String) -> Data? { Data._read(self, key) }
+    fileprivate func _readDate(_ key: String) -> Date? { Date._read(self, key) }
+}
 
 /// A value kept per window, restored with it: here the defaults under a key of its own (there is one window's state).
 @propertyWrapper @MainActor public struct SceneStorage<Value>: _LinkedDynamicProperty {
@@ -137,10 +263,10 @@ extension AppStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 
 extension SceneStorage where Value: _AppStorageValue {
-    public init(wrappedValue: Value, _ key: String) {
+    @_disfavoredOverload public init(wrappedValue: Value, _ key: String) {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
     }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
+    @_disfavoredOverload public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) {
         self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
     }
 }
@@ -197,7 +323,32 @@ extension SceneStorage where Value: RawRepresentable, Value.RawValue == Int {
 }
 extension SceneStorage where Value: ExpressibleByNilLiteral & _AppStorageValue {
     /// Nothing stored yet: nil.
-    public init(_ key: String) { self.init(wrappedValue: nil, key) }
+    @_disfavoredOverload public init(_ key: String) { self.init(wrappedValue: nil, key) }
+}
+extension SceneStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String) where Value == Bool? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == Int? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == Double? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == String? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == URL? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == Data? { self.init(stored: AppStorage("scene." + key)) }
+    public init(_ key: String) where Value == Date? { self.init(stored: AppStorage("scene." + key)) }
+}
+extension SceneStorage {
+    public init<R>(_ key: String) where Value == R?, R: RawRepresentable, R.RawValue == String {
+        self.init(stored: AppStorage("scene." + key))
+    }
+    public init<R>(_ key: String) where Value == R?, R: RawRepresentable, R.RawValue == Int {
+        self.init(stored: AppStorage("scene." + key))
+    }
+    public init<RowValue>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String)
+    where Value == TableColumnCustomization<RowValue>, RowValue: Identifiable {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key))
+    }
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil)
+    where Value == TabViewCustomization {
+        self.init(stored: AppStorage(wrappedValue: wrappedValue, "scene." + key, store: store))
+    }
 }
 // MARK: Gesture state and names
 
@@ -357,6 +508,12 @@ extension View {
         focusedSceneValue(keyPath, value)
     }
     public func focusedSceneValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View {
+        wrapped { node, context in
+            context.pass.focused[keyPath: keyPath] = value
+            return node
+        }
+    }
+    public func focusedSceneValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V?) -> some View {
         wrapped { node, context in
             context.pass.focused[keyPath: keyPath] = value
             return node

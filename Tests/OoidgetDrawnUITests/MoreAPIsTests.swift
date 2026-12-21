@@ -4662,6 +4662,272 @@ private struct ConcatNonModifier {}
         #expect(driven.texts.contains { $0.hasPrefix("value ") })
     }
 
+    @Test func concreteStorageWindowStylesAndSceneFormsWork() throws {
+        let suite = "cs2skin.tests.h10storage"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let boolStore = AppStorage<Bool>(wrappedValue: true, "h10.bool", store: defaults)
+        #expect(boolStore.wrappedValue == true)
+        boolStore.wrappedValue = false
+        #expect(defaults.bool(forKey: "h10.bool") == false)
+        #expect(AppStorage<Bool>(wrappedValue: true, "h10.bool", store: defaults).wrappedValue == false)
+
+        let intStore = AppStorage<Int>(wrappedValue: 1, "h10.int", store: defaults)
+        intStore.wrappedValue = 42
+        #expect(defaults.integer(forKey: "h10.int") == 42)
+
+        let doubleStore = AppStorage<Double>(wrappedValue: 1.5, "h10.double", store: defaults)
+        doubleStore.wrappedValue = 2.5
+        #expect(defaults.double(forKey: "h10.double") == 2.5)
+
+        let stringStore = AppStorage<String>(wrappedValue: "a", "h10.string", store: defaults)
+        stringStore.wrappedValue = "b"
+        #expect(defaults.string(forKey: "h10.string") == "b")
+
+        let url = URL(string: "https://example.org/path")!
+        let urlStore = AppStorage<URL>(wrappedValue: url, "h10.url", store: defaults)
+        urlStore.wrappedValue = url
+        #expect(AppStorage<URL>(wrappedValue: url, "h10.url", store: defaults).wrappedValue == url)
+
+        let data = Data([1, 2, 3])
+        let dataStore = AppStorage<Data>(wrappedValue: data, "h10.data", store: defaults)
+        dataStore.wrappedValue = data
+        #expect(defaults.data(forKey: "h10.data") == data)
+
+        let date = Date(timeIntervalSince1970: 1234)
+        let dateStore = AppStorage<Date>(wrappedValue: date, "h10.date", store: defaults)
+        dateStore.wrappedValue = date
+        #expect(defaults.object(forKey: "h10.date") as? Date == date)
+
+        let optionalInt = AppStorage<Int?>("h10.optionalInt", store: defaults)
+        #expect(optionalInt.wrappedValue == nil)
+        optionalInt.wrappedValue = 7
+        #expect(defaults.integer(forKey: "h10.optionalInt") == 7)
+        #expect(AppStorage<Int?>("h10.optionalInt", store: defaults).wrappedValue == 7)
+        optionalInt.wrappedValue = nil
+        #expect(defaults.object(forKey: "h10.optionalInt") == nil)
+
+        let optionalBool = AppStorage<Bool?>("h10.optionalBool", store: defaults)
+        optionalBool.wrappedValue = true
+        #expect(AppStorage<Bool?>("h10.optionalBool", store: defaults).wrappedValue == true)
+        optionalBool.wrappedValue = nil
+
+        let optionalDouble = AppStorage<Double?>("h10.optionalDouble", store: defaults)
+        optionalDouble.wrappedValue = 3.5
+        #expect(AppStorage<Double?>("h10.optionalDouble", store: defaults).wrappedValue == 3.5)
+
+        let optionalString = AppStorage<String?>("h10.optionalString", store: defaults)
+        optionalString.wrappedValue = "ok"
+        #expect(AppStorage<String?>("h10.optionalString", store: defaults).wrappedValue == "ok")
+
+        let optionalURL = AppStorage<URL?>("h10.optionalURL", store: defaults)
+        optionalURL.wrappedValue = url
+        #expect(AppStorage<URL?>("h10.optionalURL", store: defaults).wrappedValue == url)
+
+        let optionalData = AppStorage<Data?>("h10.optionalData", store: defaults)
+        optionalData.wrappedValue = data
+        #expect(AppStorage<Data?>("h10.optionalData", store: defaults).wrappedValue == data)
+
+        let optionalDate = AppStorage<Date?>("h10.optionalDate", store: defaults)
+        optionalDate.wrappedValue = date
+        #expect(AppStorage<Date?>("h10.optionalDate", store: defaults).wrappedValue == date)
+
+        let modeStore = AppStorage<StoredMode?>("h10.mode", store: defaults)
+        #expect(modeStore.wrappedValue == nil)
+        modeStore.wrappedValue = .second
+        #expect(defaults.integer(forKey: "h10.mode") == 2)
+        #expect(AppStorage<StoredMode?>("h10.mode", store: defaults).wrappedValue == .second)
+        modeStore.wrappedValue = nil
+        #expect(defaults.object(forKey: "h10.mode") == nil)
+
+        let nameStore = AppStorage<StoredName?>("h10.name", store: defaults)
+        nameStore.wrappedValue = .beta
+        #expect(defaults.string(forKey: "h10.name") == "b")
+        #expect(AppStorage<StoredName?>("h10.name", store: defaults).wrappedValue == .beta)
+
+        let toolbarStore = AppStorage<ToolbarLabelStyle>("h10.toolbar", store: defaults)
+        #expect(toolbarStore.wrappedValue == .automatic)
+        toolbarStore.wrappedValue = .titleAndIcon
+        #expect(defaults.integer(forKey: "h10.toolbar") == 3)
+        #expect(
+            AppStorage<ToolbarLabelStyle>(wrappedValue: .automatic, "h10.toolbar", store: defaults).wrappedValue
+                == .titleAndIcon)
+
+        let columnsStore = AppStorage<TableColumnCustomization<StorageRow>>(
+            wrappedValue: TableColumnCustomization<StorageRow>(), "h10.columns", store: defaults)
+        var columns = columnsStore.wrappedValue
+        columns[visibility: "col"] = .hidden
+        columnsStore.wrappedValue = columns
+        #expect(defaults.data(forKey: "h10.columns") != nil)
+        #expect(columns[visibility: "col"] == .hidden)
+        #expect(
+            AppStorage<TableColumnCustomization<StorageRow>>(
+                wrappedValue: TableColumnCustomization<StorageRow>(), "h10.columns", store: defaults
+            ).wrappedValue == columns)
+
+        let tabsStore = AppStorage<TabViewCustomization>("h10.tabs", store: defaults)
+        var tabs = tabsStore.wrappedValue
+        tabs[sidebarVisibility: "side"] = .hidden
+        tabsStore.wrappedValue = tabs
+        #expect(defaults.data(forKey: "h10.tabs") != nil)
+        #expect(AppStorage<TabViewCustomization>("h10.tabs", store: defaults).wrappedValue == tabs)
+
+        let sceneKey = "h10.scene.optionalInt"
+        UserDefaults.standard.removeObject(forKey: "scene." + sceneKey)
+        let sceneOptional = SceneStorage<Int?>(sceneKey)
+        #expect(sceneOptional.wrappedValue == nil)
+        sceneOptional.wrappedValue = 9
+        #expect(UserDefaults.standard.integer(forKey: "scene." + sceneKey) == 9)
+        #expect(SceneStorage<Int?>(sceneKey).wrappedValue == 9)
+        sceneOptional.wrappedValue = nil
+        #expect(UserDefaults.standard.object(forKey: "scene." + sceneKey) == nil)
+
+        let sceneModeKey = "h10.scene.mode"
+        let sceneMode = SceneStorage<StoredMode?>(sceneModeKey)
+        #expect(sceneMode.wrappedValue == nil)
+        sceneMode.wrappedValue = .second
+        #expect(SceneStorage<StoredMode?>(sceneModeKey).wrappedValue == .second)
+        sceneMode.wrappedValue = nil
+
+        let sceneNameKey = "h10.scene.name"
+        let sceneName = SceneStorage<StoredName?>(sceneNameKey)
+        sceneName.wrappedValue = .beta
+        #expect(SceneStorage<StoredName?>(sceneNameKey).wrappedValue == .beta)
+
+        let sceneTabsSuite = "cs2skin.tests.h10scenestorage"
+        let sceneDefaults = try #require(UserDefaults(suiteName: sceneTabsSuite))
+        sceneDefaults.removePersistentDomain(forName: sceneTabsSuite)
+        defer { sceneDefaults.removePersistentDomain(forName: sceneTabsSuite) }
+        let sceneColumns = SceneStorage<TableColumnCustomization<StorageRow>>("h10.scene.columns")
+        #expect(sceneColumns.wrappedValue == TableColumnCustomization<StorageRow>())
+        let sceneTabs = SceneStorage<TabViewCustomization>(
+            wrappedValue: TabViewCustomization(), "h10.tabs", store: sceneDefaults)
+        var sceneTabsValue = sceneTabs.wrappedValue
+        sceneTabsValue[sidebarVisibility: "side"] = .hidden
+        sceneTabs.wrappedValue = sceneTabsValue
+        #expect(sceneDefaults.data(forKey: "scene.h10.tabs") != nil)
+        #expect(SceneStorage<TabViewCustomization>("h10.tabs", store: sceneDefaults).wrappedValue == sceneTabsValue)
+
+        let _: DefaultWindowStyle = .automatic
+        let _: HiddenTitleBarWindowStyle = .hiddenTitleBar
+        let _: PlainWindowStyle = .plain
+        let _: TitleBarWindowStyle = .titleBar
+        func styleName<S: WindowStyle>(_ style: S) -> String { String(describing: S.self) }
+        #expect(styleName(DefaultWindowStyle.automatic) == "DefaultWindowStyle")
+        #expect(styleName(HiddenTitleBarWindowStyle.hiddenTitleBar) == "HiddenTitleBarWindowStyle")
+        #expect(styleName(PlainWindowStyle.plain) == "PlainWindowStyle")
+        #expect(styleName(TitleBarWindowStyle.titleBar) == "TitleBarWindowStyle")
+        let styledScene = WindowGroup { Text("Styled") }.windowStyle(.hiddenTitleBar)
+        _ = styledScene
+        let styledView = Text("Styled").presentedWindowStyle(.titleBar)
+        _ = styledView
+
+        let presentedContent = PresentedWindowContent<SceneWindowValue, Text>(content: Text("Presented"))
+        let _: PresentedWindowContent<SceneWindowValue, Text>.Body.Type = Never.self
+        let presentedDriven = try Driven(presentedContent, size: CGSize(width: 160, height: 40))
+        #expect(presentedDriven.texts.contains("Presented"))
+
+        let observableDelegate = NSApplicationDelegateAdaptor(ObservableAdaptorDelegate.self)
+        #expect(observableDelegate.wrappedValue is ObservableAdaptorDelegate)
+        let dynamic: any DynamicProperty = observableDelegate
+        _ = dynamic
+
+        let oldWindow = WindowGroup("Old" as String, content: { Text("Old") })
+        let oldWindowID = WindowGroup("OldID" as String, id: "oldid", content: { Text("OldID") })
+        let makeResource = WindowGroup(LocalizedStringResource("MakeTitle"), makeContent: { Text("Make") })
+        let makeResourceID = WindowGroup(
+            LocalizedStringResource("MakeIDTitle"), id: "makeid", makeContent: { Text("MakeID") })
+        let resourceDefault = WindowGroup(
+            LocalizedStringResource("ResourceTitle"), for: SceneWindowValue.self,
+            content: { _ in Text("x") }, defaultValue: { SceneWindowValue(number: 1) })
+        let stringDefault = WindowGroup(
+            "StringTitle" as String, for: SceneWindowValue.self,
+            content: { _ in Text("x") }, defaultValue: { SceneWindowValue(number: 2) })
+        let resourceIDDefault = WindowGroup(
+            LocalizedStringResource("ResourceIDTitle"), id: "rid", for: SceneWindowValue.self,
+            content: { _ in Text("x") }, defaultValue: { SceneWindowValue(number: 3) })
+        let stringIDDefault = WindowGroup(
+            "StringIDTitle" as String, id: "sid", for: SceneWindowValue.self,
+            content: { _ in Text("x") }, defaultValue: { SceneWindowValue(number: 4) })
+        let optionalResource = WindowGroup(
+            LocalizedStringResource("OptionalRes"), for: SceneWindowValue.self, content: { _ in Text("y") })
+        let optionalStringScene = WindowGroup(
+            "OptionalStr" as String, for: SceneWindowValue.self, content: { _ in Text("y") })
+        let expectedScenes: [(any Scene, String, String?)] = [
+            (oldWindow, "Old", nil), (oldWindowID, "OldID", "oldid"), (makeResource, "MakeTitle", nil),
+            (makeResourceID, "MakeIDTitle", "makeid"), (resourceDefault, "ResourceTitle", nil),
+            (stringDefault, "StringTitle", nil), (resourceIDDefault, "ResourceIDTitle", "rid"),
+            (stringIDDefault, "StringIDTitle", "sid"), (optionalResource, "OptionalRes", nil),
+            (optionalStringScene, "OptionalStr", nil),
+        ]
+        for (scene, title, id) in expectedScenes {
+            var described: [_SceneInfo] = []
+            scene._describe(&described)
+            #expect(described.first?.title == title && described.first?.id == id)
+        }
+
+        let windowResource = Window(LocalizedStringResource("WinRes"), id: "winres") { Text("Win") }
+        let windowKey = Window(LocalizedStringKey("WinKey"), id: "winkey") { Text("Win") }
+        let windowText = Window(Text("WinText"), id: "wintext") { Text("Win") }
+        for (scene, title, id) in [
+            (windowResource as any Scene, "WinRes", "winres"), (windowKey as any Scene, "WinKey", "winkey"),
+            (windowText as any Scene, "WinText", "wintext"),
+        ] {
+            var described: [_SceneInfo] = []
+            scene._describe(&described)
+            #expect(described.first?.title == title && described.first?.id == id)
+        }
+        _ = UtilityWindow(LocalizedStringResource("UtilRes"), id: "util") { Text("Util") }
+        _ = UtilityWindow("UtilStr" as String, id: "utils") { Text("Util") }
+
+        func menus(_ commands: any Commands) -> [_CommandMenu] {
+            var found: [_CommandMenu] = []
+            commands._menus(&found)
+            return found
+        }
+        #expect(menus(CommandMenu(LocalizedStringKey("CMK")) { Text("Item") }).map(\.title) == ["CMK"])
+        #expect(menus(CommandMenu(LocalizedStringResource("CMR")) { Text("Item") }).map(\.title) == ["CMR"])
+        #expect(menus(CommandMenu(Text("CMT")) { Text("Item") }).map(\.title) == ["CMT"])
+        #expect(menus(CommandMenu("CMS" as String) { Text("Item") }).map(\.title) == ["CMS"])
+        let menuA = CommandMenu("A") { Text("A") }
+        let menuB = CommandMenu("B") { Text("B") }
+        let firstMenu: _ConditionalContent<CommandMenu<Text>, CommandMenu<Text>> = CommandsBuilder.buildEither(
+            first: menuA)
+        let secondMenu: _ConditionalContent<CommandMenu<Text>, CommandMenu<Text>> = CommandsBuilder.buildEither(
+            second: menuB)
+        #expect(menus(firstMenu).map(\.title) == ["A"] && menus(secondMenu).map(\.title) == ["B"])
+        struct ConditionalCommands: Commands {
+            let flag: Bool
+            var body: some Commands {
+                if flag {
+                    CommandMenu("Yes") { Text("y") }
+                } else {
+                    CommandMenu("No") { Text("n") }
+                }
+            }
+            init(flag: Bool) { self.flag = flag }
+        }
+        #expect(menus(ConditionalCommands(flag: true)).map(\.title) == ["Yes"])
+
+        _ = NewDocumentButton(LocalizedStringResource("NewRes"))
+        _ = NewDocumentButton(LocalizedStringResource("NewResType"), contentType: .plainText)
+        _ = NewDocumentButton(LocalizedStringResource("NewResPrepare"), contentType: .plainText)
+        _ = NewDocumentButton("NewDefault", contentType: .plainText)
+        _ = NewDocumentButton(LocalizedStringResource("NewResDoc"), for: TestFileDocument.self)
+        _ = NewDocumentButton(LocalizedStringResource("NewResRef"), for: TestReferenceDocument.self)
+
+        let systemURL = URL(string: "https://example.org")!
+        #expect(OpenURLAction.Result.systemAction(systemURL).kind == OpenURLAction.Result.systemAction.kind)
+        #expect(OpenURLAction.Result.systemAction(prefersInApp: true).kind == OpenURLAction.Result.systemAction.kind)
+        _ = OpenURLAction.Result.systemAction
+        let focusedValue: Int? = nil
+        _ = Text("Focus").focusedValue(\.h10Focused, 3)
+        _ = Text("Focus").focusedSceneValue(\.h10Focused, focusedValue)
+        _ = Text("Open").onOpenURL { url in _ = url }
+    }
+
 }
 
 private struct TaggedIndex: Comparable, Hashable, Sendable {
@@ -4763,6 +5029,55 @@ private final class SortableRow: NSObject, Identifiable {
 
 @MainActor private final class AdaptorDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var value = 0
+}
+
+@Observable private final class ObservableAdaptorDelegate: NSObject, NSApplicationDelegate {}
+
+private enum StoredMode: Int, RawRepresentable {
+    case first = 1
+    case second = 2
+}
+
+private enum StoredName: String, RawRepresentable {
+    case alpha = "a"
+    case beta = "b"
+}
+
+private struct StorageRow: Identifiable {
+    let id: Int
+}
+
+private struct SceneWindowValue: Codable, Hashable {
+    var number: Int
+}
+
+private struct TestFileDocument: FileDocument {
+    typealias Wrapper = FileWrapper
+    static var readableContentTypes: [UTType] { [.plainText] }
+    init(configuration: ReadConfiguration) throws {}
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(data: Data()) }
+}
+
+private final class TestReferenceDocument: ReferenceFileDocument {
+    typealias Snapshot = Data
+    typealias Wrapper = FileWrapper
+    static var readableContentTypes: [UTType] { [.plainText] }
+    init(configuration: ReadConfiguration) throws {}
+    func snapshot(contentType: UTType) throws -> Data { Data() }
+    func fileWrapper(snapshot: Data, configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(data: snapshot)
+    }
+}
+
+private struct H10FocusedKey: FocusedValueKey {
+    typealias Value = Int
+}
+
+extension FocusedValues {
+    fileprivate var h10Focused: Int? {
+        get { self[H10FocusedKey.self] }
+        set { self[H10FocusedKey.self] = newValue }
+    }
 }
 
 @Observable final class MoreAPIsObservableModel: Identifiable {

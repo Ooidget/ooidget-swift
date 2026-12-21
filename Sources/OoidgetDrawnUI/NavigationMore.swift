@@ -407,8 +407,51 @@ public struct TabViewCustomization: Codable, Equatable {
     public static func == (a: TabViewCustomization, b: TabViewCustomization) -> Bool {
         a.tabs == b.tabs && a.sections == b.sections && a.sidebarVisibility == b.sidebarVisibility
     }
-    public init(from decoder: Decoder) throws {}
-    public func encode(to encoder: Encoder) throws {}
+    private enum CodingKeys: String, CodingKey { case tabs, sections, sidebarVisibility }
+    private struct StoredSection: Codable {
+        var order: [String]?
+        var visibility: String
+    }
+    private static func stored(_ visibility: Visibility) -> String {
+        switch visibility {
+        case .visible: "visible"
+        case .hidden: "hidden"
+        case .automatic: "automatic"
+        }
+    }
+    private static func restored(_ name: String) -> Visibility {
+        switch name {
+        case "visible": .visible
+        case "hidden": .hidden
+        default: .automatic
+        }
+    }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let storedTabs = try container.decodeIfPresent([String: String].self, forKey: .tabs) ?? [:]
+        tabs = storedTabs.mapValues { value in
+            var tab = TabCustomization()
+            tab.visibility = Self.restored(value)
+            return tab
+        }
+        let storedSections = try container.decodeIfPresent([String: StoredSection].self, forKey: .sections) ?? [:]
+        sections = storedSections.mapValues { value in
+            var section = SectionCustomization()
+            section.order = value.order
+            section.visibility = Self.restored(value.visibility)
+            return section
+        }
+        let storedSidebar = try container.decodeIfPresent([String: String].self, forKey: .sidebarVisibility) ?? [:]
+        sidebarVisibility = storedSidebar.mapValues { Self.restored($0) }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tabs.mapValues { Self.stored($0.visibility) }, forKey: .tabs)
+        try container.encode(
+            sections.mapValues { StoredSection(order: $0.order, visibility: Self.stored($0.visibility)) },
+            forKey: .sections)
+        try container.encode(sidebarVisibility.mapValues { Self.stored($0) }, forKey: .sidebarVisibility)
+    }
 }
 
 public protocol CustomizableToolbarContent: ToolbarContent {}

@@ -84,6 +84,7 @@ where
 
 /// A table's user customization of its columns.
 public struct TableColumnCustomization<RowValue: Identifiable>: Codable, Equatable {
+    private enum CodingKeys: String, CodingKey { case visibility }
     var visibility: [String: Visibility] = [:]
     public init() {}
     public subscript(visibility id: String) -> Visibility {
@@ -91,8 +92,28 @@ public struct TableColumnCustomization<RowValue: Identifiable>: Codable, Equatab
         set { visibility[id] = newValue }
     }
     public mutating func resetOrder() {}
-    public init(from decoder: Decoder) throws {}
-    public func encode(to encoder: Encoder) throws {}
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let stored = try container.decodeIfPresent([String: String].self, forKey: .visibility) ?? [:]
+        visibility = stored.mapValues { name in
+            switch name {
+            case "visible": .visible
+            case "hidden": .hidden
+            default: .automatic
+            }
+        }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        let stored = visibility.mapValues { value -> String in
+            switch value {
+            case .visible: "visible"
+            case .hidden: "hidden"
+            case .automatic: "automatic"
+            }
+        }
+        try container.encode(stored, forKey: .visibility)
+    }
     public static func == (a: TableColumnCustomization, b: TableColumnCustomization) -> Bool {
         a.visibility.mapValues { String(describing: $0) } == b.visibility.mapValues { String(describing: $0) }
     }

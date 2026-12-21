@@ -176,7 +176,12 @@ public struct UtilityWindow<Content: View>: Scene {
     public var body: Never { return _noBody() }
     public init(_ titleKey: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content) {}
     public init(_ title: Text, id: String, @ViewBuilder content: () -> Content) {}
-    public init<S: StringProtocol>(_ title: S, id: String, @ViewBuilder content: () -> Content) {}
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, id: String, @ViewBuilder content: () -> Content
+    ) {}
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, id: String, @ViewBuilder content: () -> Content
+    ) {}
 }
 
 extension WindowGroup {
@@ -227,24 +232,37 @@ public struct NewDocumentButton<Label: View>: View {
     public init(_ titleKey: LocalizedStringKey, contentType: UTType? = nil) where Label == Text {
         label = Text(titleKey)
     }
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, contentType: UTType? = nil
+    ) where Label == Text {
+        label = Text(titleResource)
+    }
     public init(_ title: Text? = nil, contentType: UTType? = nil) where Label == Text {
         label = title ?? Text("New Document")
     }
-    public init<S: StringProtocol>(_ title: S, contentType: UTType? = nil) where Label == Text {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, contentType: UTType? = nil) where Label == Text {
         label = Text(title)
     }
     public init(
-        _ titleKey: LocalizedStringKey, contentType: UTType, prepareDocumentURL: @escaping () async throws -> URL?
-    )
-    where Label == Text {
+        _ titleKey: LocalizedStringKey, contentType: UTType,
+        prepareDocumentURL: @escaping () async throws -> URL? = { nil }
+    ) where Label == Text {
         label = Text(titleKey)
     }
-    public init(_ title: Text? = nil, contentType: UTType, prepareDocumentURL: @escaping () async throws -> URL?)
-    where Label == Text {
+    @_disfavoredOverload public init(
+        _ titleResource: LocalizedStringResource, contentType: UTType,
+        prepareDocumentURL: @escaping () async throws -> URL? = { nil }
+    ) where Label == Text {
+        label = Text(titleResource)
+    }
+    public init(
+        _ title: Text? = nil, contentType: UTType,
+        prepareDocumentURL: @escaping () async throws -> URL? = { nil }
+    ) where Label == Text {
         label = title ?? Text("New Document")
     }
-    public init<S: StringProtocol>(
-        _ title: S, contentType: UTType, prepareDocumentURL: @escaping () async throws -> URL?
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, contentType: UTType, prepareDocumentURL: @escaping () async throws -> URL? = { nil }
     ) where Label == Text {
         label = Text(title)
     }
