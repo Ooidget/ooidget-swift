@@ -24,6 +24,17 @@ public struct ProjectionTransform: Equatable, Sendable {
         m31 = transform.tx
         m32 = transform.ty
     }
+    public init(_ m: CATransform3D) {
+        m11 = m.m11
+        m12 = m.m12
+        m13 = m.m14
+        m21 = m.m21
+        m22 = m.m22
+        m23 = m.m24
+        m31 = m.m41
+        m32 = m.m42
+        m33 = m.m44
+    }
     public var isIdentity: Bool { self == ProjectionTransform() }
     public var isAffine: Bool { m13 == 0 && m23 == 0 && m33 == 1 }
     public func concatenating(_ other: ProjectionTransform) -> ProjectionTransform {

@@ -50,7 +50,7 @@ public struct FillStyle: Equatable, Sendable {
 }
 
 /// An outline of lines and curves, in a view's space (y down).
-public struct Path: Shape, Equatable, @unchecked Sendable {
+public struct Path: Shape, Equatable, @unchecked Sendable, LosslessStringConvertible {
     public enum Element: Equatable, Sendable {
         case move(to: CGPoint)
         case line(to: CGPoint)
@@ -64,7 +64,8 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
     public init() {}
 
     /// A path from what a callback builds in it.
-    public init(_ callback: (inout Path) -> Void) { callback(&self) }
+    // swift-format-ignore
+    public init(_ callback: (inout Path) -> ()) { callback(&self) }
 
     public init(_ rect: CGRect) { addRect(rect) }
 
@@ -79,6 +80,29 @@ public struct Path: Shape, Equatable, @unchecked Sendable {
     public init(ellipseIn rect: CGRect) { addEllipse(in: rect) }
 
     public init(_ path: CGPath) { storage.addPath(path) }
+
+    public init(_ path: CGMutablePath) { storage.addPath(path) }
+
+    public nonisolated init?(_ string: String) {
+        let (list, rest) = SVGPath.parsed(string, scale: 1, origin: .zero)
+        guard rest.isEmpty else { return nil }
+        var made = Path()
+        for verb in list.verbs {
+            switch verb {
+            case .move(let x, let y):
+                made.move(to: CGPoint(x: x, y: y))
+            case .line(let x, let y):
+                made.addLine(to: CGPoint(x: x, y: y))
+            case .cubic(let x1, let y1, let x2, let y2, let x, let y):
+                made.addCurve(
+                    to: CGPoint(x: x, y: y), control1: CGPoint(x: x1, y: y1),
+                    control2: CGPoint(x: x2, y: y2))
+            case .close:
+                made.closeSubpath()
+            }
+        }
+        self = made
+    }
 
     public init(roundedRect rect: CGRect, cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
         self = UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style).path(in: rect)
@@ -241,12 +265,17 @@ public struct Ellipse: InsettableShape {
     public func path(in rect: CGRect) -> Path { Path(ellipseIn: rect) }
 }
 
-public struct Circle: InsettableShape {
+public struct Circle: InsettableShape, RoundedRectangularShape {
     public init() {}
     /// A circle as wide as the smaller side, in the middle.
     public func path(in rect: CGRect) -> Path {
         let side = min(rect.width, rect.height)
         return Path(ellipseIn: CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side))
+    }
+}
+extension Circle {
+    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
+        CGSize(width: proposal.width ?? 10, height: proposal.height ?? 10)
     }
 }
 
@@ -263,7 +292,7 @@ public struct RectangleCornerRadii: Equatable, Sendable {
     }
 }
 
-public struct UnevenRoundedRectangle: InsettableShape {
+public struct UnevenRoundedRectangle: InsettableShape, RoundedRectangularShape {
     public var cornerRadii: RectangleCornerRadii
     public var style: RoundedCornerStyle
     public init(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
@@ -305,7 +334,7 @@ public struct TrimmedPath<S: Shape>: Shape {
 }
 
 extension Shape {
-    public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> TrimmedPath<Self> {
+    public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape {
         TrimmedPath(shape: self, start: startFraction, end: endFraction)
     }
 }

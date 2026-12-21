@@ -1,5 +1,86 @@
 public import Foundation
 
+/// A value that interpolates into a localized string with a format specifier.
+public protocol _FormatSpecifiable: Equatable {
+    associatedtype _Arg: CVarArg
+    var _arg: Self._Arg { get }
+    var _specifier: String { get }
+}
+
+protocol _LocalizedFormat: _FormatSpecifiable {
+    var _localizedFormatted: String { get }
+}
+
+private func _grouped<T: BinaryInteger>(_ value: T) -> String {
+    Int(exactly: value).map { (-999...999).contains($0) } == true ? "\(value)" : value.formatted()
+}
+
+extension Int: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Int64 { Int64(self) }
+    public var _specifier: String { "%lld" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension Int8: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Int32 { Int32(self) }
+    public var _specifier: String { "%d" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension Int16: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Int32 { Int32(self) }
+    public var _specifier: String { "%d" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension Int32: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Int32 { self }
+    public var _specifier: String { "%d" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension Int64: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Int64 { self }
+    public var _specifier: String { "%lld" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension UInt: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: UInt64 { UInt64(self) }
+    public var _specifier: String { "%llu" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension UInt8: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: UInt32 { UInt32(self) }
+    public var _specifier: String { "%u" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension UInt16: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: UInt32 { UInt32(self) }
+    public var _specifier: String { "%u" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension UInt32: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: UInt32 { self }
+    public var _specifier: String { "%u" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension UInt64: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: UInt64 { self }
+    public var _specifier: String { "%llu" }
+    var _localizedFormatted: String { _grouped(self) }
+}
+extension Float: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Float { self }
+    public var _specifier: String { "%f" }
+    var _localizedFormatted: String { String(format: "%f", Double(self)) }
+}
+extension Double: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: Double { self }
+    public var _specifier: String { "%f" }
+    var _localizedFormatted: String { String(format: "%f", self) }
+}
+extension CGFloat: _FormatSpecifiable, _LocalizedFormat {
+    public var _arg: CGFloat { self }
+    public var _specifier: String { "%f" }
+    var _localizedFormatted: String { String(format: "%f", Double(self)) }
+}
+
 /// Words written in the source: inline Markdown in them is styled, what is inserted is shown as it is. There are no
 /// translations: the words are their own.
 public struct LocalizedStringKey: ExpressibleByStringInterpolation, Sendable, Equatable {
@@ -24,18 +105,32 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Sendable, Eq
             values.append(value)
         }
         public mutating func appendInterpolation(_ value: String) { insert(value) }
-        public mutating func appendInterpolation<T: BinaryInteger>(_ value: T) {
-            // (grouped as the locale does, as on the Mac; fewer than four digits have no groups)
-            insert(Int(exactly: value).map { (-999...999).contains($0) } == true ? "\(value)" : value.formatted())
+        public mutating func appendInterpolation(_ substring: Substring) { insert(String(substring)) }
+        public mutating func appendInterpolation<T: _FormatSpecifiable>(_ value: T) {
+            if let localized = value as? any _LocalizedFormat {
+                insert(localized._localizedFormatted)
+            } else {
+                insert(String(format: value._specifier, value._arg))
+            }
         }
-        public mutating func appendInterpolation(_ value: Double) { insert(String(format: "%f", value)) }
-        public mutating func appendInterpolation(_ value: CGFloat) { appendInterpolation(Double(value)) }
-        public mutating func appendInterpolation(_ value: Float) { appendInterpolation(Double(value)) }
-        public mutating func appendInterpolation<T: CVarArg>(_ value: T, specifier: String) {
-            insert(String(format: specifier, value))
+        public mutating func appendInterpolation<T: _FormatSpecifiable>(_ value: T, specifier: String) {
+            insert(String(format: specifier, value._arg))
         }
         public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F)
-        where F.FormatOutput == String { insert(format.format(value)) }
+        where F.FormatInput: Equatable, F.FormatOutput == String { insert(format.format(value)) }
+        public mutating func appendInterpolation<F: FormatStyle>(_ value: F.FormatInput, format: F)
+        where F.FormatInput: Equatable, F.FormatOutput == AttributedString {
+            insert(String(format.format(value).characters))
+        }
+        public mutating func appendInterpolation<V, F: DiscreteFormatStyle>(_ source: TimeDataSource<V>, format: F)
+        where V == F.FormatInput, F.FormatOutput == AttributedString {
+            insert(String(format.format(source.value()).characters))
+        }
+        @_disfavoredOverload
+        public mutating func appendInterpolation<V, F: DiscreteFormatStyle>(_ source: TimeDataSource<V>, format: F)
+        where V == F.FormatInput, F.FormatOutput == String {
+            insert(format.format(source.value()))
+        }
         @_disfavoredOverload
         public mutating func appendInterpolation<T>(_ value: T) { insert(String(describing: value)) }
         public mutating func appendInterpolation(accessibilityName color: Color) {
@@ -47,6 +142,17 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Sendable, Eq
         public mutating func appendInterpolation<T: ReferenceConvertible>(_ value: T, formatter: Formatter? = nil) {
             insert(formatter?.string(for: value) ?? String(describing: value))
         }
+        public mutating func appendInterpolation(_ text: Text) { insert(text.string) }
+        public mutating func appendInterpolation(_ attributedString: AttributedString) {
+            insert(String(attributedString.characters))
+        }
+        public mutating func appendInterpolation(_ attributedSubstring: AttributedSubstring) {
+            insert(String(attributedSubstring.characters))
+        }
+        public mutating func appendInterpolation(_ image: Image) { insert(image.symbol) }
+        public mutating func appendInterpolation(_ resource: LocalizedStringResource) { insert(resource.key) }
+        public mutating func appendInterpolation(_ dates: ClosedRange<Date>) { insert(Text(dates).string) }
+        public mutating func appendInterpolation(_ interval: DateInterval) { insert(Text(interval).string) }
         public mutating func appendInterpolation(_ date: Date, style: Text.DateStyle) {
             insert(Text(date, style: style).string)
         }

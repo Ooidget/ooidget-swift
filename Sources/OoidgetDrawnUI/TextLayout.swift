@@ -194,8 +194,8 @@ extension Text {
             public var layout: Text.Layout
         }
         public typealias Value = [AnchoredLayout]
-        public static var defaultValue: [AnchoredLayout] { [] }
-        public static func reduce(value: inout [AnchoredLayout], nextValue: () -> [AnchoredLayout]) {
+        public static var defaultValue: Value { [] }
+        public static func reduce(value: inout Value, nextValue: () -> Value) {
             value += nextValue()
         }
     }

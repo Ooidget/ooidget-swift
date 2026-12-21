@@ -5111,6 +5111,309 @@ private struct ConcatNonModifier {}
         _ = Text("Task").task(name: "task") {}
     }
 
+    @Test func h2H3SignatureAlignmentWork() throws {
+        // AttributeScopes coding and value spellings.
+        func checkCodableKey<K: AttributedStringKey & DecodableAttributedStringKey & EncodableAttributedStringKey>(
+            _: K.Type
+        ) {}
+        checkCodableKey(AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self)
+        checkCodableKey(AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self)
+        checkCodableKey(AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self)
+        checkCodableKey(AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self)
+        checkCodableKey(AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self)
+        let decodeBaseline: (Decoder) throws -> AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.Value =
+            AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.decode(from:)
+        let encodeBaseline: (AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.Value, Encoder) throws -> Void =
+            AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.encode(_:to:)
+        _ = (decodeBaseline, encodeBaseline)
+        var baselineText = AttributedString("Baseline")
+        baselineText[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = 2
+        #expect(baselineText[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] == 2)
+
+        // AttributedTextFormatting builders and scoped subscript.
+        typealias Scope = AttributeScopes.SwiftUIAttributes
+        typealias ForegroundKey = Scope.ForegroundColorAttribute
+        let empty = AttributedTextFormatting.EmptyDefinition<Scope>()
+        let built: AttributedTextFormatting.EmptyDefinition<Scope> =
+            AttributedTextFormatting.DefinitionBuilder<Int>.buildBlock()
+        let builtSingle: AttributedTextFormatting.EmptyDefinition<Scope> =
+            AttributedTextFormatting.DefinitionBuilder<Int>.buildBlock(empty)
+        #expect(type(of: built.body) == type(of: built))
+        #expect(type(of: builtSingle.body) == type(of: builtSingle))
+        let proxy = AttributedTextFormatting.AttributeContainerProxy<Scope, ForegroundKey>(value: nil)
+        var scoped = proxy[Scope.self]
+        let keyPath: KeyPath<Scope, ForegroundKey> = \.foregroundColor
+        #expect(scoped[dynamicMember: keyPath] == nil)
+        scoped[dynamicMember: keyPath] = .red
+        #expect(scoped[dynamicMember: keyPath] == nil)
+
+        // TextInputBorderShape, LayoutKey, Text.foregroundStyle, TextEditor, lineLimit.
+        let inputBorder = TextInputBorderShape.roundedRectangle.inset(by: 2)
+        #expect(inputBorder is TextInputBorderShape)
+        let layoutKeyDefault: Text.LayoutKey.Value = Text.LayoutKey.defaultValue
+        #expect(layoutKeyDefault.isEmpty)
+        var layoutKeyValue: Text.LayoutKey.Value = []
+        Text.LayoutKey.reduce(value: &layoutKeyValue) { [] }
+        #expect(layoutKeyValue.isEmpty)
+        #expect(Text("Hi").foregroundStyle(Color.red).string == "Hi")
+        _ = TextEditor(text: .constant(AttributedString("Attributed")))
+        var attributedEditorText = AttributedString("Attributed")
+        var attributedEditorSelection = AttributedTextSelection()
+        _ = TextEditor(
+            text: Binding(
+                get: { attributedEditorText }, set: { attributedEditorText = $0 }),
+            selection: Binding(
+                get: { attributedEditorSelection }, set: { attributedEditorSelection = $0 }))
+        let limited: any View = Text("Limit").lineLimit(2, reservesSpace: true)
+        _ = limited
+
+        // RoundedRectangularShape conformances and shape insets/animatable data.
+        func checkRounded<S: RoundedRectangularShape>(_ shape: S) {
+            _ = shape.corners(in: CGSize(width: 10, height: 10))
+            _ = shape.inset(by: 1)
+        }
+        checkRounded(Capsule())
+        checkRounded(Circle())
+        checkRounded(Rectangle())
+        checkRounded(RoundedRectangle(cornerRadius: 4))
+        checkRounded(UnevenRoundedRectangle(topLeadingRadius: 4))
+        #expect(Circle().sizeThatFits(ProposedViewSize(width: 20, height: 10)) == CGSize(width: 20, height: 10))
+        var roundedRect = RoundedRectangle(cornerRadius: 4)
+        roundedRect.animatableData = CGSize.AnimatableData(8, 2)
+        #expect(roundedRect.cornerSize == CGSize(width: 8, height: 2))
+        var unevenRect = UnevenRoundedRectangle(topLeadingRadius: 1)
+        unevenRect.animatableData = RectangleCornerRadii.AnimatableData(
+            AnimatablePair(2, 3), AnimatablePair(4, 5))
+        #expect(unevenRect.cornerRadii.topLeading == 2 && unevenRect.cornerRadii.topTrailing == 5)
+
+        var anyShape = AnyShape(Rectangle())
+        #expect(anyShape.animatableData == _AnyAnimatableData())
+        anyShape.animatableData = _AnyAnimatableData()
+        var offsetShape = OffsetShape(shape: Rectangle(), offset: CGSize(width: 2, height: 3))
+        offsetShape.animatableData = AnimatablePair(EmptyAnimatableData(), AnimatablePair(CGFloat(5), CGFloat(6)))
+        #expect(offsetShape.offset == CGSize(width: 5, height: 6))
+        var rotatedShape = RotatedShape(shape: Rectangle(), angle: .zero, anchor: .center)
+        rotatedShape.animatableData = AnimatablePair(
+            EmptyAnimatableData(), AnimatablePair(Double(1.5), AnimatablePair(CGFloat(0.25), CGFloat(0.75))))
+        #expect(rotatedShape.angle.radians == 1.5 && rotatedShape.anchor.x == 0.25 && rotatedShape.anchor.y == 0.75)
+        var scaledShape = ScaledShape(shape: Rectangle(), scale: .zero, anchor: .center)
+        scaledShape.animatableData = AnimatablePair(
+            EmptyAnimatableData(),
+            AnimatablePair(AnimatablePair(CGFloat(2), CGFloat(3)), AnimatablePair(CGFloat(0.5), CGFloat(0.5))))
+        #expect(scaledShape.scale == CGSize(width: 2, height: 3) && scaledShape.anchor.x == 0.5)
+        var transformedShape = TransformedShape(shape: RoundedRectangle(cornerRadius: 4), transform: .identity)
+        transformedShape.animatableData = CGSize.AnimatableData(6, 8)
+        #expect(transformedShape.shape.cornerSize == CGSize(width: 6, height: 8))
+        let insetOffset = OffsetShape(shape: Rectangle(), offset: CGSize(width: 1, height: 2)).inset(by: 3)
+        #expect(insetOffset is OffsetShape<Rectangle>)
+        let insetRotated = RotatedShape(shape: Rectangle(), angle: .degrees(30)).inset(by: 2)
+        #expect(insetRotated is RotatedShape<Rectangle>)
+        let insetInput = TextInputBorderShape.roundedRectangle.inset(by: 2)
+        #expect(insetInput is TextInputBorderShape)
+
+        // Shape fill, offset, stroke and trim.
+        let filledShape: _ShapeView<Rectangle, Color> = Rectangle().fill(.red)
+        #expect(!filledShape.fillStyle.isEOFilled)
+        let eoFilledShape: _ShapeView<Rectangle, Color> = Rectangle().fill(.red, style: FillStyle(eoFill: true))
+        #expect(eoFilledShape.fillStyle.isEOFilled)
+        let styleFilled: some View = Rectangle().fill(style: FillStyle(eoFill: true))
+        _ = styleFilled
+        let shapeOffset: OffsetShape<Rectangle> = Rectangle().offset(CGSize(width: 1, height: 2))
+        let shapePointOffset: OffsetShape<Rectangle> = Rectangle().offset(CGPoint(x: 3, y: 4))
+        let shapeXYOffset: OffsetShape<Rectangle> = Rectangle().offset(x: 5, y: 6)
+        #expect(
+            shapeOffset.offset == CGSize(width: 1, height: 2)
+                && shapePointOffset.offset == CGSize(width: 3, height: 4)
+                && shapeXYOffset.offset == CGSize(width: 5, height: 6))
+        let strokedShape: some Shape = Rectangle().stroke(style: StrokeStyle(lineWidth: 2))
+        #expect(!strokedShape.path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).isEmpty)
+        let lineWidthStroke: some Shape = Rectangle().stroke(lineWidth: 3)
+        #expect(!lineWidthStroke.path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).isEmpty)
+        let trimmedShape: some Shape = Rectangle().trim(from: 0, to: 0.5)
+        #expect(!trimmedShape.path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).isEmpty)
+
+        // Path initializers, string parsing and conformance.
+        let callbackPath = Path { $0.move(to: CGPoint(x: 1, y: 2)) }
+        #expect(!callbackPath.isEmpty)
+        let mutablePath = CGMutablePath()
+        mutablePath.move(to: .zero)
+        mutablePath.addLine(to: CGPoint(x: 4, y: 5))
+        let copiedPath = Path(mutablePath)
+        #expect(!copiedPath.isEmpty)
+        let parsedPath = try #require(Path("M 0 0 L 10 10 Z"))
+        #expect(!parsedPath.isEmpty)
+        let _: any LosslessStringConvertible = parsedPath
+        #expect(parsedPath.description == "Path")
+        #expect(Path("not a path") == nil)
+
+        // UnitPoint coordinates, image rendering mode, background shape and imageScale.
+        let point = UnitPoint(x: 3, y: 4)
+        let pointX: CGFloat = point.x
+        let pointY: CGFloat = point.y
+        #expect(pointX == 3 && pointY == 4)
+        let image = Image(systemName: "star")
+        #expect(image.symbolRenderingMode(.monochrome) == image)
+        #expect(image.symbolRenderingMode(nil) == image)
+        let backgroundView: some View = Text("Back").background(in: Circle())
+        _ = backgroundView
+        let scaledImageView: some View = Text("Scaled").imageScale(.large)
+        _ = scaledImageView
+        let scheme: PreferredColorSchemeKey.Value = nil
+        #expect(scheme == nil)
+
+        // ProjectionTransform from CATransform3D.
+        var matrix = CATransform3D()
+        matrix.m11 = 2
+        matrix.m14 = 3
+        matrix.m22 = 4
+        matrix.m24 = 5
+        matrix.m41 = 6
+        matrix.m42 = 7
+        matrix.m44 = 8
+        let projection = ProjectionTransform(matrix)
+        #expect(
+            projection.m11 == 2 && projection.m12 == 0 && projection.m13 == 3
+                && projection.m21 == 0 && projection.m22 == 4 && projection.m23 == 5
+                && projection.m31 == 6 && projection.m32 == 7 && projection.m33 == 8)
+        #expect(ProjectionTransform(CATransform3D()).isIdentity)
+
+        // GeometryEffect as a ViewModifier and edges Codable.
+        struct Effect: GeometryEffect {
+            var animatableData: CGFloat = 0
+            func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform() }
+        }
+        let effect = Effect()
+        let _: any ViewModifier = effect
+        let ignored: _IgnoredByLayoutEffect<Effect> = effect.ignoredByLayout()
+        #expect(ignored.animatableData == 0)
+        let horizontalData = try JSONEncoder().encode(HorizontalEdge.leading)
+        let verticalData = try JSONEncoder().encode(VerticalEdge.bottom)
+        #expect(try JSONDecoder().decode(HorizontalEdge.self, from: horizontalData) == .leading)
+        #expect(try JSONDecoder().decode(VerticalEdge.self, from: verticalData) == .bottom)
+
+        // ImageRenderer is Observable.
+        func checkObservable<T: ObservableObject & Observable>(_: T.Type) {}
+        checkObservable(ImageRenderer<Text>.self)
+        let renderer = ImageRenderer(content: Text("Render"))
+        let observable: any Observable = renderer
+        _ = observable
+
+        // LocalizedStringKey interpolation forms.
+        func checkFormatSpecifiable<T: _FormatSpecifiable>(_: T.Type) {}
+        checkFormatSpecifiable(Int.self)
+        checkFormatSpecifiable(Int8.self)
+        checkFormatSpecifiable(Int16.self)
+        checkFormatSpecifiable(Int32.self)
+        checkFormatSpecifiable(Int64.self)
+        checkFormatSpecifiable(UInt.self)
+        checkFormatSpecifiable(UInt8.self)
+        checkFormatSpecifiable(UInt16.self)
+        checkFormatSpecifiable(UInt32.self)
+        checkFormatSpecifiable(UInt64.self)
+        checkFormatSpecifiable(Float.self)
+        checkFormatSpecifiable(Double.self)
+        checkFormatSpecifiable(CGFloat.self)
+        #expect(Int(12345)._arg == 12345 && Int(0)._specifier == "%lld")
+        #expect(Double(1.5)._specifier == "%f")
+        #expect(Text("\(Int8(-7)) \(UInt64(12345))").string == "-7 \(12345.formatted())")
+        #expect(Text("\(Double(1.5)) \(Float(2.5)) \(CGFloat(3.5))").string == "1.500000 2.500000 3.500000")
+        #expect(Text("\(1234, specifier: "%04d")").string == "1234")
+        #expect(Text("\(Substring("sub"))").string == "sub")
+        #expect(Text("\(Text("inner"))").string == "inner")
+        #expect(Text("\(AttributedString("attr"))").string == "attr")
+        let attributed = AttributedString("attr")
+        let attributedSub = attributed[attributed.startIndex..<attributed.endIndex]
+        #expect(Text("\(attributedSub)").string == "attr")
+        #expect(Text("\(Image(systemName: "star"))").string == "star")
+        #expect(Text("\(LocalizedStringResource("resource"))").string == "resource")
+        let date = Date(timeIntervalSince1970: 0)
+        #expect(!Text("\(date...date.addingTimeInterval(3600))").string.isEmpty)
+        #expect(!Text("\(DateInterval(start: date, duration: 60))").string.isEmpty)
+        #expect(Text("\(5, format: AttributedIntFormat())").string == "v5")
+        #expect(Text("\(42, format: .number)").string == "42")
+        let intSource = TimeDataSource<Int>(value: { 7 })
+        #expect(Text("\(intSource, format: StringIntDiscrete())").string == "d7")
+        #expect(Text("\(intSource, format: AttributedIntDiscrete())").string == "ad7")
+
+        // GraphicsContext non-mutating drawing.
+        let immutable = GraphicsContext()
+        let square = Path(CGRect(x: 0, y: 0, width: 10, height: 10))
+        immutable.fill(square, with: .color(.red))
+        immutable.stroke(square, with: .color(.red))
+        immutable.stroke(square, with: .color(.red), style: StrokeStyle(lineWidth: 2))
+        immutable.draw(Image(systemName: "star"), in: CGRect(x: 0, y: 0, width: 5, height: 5))
+        immutable.draw(Image(systemName: "star"), at: .zero)
+        let resolvedImage = immutable.resolve(Image(systemName: "star"))
+        immutable.draw(resolvedImage, in: CGRect(x: 0, y: 0, width: 5, height: 5))
+        immutable.draw(resolvedImage, at: .zero)
+        let symbol = GraphicsContext.ResolvedSymbol(size: CGSize(width: 4, height: 4))
+        immutable.draw(symbol, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        immutable.draw(symbol, at: .zero)
+        immutable.draw(Text("t"), at: .zero)
+        immutable.draw(Text("t"), in: CGRect(x: 0, y: 0, width: 10, height: 10))
+        let resolvedText = immutable.resolve(Text("t"))
+        immutable.draw(resolvedText, at: .zero)
+        immutable.draw(resolvedText, in: CGRect(x: 0, y: 0, width: 10, height: 10))
+        let layout = Text.Layout(text: "hi", width: 80, height: 30)
+        immutable.draw(layout[0])
+        immutable.draw(layout[0][0])
+        immutable.draw(layout[0][0][0..<1])
+        immutable.withCGContext { _ in }
+        immutable.drawLayer { layer in layer.fill(square, with: .color(.blue)) }
+        #expect(immutable.ops.count == 9)
+
+        // SymbolRenderingMode is a struct with static values.
+        let modes: [SymbolRenderingMode] = [.monochrome, .hierarchical, .palette, .multicolor]
+        #expect(modes.map(\.kind) == [0, 1, 2, 3])
+
+        // TimelineView generic constraints and Cadence enum.
+        typealias Cadence = TimelineViewDefaultContext.Cadence
+        #expect(Cadence.live < .seconds && Cadence.seconds < .minutes)
+        #expect(Set([Cadence.live, .seconds, .minutes]).count == 3)
+        #expect(Cadence.live.hashValue == Cadence.live.hashValue)
+        let context = TimelineView<PeriodicTimelineSchedule, Int>.Context()
+        #expect(context.cadence == .live)
+        let timeline = TimelineView(EveryMinuteTimelineSchedule()) { _ in Text("Time") }
+        let _: any View = timeline
+        let drivenTimeline = try Driven(timeline, size: CGSize(width: 80, height: 40))
+        #expect(drivenTimeline.texts.contains("Time"))
+
+        // CoreTransferable representations.
+        func representation<T: Transferable>(_ type: T.Type) -> T.Representation { type.transferRepresentation }
+        _ = representation(Color.self)
+        _ = representation(Image.self)
+        _ = representation(AttributedTextFormatting.Transferable.self)
+        _ = representation(String.self)
+        _ = representation(URL.self)
+        _ = representation(Never.self)
+    }
+
+}
+
+private struct AttributedIntFormat: FormatStyle {
+    typealias FormatInput = Int
+    typealias FormatOutput = AttributedString
+    func format(_ value: Int) -> AttributedString { AttributedString("v\(value)") }
+}
+
+private struct StringIntDiscrete: FormatStyle, DiscreteFormatStyle {
+    typealias FormatInput = Int
+    typealias FormatOutput = String
+    func format(_ value: Int) -> String { "d\(value)" }
+    func input(after value: Int) -> Int? { value + 1 }
+    func input(before value: Int) -> Int? { value - 1 }
+    func discreteInput(after value: Int) -> Int? { value + 1 }
+    func discreteInput(before value: Int) -> Int? { value - 1 }
+}
+
+private struct AttributedIntDiscrete: FormatStyle, DiscreteFormatStyle {
+    typealias FormatInput = Int
+    typealias FormatOutput = AttributedString
+    func format(_ value: Int) -> AttributedString { AttributedString("ad\(value)") }
+    func input(after value: Int) -> Int? { value + 1 }
+    func input(before value: Int) -> Int? { value - 1 }
+    func discreteInput(after value: Int) -> Int? { value + 1 }
+    func discreteInput(before value: Int) -> Int? { value - 1 }
 }
 
 private struct TaggedIndex: Comparable, Hashable, Sendable {
@@ -5181,10 +5484,15 @@ private struct SelectionAttribute: AttributedStringKey {
     func _install(_ target: GestureTarget, _ memory: GestureMemory) { install() }
 }
 
-private struct DragTransfer: Transferable {}
+private struct DragTransfer: Transferable {
+    typealias Representation = _EmptyTransferRepresentation
+    static var transferRepresentation: Representation { _EmptyTransferRepresentation() }
+}
 
 private struct DragItem: Transferable, Identifiable, Hashable {
     let id: Int
+    typealias Representation = _EmptyTransferRepresentation
+    static var transferRepresentation: Representation { _EmptyTransferRepresentation() }
 }
 
 private final class SortableRow: NSObject, Identifiable {

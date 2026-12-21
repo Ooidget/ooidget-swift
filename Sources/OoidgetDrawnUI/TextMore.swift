@@ -41,7 +41,6 @@ public struct _AnyAnimatableData: AdditiveArithmetic, VectorArithmetic, Equatabl
 /// The outline of a text input's border.
 public struct TextInputBorderShape: Animatable, Equatable, InsettableShape, Sendable {
     public typealias AnimatableData = EmptyAnimatableData
-    public typealias InsetShape = TextInputBorderShape
     enum Kind: Equatable { case automatic, roundedRectangle, capsule }
     let kind: Kind
     public var animatableData = EmptyAnimatableData()
@@ -56,7 +55,7 @@ public struct TextInputBorderShape: Animatable, Equatable, InsettableShape, Send
         default: RoundedRectangle(cornerRadius: 6).path(in: rect)
         }
     }
-    public func inset(by amount: CGFloat) -> TextInputBorderShape { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 
 /// A text as a renderer measures it.

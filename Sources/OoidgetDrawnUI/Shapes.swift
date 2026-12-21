@@ -24,7 +24,7 @@ public protocol InsettableShape: Shape {
 }
 
 /// A shape as a view: filled with the style it is given, as large as it is offered.
-public struct _ShapeView<Content: Shape, Style: ShapeStyle>: Primitive {
+public struct _ShapeView<Content: Shape, Style: ShapeStyle>: ShapeView, Primitive {
     public typealias Body = Never
     public var shape: Content
     public var style: Style
@@ -37,9 +37,9 @@ public struct _ShapeView<Content: Shape, Style: ShapeStyle>: Primitive {
     }
     func nodes(_ context: Context) -> [Node] {
         if Style.self == ForegroundStyle.self {
-            return [ShapeNode.filled(shape, nil, context)]
+            return [ShapeNode.filled(shape, nil, context, eoFill: fillStyle.isEOFilled)]
         }
-        return [ShapeNode.filled(shape, AnyShapeStyle(style), context)]
+        return PaintedShape(shape, style: AnyShapeStyle(style), eoFill: fillStyle.isEOFilled).nodes(context)
     }
 }
 
@@ -49,13 +49,13 @@ extension ShapeStyle where Self: View, Self.Body == _ShapeView<Rectangle, Self> 
     }
 }
 
-public struct Rectangle: InsettableShape {
+public struct Rectangle: InsettableShape, RoundedRectangularShape {
     public init() {}
     public var _cornerRadius: CGFloat { 0 }
     public func path(in rect: CGRect) -> Path { Path(rect) }
 }
 
-public struct RoundedRectangle: InsettableShape {
+public struct RoundedRectangle: InsettableShape, RoundedRectangularShape {
     public var cornerSize: CGSize
     public var style: RoundedCornerStyle
     public var _cornerRadius: CGFloat { cornerSize.width }
@@ -71,7 +71,7 @@ public struct RoundedRectangle: InsettableShape {
     public func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerSize: cornerSize, style: style) }
 }
 
-public struct Capsule: InsettableShape {
+public struct Capsule: InsettableShape, RoundedRectangularShape {
     public var style: RoundedCornerStyle
     public init(style: RoundedCornerStyle = .continuous) { self.style = style }
     public var _cornerRadius: CGFloat { 100_000 }
@@ -255,10 +255,37 @@ extension ShapeView where Content: InsettableShape {
     { strokeBorder(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
 }
 
+/// A shape's outline stroked into an outline that can be filled.
+public struct _StrokedShape<S: Shape>: Shape {
+    public var shape: S
+    public var style: StrokeStyle
+    public init(shape: S, style: StrokeStyle) {
+        self.shape = shape
+        self.style = style
+    }
+    public func path(in rect: CGRect) -> Path { shape.path(in: rect).strokedPath(style) }
+    public static var role: ShapeRole { .stroke }
+    public typealias AnimatableData = AnimatablePair<S.AnimatableData, StrokeStyle.AnimatableData>
+    nonisolated public var animatableData: AnimatableData {
+        get { AnimatablePair(shape.animatableData, style.animatableData) }
+        set {
+            shape.animatableData = newValue.first
+            style.animatableData = newValue.second
+        }
+    }
+}
+
 extension Shape {
-    public func fill<S: ShapeStyle>(_ style: S = .foreground, style fillStyle: FillStyle = FillStyle())
-        -> FillShapeView<Self, S, EmptyView>
-    { FillShapeView(shape: self, style: style, fillStyle: fillStyle, background: EmptyView()) }
+    public func fill<S: ShapeStyle>(_ content: S = .foreground, style fillStyle: FillStyle = FillStyle())
+        -> _ShapeView<Self, S>
+    {
+        _ShapeView(shape: self, style: content, fillStyle: fillStyle)
+    }
+    @_disfavoredOverload public func fill<S: ShapeStyle>(_ content: S, style fillStyle: FillStyle = FillStyle())
+        -> some View
+    {
+        _ShapeView(shape: self, style: content, fillStyle: fillStyle)
+    }
     public func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1, antialiased: Bool = true)
         -> StrokeShapeView<Self, S, EmptyView>
     { stroke(style, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
@@ -274,11 +301,11 @@ extension Shape {
     @_disfavoredOverload public func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle) -> some View {
         stroke(content, style: style, antialiased: true)
     }
-    public func stroke(style strokeStyle: StrokeStyle) -> some View {
-        PaintedShape(self, style: nil, stroke: strokeStyle)
+    public func stroke(style strokeStyle: StrokeStyle) -> some Shape {
+        _StrokedShape(shape: self, style: strokeStyle)
     }
-    public func stroke(lineWidth: CGFloat = 1) -> some View {
-        PaintedShape(self, style: nil, stroke: StrokeStyle(lineWidth: lineWidth))
+    public func stroke(lineWidth: CGFloat = 1) -> some Shape {
+        stroke(style: StrokeStyle(lineWidth: lineWidth))
     }
 }
 extension InsettableShape {
@@ -332,12 +359,14 @@ final class ShapeNode: Node {
         self.tint = tint
         self.mover = mover
     }
-    static func filled(_ shape: some Shape, _ style: AnyShapeStyle?, _ context: Context) -> ShapeNode {
+    static func filled(_ shape: some Shape, _ style: AnyShapeStyle?, _ context: Context, eoFill: Bool = false)
+        -> ShapeNode
+    {
         ShapeNode(
             shape: shape, radius: Double(shape._cornerRadius),
             style: style?.painted(context.environment.foreground) ?? context.environment.foreground,
             stroke: nil,
-            inset: false, eoFill: false, tint: context.environment.tint, mover: context.mover("shape"))
+            inset: false, eoFill: eoFill, tint: context.environment.tint, mover: context.mover("shape"))
     }
     // (a shape's ideal size, where nothing is offered, is ten points)
     override func measured(_ proposal: Proposal, _ measure: TextMeasuring) -> CGSize {

@@ -11,7 +11,14 @@ extension UnitPoint {
 
 public enum Visibility: Equatable, Hashable, Sendable { case automatic, visible, hidden }
 
-public enum SymbolRenderingMode: Sendable { case monochrome, hierarchical, palette, multicolor }
+public struct SymbolRenderingMode: Sendable {
+    let kind: Int
+    init(_ kind: Int) { self.kind = kind }
+    public static let monochrome = SymbolRenderingMode(0)
+    public static let hierarchical = SymbolRenderingMode(1)
+    public static let palette = SymbolRenderingMode(2)
+    public static let multicolor = SymbolRenderingMode(3)
+}
 
 /// What a symbol does as it shows: nothing is animated.
 public struct SymbolEffect: Sendable {

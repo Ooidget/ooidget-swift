@@ -139,10 +139,10 @@ extension ShapeStyle where Self == HierarchicalShapeStyle {
 extension UnitPoint: Animatable, Codable, Equatable, Hashable {
     public typealias AnimatableData = AnimatablePair<CGFloat, CGFloat>
     public var animatableData: AnimatableData {
-        get { AnimatablePair(CGFloat(x), CGFloat(y)) }
+        get { AnimatablePair(x, y) }
         set {
-            x = Double(newValue.first)
-            y = Double(newValue.second)
+            x = newValue.first
+            y = newValue.second
         }
     }
     public static func == (a: UnitPoint, b: UnitPoint) -> Bool { a.x == b.x && a.y == b.y }

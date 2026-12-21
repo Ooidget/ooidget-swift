@@ -66,6 +66,15 @@ extension Shape {
     public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
         CGSize(width: proposal.width ?? 10, height: proposal.height ?? 10)
     }
+    public func offset(_ offset: CGSize) -> OffsetShape<Self> {
+        OffsetShape(shape: self, offset: offset)
+    }
+    public func offset(_ offset: CGPoint) -> OffsetShape<Self> {
+        OffsetShape(shape: self, offset: CGSize(width: offset.x, height: offset.y))
+    }
+    public func offset(x: CGFloat = 0, y: CGFloat = 0) -> OffsetShape<Self> {
+        OffsetShape(shape: self, offset: CGSize(width: x, height: y))
+    }
     public func rotation(_ angle: Angle, anchor: UnitPoint = .center) -> RotatedShape<Self> {
         RotatedShape(shape: self, angle: angle, anchor: anchor)
     }
@@ -88,7 +97,9 @@ extension Shape {
     public func subtracting<S: Shape>(_ other: S, eoFill: Bool = false) -> some Shape { AnyShape(self) }
     public func symmetricDifference<S: Shape>(_ other: S, eoFill: Bool = false) -> some Shape { AnyShape(self) }
     public func union<S: Shape>(_ other: S, eoFill: Bool = false) -> some Shape { AnyShape(self) }
-    public func fill(style: FillStyle = FillStyle()) -> some View { fill(ForegroundStyle(), style: style) }
+    public func fill(style fillStyle: FillStyle = FillStyle()) -> some View {
+        _ShapeView(shape: self, style: ForegroundStyle(), fillStyle: fillStyle)
+    }
 }
 extension Shape where Self == Capsule {
     public static func capsule(style: RoundedCornerStyle) -> Self { Capsule(style: style) }
@@ -176,7 +187,7 @@ extension Path: Animatable {
         get { EmptyAnimatableData() }
         set {}
     }
-    public var description: String { "Path" }
+    nonisolated public var description: String { "Path" }
     public func normalized(eoFill: Bool = false) -> Path { self }
     public func intersection(_ other: Path, eoFill: Bool = false) -> Path { self }
     public func lineIntersection(_ other: Path, eoFill: Bool = false) -> Path { self }

@@ -139,7 +139,7 @@ extension View {
     ) -> some View {
         confirmationDialog(title, isPresented: isPresented, actions: actions) { EmptyView() }
     }
-    public func lineLimit(_ limit: Int?, reservesSpace: Bool) -> some View { lineLimit(limit) }
+    public func lineLimit(_ limit: Int, reservesSpace: Bool) -> some View { lineLimit(limit) }
     public func lineLimit(_ limits: ClosedRange<Int>, reservesSpace: Bool) -> some View { lineLimit(limits.upperBound) }
 }
 

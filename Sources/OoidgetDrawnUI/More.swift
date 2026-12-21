@@ -142,7 +142,7 @@ extension View {
     public func border<S: ShapeStyle>(_ content: S, width: CGFloat = 1) -> some View {
         overlay { Rectangle().strokeBorder(content, lineWidth: width) }
     }
-    public func imageScale(_ scale: ImageScale) -> some View { environment(changing: { _ in }) }
+    public func imageScale(_ scale: Image.Scale) -> some View { environment(changing: { _ in }) }
     public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier())
     }
@@ -182,11 +182,11 @@ extension View {
         }
     }
 }
-public enum VerticalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+public enum VerticalEdge: Int8, CaseIterable, Codable, Equatable, Hashable, RawRepresentable, Sendable {
     case top = 0
     case bottom = 1
 }
-public enum HorizontalEdge: Int8, CaseIterable, Equatable, Hashable, RawRepresentable, Sendable {
+public enum HorizontalEdge: Int8, CaseIterable, Codable, Equatable, Hashable, RawRepresentable, Sendable {
     case leading = 0
     case trailing = 1
     public struct Set: OptionSet, Hashable, Sendable {

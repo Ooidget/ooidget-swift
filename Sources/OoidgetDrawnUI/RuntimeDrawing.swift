@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Observation
 import OoidgetAppKit
 import OoidgetCoreGraphics
 
@@ -88,7 +89,7 @@ extension View {
 }
 
 /// Renders a view to an image, on the main actor.
-nonisolated public final class ImageRenderer<Content: View>: ObservableObject {
+nonisolated public final class ImageRenderer<Content: View>: ObservableObject, Observable {
     public typealias ObjectWillChangePublisher = PassthroughSubject<Void, Never>
     public let objectWillChange = PassthroughSubject<Void, Never>()
     public var content: Content

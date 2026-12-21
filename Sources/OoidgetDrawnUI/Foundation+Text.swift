@@ -53,10 +53,10 @@ extension AttributeScopes {
         {
             public typealias Value = Color
             public static let name = "SwiftUI.BackgroundColor"
-            public static func decode(from decoder: Decoder) throws -> Color {
+            public static func decode(from decoder: Decoder) throws -> Value {
                 throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "a colour is not decoded"))
             }
-            public static func encode(_ value: Color, to encoder: Encoder) throws {
+            public static func encode(_ value: Value, to encoder: Encoder) throws {
                 var single = encoder.singleValueContainer()
                 try single.encode("\(value)")
             }
@@ -67,10 +67,10 @@ extension AttributeScopes {
         {
             public typealias Value = Color
             public static let name = "SwiftUI.ForegroundColor"
-            public static func decode(from decoder: Decoder) throws -> Color {
+            public static func decode(from decoder: Decoder) throws -> Value {
                 throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "a colour is not decoded"))
             }
-            public static func encode(_ value: Color, to encoder: Encoder) throws {
+            public static func encode(_ value: Value, to encoder: Encoder) throws {
                 var single = encoder.singleValueContainer()
                 try single.encode("\(value)")
             }
@@ -99,20 +99,29 @@ extension AttributeScopes {
             }
         }
         public typealias KerningKey = KerningAttribute
-        public enum BaselineOffsetAttribute: AttributedStringKey {
+        public enum BaselineOffsetAttribute: AttributedStringKey, DecodableAttributedStringKey,
+            EncodableAttributedStringKey
+        {
             public typealias Value = CGFloat
             public static let name = "SwiftUI.BaselineOffset"
+            public static func decode(from decoder: Decoder) throws -> BaselineOffsetAttribute.Value {
+                try decoder.singleValueContainer().decode(CGFloat.self)
+            }
+            public static func encode(_ value: BaselineOffsetAttribute.Value, to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                try single.encode(value)
+            }
         }
         public enum StrikethroughStyleAttribute: AttributedStringKey,
             DecodableAttributedStringKey, EncodableAttributedStringKey
         {
             public typealias Value = Text.LineStyle
             public static let name = "SwiftUI.StrikethroughStyle"
-            public static func decode(from decoder: Decoder) throws -> Text.LineStyle {
+            public static func decode(from decoder: Decoder) throws -> Value {
                 throw DecodingError.dataCorrupted(
                     .init(codingPath: [], debugDescription: "a line style is not decoded"))
             }
-            public static func encode(_ value: Text.LineStyle, to encoder: Encoder) throws {
+            public static func encode(_ value: Value, to encoder: Encoder) throws {
                 var single = encoder.singleValueContainer()
                 try single.encode(value.pattern.kind)
             }
@@ -122,11 +131,11 @@ extension AttributeScopes {
         {
             public typealias Value = Text.LineStyle
             public static let name = "SwiftUI.UnderlineStyle"
-            public static func decode(from decoder: Decoder) throws -> Text.LineStyle {
+            public static func decode(from decoder: Decoder) throws -> Value {
                 throw DecodingError.dataCorrupted(
                     .init(codingPath: [], debugDescription: "a line style is not decoded"))
             }
-            public static func encode(_ value: Text.LineStyle, to encoder: Encoder) throws {
+            public static func encode(_ value: Value, to encoder: Encoder) throws {
                 var single = encoder.singleValueContainer()
                 try single.encode(value.pattern.kind)
             }

@@ -172,13 +172,21 @@ extension RoundedRectangularShape {
 }
 
 /// A shape turned around an anchor.
-public struct RotatedShape<Content: Shape>: Animatable, InsettableShape, Sendable {
-    public typealias AnimatableData = EmptyAnimatableData
-    public typealias InsetShape = RotatedShape<Content>
+public struct RotatedShape<Content: Shape>: Animatable, Shape, Sendable {
+    public typealias AnimatableData = AnimatablePair<
+        Content.AnimatableData, AnimatablePair<Angle.AnimatableData, UnitPoint.AnimatableData>
+    >
     public var shape: Content
     public var angle: Angle
     public var anchor: UnitPoint
-    public var animatableData = EmptyAnimatableData()
+    nonisolated public var animatableData: AnimatableData {
+        get { AnimatablePair(shape.animatableData, AnimatablePair(angle.animatableData, anchor.animatableData)) }
+        set {
+            shape.animatableData = newValue.first
+            angle.animatableData = newValue.second.first
+            anchor.animatableData = newValue.second.second
+        }
+    }
     public static var role: ShapeRole { .fill }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
     public var _cornerRadius: CGFloat { -1 }
@@ -195,16 +203,26 @@ public struct RotatedShape<Content: Shape>: Animatable, InsettableShape, Sendabl
             .concatenating(CGAffineTransform(translationX: -point.x, y: -point.y))
         return shape.path(in: rect).applying(turn)
     }
-    public func inset(by amount: CGFloat) -> RotatedShape<Content> { self }
+}
+extension RotatedShape: InsettableShape where Content: InsettableShape {
+    public func inset(by amount: CGFloat) -> RotatedShape<Content.InsetShape> {
+        RotatedShape<Content.InsetShape>(shape: shape.inset(by: amount), angle: angle, anchor: anchor)
+    }
+    public typealias InsetShape = RotatedShape<Content.InsetShape>
 }
 
 /// A shape moved by an offset.
-public struct OffsetShape<Content: Shape>: Animatable, InsettableShape, Sendable {
-    public typealias AnimatableData = EmptyAnimatableData
-    public typealias InsetShape = OffsetShape<Content>
+public struct OffsetShape<Content: Shape>: Animatable, Shape, Sendable {
+    public typealias AnimatableData = AnimatablePair<Content.AnimatableData, CGSize.AnimatableData>
     public var shape: Content
     public var offset: CGSize
-    public var animatableData = EmptyAnimatableData()
+    nonisolated public var animatableData: AnimatableData {
+        get { AnimatablePair(shape.animatableData, offset.animatableData) }
+        set {
+            shape.animatableData = newValue.first
+            offset.animatableData = newValue.second
+        }
+    }
     public static var role: ShapeRole { .fill }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
     public var _cornerRadius: CGFloat { -1 }
@@ -216,16 +234,33 @@ public struct OffsetShape<Content: Shape>: Animatable, InsettableShape, Sendable
     public func path(in rect: CGRect) -> Path {
         shape.path(in: rect).applying(CGAffineTransform(translationX: offset.width, y: offset.height))
     }
-    public func inset(by amount: CGFloat) -> OffsetShape<Content> { self }
+}
+extension OffsetShape: InsettableShape where Content: InsettableShape {
+    public func inset(by amount: CGFloat) -> OffsetShape<Content.InsetShape> {
+        OffsetShape<Content.InsetShape>(shape: shape.inset(by: amount), offset: offset)
+    }
+    public typealias InsetShape = OffsetShape<Content.InsetShape>
 }
 
 /// A shape scaled about an anchor.
 public struct ScaledShape<Content: Shape>: Animatable, Shape, Sendable {
-    public typealias AnimatableData = EmptyAnimatableData
+    public typealias AnimatableData = AnimatablePair<
+        Content.AnimatableData, AnimatablePair<CGSize.AnimatableData, UnitPoint.AnimatableData>
+    >
     public var shape: Content
     public var scale: CGSize
     public var anchor: UnitPoint
-    public var animatableData = EmptyAnimatableData()
+    nonisolated public var animatableData: AnimatableData {
+        get {
+            AnimatablePair(
+                shape.animatableData, AnimatablePair(scale.animatableData, anchor.animatableData))
+        }
+        set {
+            shape.animatableData = newValue.first
+            scale.animatableData = newValue.second.first
+            anchor.animatableData = newValue.second.second
+        }
+    }
     public static var role: ShapeRole { .fill }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
     public var _cornerRadius: CGFloat { -1 }
@@ -246,10 +281,13 @@ public struct ScaledShape<Content: Shape>: Animatable, Shape, Sendable {
 
 /// A shape transformed by an affine transform.
 public struct TransformedShape<Content: Shape>: Animatable, Shape, Sendable {
-    public typealias AnimatableData = EmptyAnimatableData
+    public typealias AnimatableData = Content.AnimatableData
     public var shape: Content
     public var transform: CGAffineTransform
-    public var animatableData = EmptyAnimatableData()
+    nonisolated public var animatableData: AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
     public static var role: ShapeRole { .fill }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
     public var _cornerRadius: CGFloat { -1 }
@@ -263,9 +301,12 @@ public struct TransformedShape<Content: Shape>: Animatable, Shape, Sendable {
 
 /// A type-erased shape.
 public struct AnyShape: Animatable, Shape, Sendable {
-    public typealias AnimatableData = EmptyAnimatableData
+    public typealias AnimatableData = _AnyAnimatableData
     let pathBuilder: @Sendable (CGRect) -> Path
-    public var animatableData = EmptyAnimatableData()
+    nonisolated public var animatableData: AnimatableData {
+        get { _AnyAnimatableData() }
+        set {}
+    }
     public var _cornerRadius: CGFloat { -1 }
     public var _continuousCorners: Bool { false }
     public init<S: Shape>(_ shape: S) { pathBuilder = { shape.path(in: $0) } }
@@ -356,13 +397,12 @@ public struct ConcentricRectangle: Animatable, Shape, Sendable {
 /// A shape that matches the rounded corner of its container.
 public struct ContainerRelativeShape: Animatable, InsettableShape, Sendable {
     public typealias AnimatableData = EmptyAnimatableData
-    public typealias InsetShape = ContainerRelativeShape
     public var animatableData = EmptyAnimatableData()
     public var _cornerRadius: CGFloat { 8 }
     public var _continuousCorners: Bool { true }
     public init() {}
     public func path(in rect: CGRect) -> Path { RoundedRectangle(cornerRadius: 8).path(in: rect) }
-    public func inset(by amount: CGFloat) -> ContainerRelativeShape { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 
 /// How a shape paints.

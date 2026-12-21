@@ -45,7 +45,6 @@ extension AttributedTextFormatting {
             _ = environment
             self.text = text
         }
-        public typealias Representation = _AttributedTextTransferRepresentation
         public static var transferRepresentation: some CoreTransferable.TransferRepresentation {
             _AttributedTextTransferRepresentation()
         }
@@ -76,10 +75,9 @@ extension AttributedTextFormatting {
     }
 
     /// Combines formatting definitions into a body.
-    @resultBuilder public struct DefinitionBuilder<Scope: AttributeScope> {
-        public static func buildBlock() -> EmptyDefinition<Scope> { EmptyDefinition() }
-        public static func buildBlock<T: AttributedTextFormattingDefinition>(_ definition: T) -> T
-        where T.Scope == Scope {
+    @resultBuilder public struct DefinitionBuilder<Scope> {
+        public static func buildBlock<S: AttributeScope>() -> EmptyDefinition<S> { EmptyDefinition() }
+        public static func buildBlock<T: AttributedTextFormattingDefinition>(_ definition: T) -> T {
             definition
         }
         public static func buildBlock<
@@ -126,6 +124,9 @@ extension AttributedTextFormatting {
                 K: AttributedStringKey,
                 K.Value: Sendable
             {
+                get { nil }
+            }
+            public subscript(dynamicMember keyPath: KeyPath<Subscope, Attribute>) -> Attribute.Value? {
                 get { nil }
                 set {}
             }

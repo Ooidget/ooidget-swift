@@ -108,15 +108,19 @@ public struct AnimationTimelineSchedule: TimelineSchedule {
 }
 
 /// The context a timeline view's content is made in: the date, and how fast it is going.
-public struct TimelineView<Schedule: TimelineSchedule, Content: View>: Primitive {
+public struct TimelineView<Schedule: TimelineSchedule, Content> {
     /// How often the content is made again.
     public struct Context {
-        public struct Cadence: Hashable, Comparable, Sendable {
-            let rank: Int
-            public static var live: Cadence { Cadence(rank: 0) }
-            public static var seconds: Cadence { Cadence(rank: 1) }
-            public static var minutes: Cadence { Cadence(rank: 2) }
-            public static func < (a: Cadence, b: Cadence) -> Bool { a.rank < b.rank }
+        public enum Cadence: Hashable, Comparable, Sendable {
+            case live
+            case seconds
+            case minutes
+            public static func < (a: Cadence, b: Cadence) -> Bool {
+                switch (a, b) {
+                case (.live, .seconds), (.live, .minutes), (.seconds, .minutes): return true
+                default: return false
+                }
+            }
         }
         public var date: Date
         public var cadence: Cadence
@@ -127,7 +131,8 @@ public struct TimelineView<Schedule: TimelineSchedule, Content: View>: Primitive
     }
     let schedule: Schedule
     let content: (Context) -> Content
-
+}
+extension TimelineView where Content: View {
     public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) {
         self.schedule = schedule
         self.content = content
@@ -137,9 +142,18 @@ public struct TimelineView<Schedule: TimelineSchedule, Content: View>: Primitive
     ) {
         self.schedule = schedule
         self.content = { context in
-            content(TimelineViewDefaultContext(date: context.date, cadence: .init(rank: context.cadence.rank)))
+            let cadence: TimelineViewDefaultContext.Cadence =
+                switch context.cadence {
+                case .live: .live
+                case .seconds: .seconds
+                case .minutes: .minutes
+                }
+            return content(TimelineViewDefaultContext(date: context.date, cadence: cadence))
         }
     }
+}
+extension TimelineView: View, Primitive where Content: View {
+    public typealias Body = Never
     func nodes(_ context: OoidgetDrawnUI.Context) -> [Node] {
         // (the date is the moment it is drawn: nothing ticks here)
         let here = TimelineView<Schedule, Content>.Context(date: Date(), cadence: .live)

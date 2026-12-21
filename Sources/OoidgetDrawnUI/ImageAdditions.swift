@@ -24,6 +24,7 @@ extension Image {
         isResizable = false
     }
     public func symbolColorRenderingMode(_ mode: SymbolColorRenderingMode?) -> Image { self }
+    public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { self }
     public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> Image { self }
     nonisolated public static func == (a: Image, b: Image) -> Bool {
         a.symbol == b.symbol && a.picture?.size == b.picture?.size && a.isResizable == b.isResizable

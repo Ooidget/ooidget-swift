@@ -594,6 +594,12 @@ public struct TextEditor: NSViewRepresentable {
     let text: Binding<String>
     public init(text: Binding<String>) { self.text = text }
     public init(text: Binding<String>, selection: Binding<TextSelection?>) { self.init(text: text) }
+    public init(text: Binding<AttributedString>, selection: Binding<AttributedTextSelection>? = nil) {
+        self.init(
+            text: Binding(
+                get: { String(text.wrappedValue.characters) },
+                set: { text.wrappedValue = AttributedString($0) }))
+    }
 
     @MainActor public final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
@@ -847,7 +853,14 @@ public struct TextEditor: NSViewRepresentable {
         var opacity: Double
         var clip: Path?
     }
-    var ops: [Operation] = []
+    private final class OperationStore {
+        var ops: [Operation] = []
+    }
+    private let store = OperationStore()
+    var ops: [Operation] {
+        get { store.ops }
+        nonmutating set { store.ops = newValue }
+    }
     public var blendMode: BlendMode = .normal
     public var opacity: Double = 1
     public var transform: CGAffineTransform = .identity
@@ -879,17 +892,17 @@ public struct TextEditor: NSViewRepresentable {
     }
     private func placed(_ path: Path) -> Path { path.applying(transform) }
     private func point(_ point: CGPoint) -> CGPoint { point.applying(transform) }
-    private mutating func append(_ kind: Operation.Kind) {
-        ops.append(Operation(kind: kind, opacity: opacity, clip: activeClip))
+    private func append(_ kind: Operation.Kind) {
+        store.ops.append(Operation(kind: kind, opacity: opacity, clip: activeClip))
     }
 
-    public mutating func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
+    public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
         append(.fill(placed(path), shading, style))
     }
-    public mutating func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
+    public func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
         append(.stroke(placed(path), shading, style))
     }
-    public mutating func stroke(_ path: Path, with shading: Shading, lineWidth: CGFloat = 1) {
+    public func stroke(_ path: Path, with shading: Shading, lineWidth: CGFloat = 1) {
         stroke(path, with: shading, style: StrokeStyle(lineWidth: lineWidth))
     }
     public mutating func clip(to path: Path, style: FillStyle = FillStyle(), options: ClipOptions = .init()) {
@@ -917,17 +930,17 @@ public struct TextEditor: NSViewRepresentable {
     ) throws {
         var layer = subcontext(multiplyingOpacity: opacity)
         try content(&layer)
-        ops += layer.ops
+        store.ops += layer.ops
     }
-    public mutating func drawLayer(content: (inout GraphicsContext) throws -> Void) throws {
+    public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows {
         var layer = subcontext()
         try content(&layer)
-        ops += layer.ops
+        store.ops += layer.ops
     }
     public mutating func addFilter(_ filter: Filter, options: FilterOptions = .init()) {
         filters.append((filter, options))
     }
-    public mutating func withCGContext(content: (CGContext) throws -> Void) throws {
+    public func withCGContext(content: (CGContext) throws -> Void) rethrows {
         try content(CGContext())
     }
 
@@ -942,56 +955,56 @@ public struct TextEditor: NSViewRepresentable {
     }
     public func resolveSymbol<T: Hashable>(id: T) -> ResolvedSymbol? { nil }
 
-    public mutating func draw(
+    public func draw(
         _ image: Image, in rect: CGRect, style: FillStyle = FillStyle()
     ) {
         _ = style
     }
-    public mutating func draw(
+    public func draw(
         _ image: ResolvedImage, in rect: CGRect, style: FillStyle = FillStyle()
     ) {
         _ = style
     }
-    public mutating func draw(_ image: Image, at point: CGPoint, anchor: UnitPoint = .center) {
+    public func draw(_ image: Image, at point: CGPoint, anchor: UnitPoint = .center) {
         let resolved = resolve(image)
         draw(resolved, at: point, anchor: anchor)
     }
-    public mutating func draw(_ image: ResolvedImage, at point: CGPoint, anchor: UnitPoint = .center) {
+    public func draw(_ image: ResolvedImage, at point: CGPoint, anchor: UnitPoint = .center) {
         _ = (point, anchor)
     }
-    public mutating func draw(_ symbol: ResolvedSymbol, in rect: CGRect) { _ = rect }
-    public mutating func draw(_ symbol: ResolvedSymbol, at point: CGPoint, anchor: UnitPoint = .center) {
+    public func draw(_ symbol: ResolvedSymbol, in rect: CGRect) { _ = rect }
+    public func draw(_ symbol: ResolvedSymbol, at point: CGPoint, anchor: UnitPoint = .center) {
         _ = (point, anchor)
     }
-    public func draw(_ text: ResolvedText, at point: CGPoint, anchor: UnitPoint = .center) {
-        _ = (text, point, anchor)
-    }
-    public mutating func draw(_ text: Text, at point: CGPoint, anchor: UnitPoint = .center) {
+    public func draw(_ text: Text, at point: CGPoint, anchor: UnitPoint = .center) {
         let resolved = resolve(text)
         let size = resolved.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
         let origin = CGPoint(
             x: point.x - anchor.x * size.width, y: point.y - anchor.y * size.height)
         append(.text(resolved.string, self.point(origin), resolved.font, resolved.shading))
     }
-    public mutating func draw(_ text: Text, in rect: CGRect) {
+    public func draw(_ text: ResolvedText, at point: CGPoint, anchor: UnitPoint = .center) {
+        _ = (text, point, anchor)
+    }
+    public func draw(_ text: Text, in rect: CGRect) {
         let resolved = resolve(text)
         append(.text(resolved.string, self.point(rect.origin), resolved.font, resolved.shading))
     }
     public func draw(_ text: ResolvedText, in rect: CGRect) {
         _ = (text, rect)
     }
-    public mutating func draw(_ line: Text.Layout.Line, options: Text.Layout.DrawingOptions = .init()) {
+    public func draw(_ line: Text.Layout.Line, options: Text.Layout.DrawingOptions = .init()) {
         let words = line.runs.map(\.text).joined()
         let origin = CGPoint(
             x: line.origin.x, y: line.origin.y - line.typographicBounds.ascent)
         append(.text(words, self.point(origin), .standard, .color(environment.foreground?._color ?? .primary)))
     }
-    public mutating func draw(_ run: Text.Layout.Run, options: Text.Layout.DrawingOptions = .init()) {
+    public func draw(_ run: Text.Layout.Run, options: Text.Layout.DrawingOptions = .init()) {
         let origin = CGPoint(
             x: run.typographicBounds.origin.x, y: run.typographicBounds.origin.y - run.typographicBounds.ascent)
         append(.text(run.text, self.point(origin), .standard, .color(environment.foreground?._color ?? .primary)))
     }
-    public mutating func draw(_ slice: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = .init()) {
+    public func draw(_ slice: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = .init()) {
         let chars = Array(slice.run.text)
         let low = max(0, min(chars.count, slice.indices.lowerBound))
         let high = max(low, min(chars.count, slice.indices.upperBound))

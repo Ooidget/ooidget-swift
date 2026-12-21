@@ -171,9 +171,16 @@ public struct Text: Primitive, Equatable {
     }
 
     let spans: [Span]
+    let foregroundStyle: AnyShapeStyle?
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ string: S) { spans = [Span(text: String(string))] }
-    public init(verbatim string: String) { spans = [Span(text: string)] }
+    public init<S: StringProtocol>(_ string: S) {
+        spans = [Span(text: String(string))]
+        foregroundStyle = nil
+    }
+    public init(verbatim string: String) {
+        spans = [Span(text: string)]
+        foregroundStyle = nil
+    }
     // (an AttributedString can be a literal too: one in quotes is a key, with its Markdown)
     @_disfavoredOverload
     public init(_ styled: AttributedString) {
@@ -188,9 +195,13 @@ public struct Text: Primitive, Equatable {
                 kerning: run[AttributeScopes.SwiftUIAttributes.KerningKey.self],
                 strikethrough: intent.contains(.strikethrough) ? Line() : nil)
         }
+        foregroundStyle = nil
     }
 
-    init(spans: [Span]) { self.spans = spans }
+    init(spans: [Span], foregroundStyle: AnyShapeStyle? = nil) {
+        self.spans = spans
+        self.foregroundStyle = foregroundStyle
+    }
 
     /// Room added after every character; where both are set, tracking counts and kerning does not, as in SwiftUI.
     public func tracking(_ tracking: CGFloat) -> Text { changed { $0.tracking = $0.tracking ?? tracking } }
@@ -240,7 +251,12 @@ public struct Text: Primitive, Equatable {
     public func textVariant<T: TextVariantPreference>(_ variant: T) -> some View { self }
     nonisolated public static func == (a: Text, b: Text) -> Bool { a.spans == b.spans }
     public func foregroundColor(_ color: Color?) -> Text { changed { $0.color = $0.color ?? color } }
-    public static func + (a: Text, b: Text) -> Text { Text(spans: a.spans + b.spans) }
+    public func foregroundStyle<S: ShapeStyle>(_ style: S) -> Text {
+        Text(spans: spans, foregroundStyle: AnyShapeStyle(style))
+    }
+    public static func + (a: Text, b: Text) -> Text {
+        Text(spans: a.spans + b.spans, foregroundStyle: a.foregroundStyle ?? b.foregroundStyle)
+    }
 
     private func changed(_ change: (inout Span) -> Void) -> Text {
         Text(
@@ -248,7 +264,7 @@ public struct Text: Primitive, Equatable {
                 var span = $0
                 change(&span)
                 return span
-            })
+            }, foregroundStyle: foregroundStyle)
     }
 
     var string: String { spans.map(\.text).joined() }
@@ -256,7 +272,11 @@ public struct Text: Primitive, Equatable {
     func nodes(_ context: Context) -> [Node] {
         let environment = context.environment
         // (among a menu's contents, words are a choice's name)
-        return [TextNode(spans: spans, environment: environment, mover: context.mover("text"))]
+        return [
+            TextNode(
+                spans: spans, environment: environment, mover: context.mover("text"),
+                foregroundStyle: foregroundStyle)
+        ]
     }
 }
 
@@ -298,8 +318,15 @@ final class TextNode: Node {
 
     /// What a change of its colour goes by.
     private let mover: Mover?
+    /// The style this text was given itself, over the environment's.
+    private let foregroundStyle: AnyShapeStyle?
 
-    init(spans: [Span], environment: EnvironmentValues, mover: Mover? = nil) {
+    private var foreground: AnyShapeStyle? { foregroundStyle ?? environment.foreground }
+
+    init(
+        spans: [Span], environment: EnvironmentValues, mover: Mover? = nil,
+        foregroundStyle: AnyShapeStyle? = nil
+    ) {
         self.spans =
             environment.textCase.map { written in
                 spans.map {
@@ -310,6 +337,7 @@ final class TextNode: Node {
             } ?? spans
         self.environment = environment
         self.mover = mover
+        self.foregroundStyle = foregroundStyle
     }
 
     /// What its faces are scaled by while its lines are tried (`minimumScaleFactor`).
@@ -590,7 +618,7 @@ final class TextNode: Node {
     override func place(_ rect: CGRect, _ canvas: inout PaintCanvas) {
         // (a gradient runs over the box of all the lines, seen where the words are. A run in a colour of its own has no part
         //  in it: a text that holds one is set in the gradient's first colour)
-        guard let style = environment.foreground, style._gradient != nil, canvas.emphasis == nil,
+        guard let style = foreground, style._gradient != nil, canvas.emphasis == nil,
             spans.allSatisfy({ $0.color == nil && $0.link == nil && $0.background == nil })
         else { return placeWords(rect, nil, &canvas) }
         let box = mover?.frame(rect) ?? rect
@@ -613,7 +641,7 @@ final class TextNode: Node {
         guard !canvas.isOutOfSight(rect) else { return }
         let broken = broken(width, height, canvas.measure)
         let lines = broken.lines
-        let base = ink ?? environment.foreground?._color ?? .primary
+        let base = ink ?? foreground?._color ?? .primary
         // (one thing, however many lines and runs: none casts a shadow on another)
         canvas.painter.beginItem(
             apart: !lines.joined().contains { $0.span.background != nil || Self.hasEmoji($0.text) })

@@ -72,7 +72,7 @@ extension RectangleCornerRadii: Animatable {
 }
 extension RoundedRectangle: Animatable {
     public typealias AnimatableData = CGSize.AnimatableData
-    nonisolated public var animatableData: AnimatableData {
+    nonisolated public var animatableData: CGSize.AnimatableData {
         get { cornerSize.animatableData }
         set {
             self = RoundedRectangle(cornerSize: CGSize(width: newValue.first, height: newValue.second), style: style)
@@ -81,7 +81,7 @@ extension RoundedRectangle: Animatable {
 }
 extension UnevenRoundedRectangle: Animatable {
     public typealias AnimatableData = RectangleCornerRadii.AnimatableData
-    nonisolated public var animatableData: AnimatableData {
+    nonisolated public var animatableData: RectangleCornerRadii.AnimatableData {
         get { cornerRadii.animatableData }
         set {
             var radii = cornerRadii
@@ -93,41 +93,35 @@ extension UnevenRoundedRectangle: Animatable {
 
 extension Capsule {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
-    public typealias InsetShape = Capsule
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> Capsule { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 extension Circle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
-    public typealias InsetShape = Circle
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> Circle { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 extension Ellipse {
-    public typealias InsetShape = Ellipse
     public typealias AnimatableData = EmptyAnimatableData
-    public func inset(by amount: CGFloat) -> Ellipse { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 extension Rectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
-    public typealias InsetShape = Rectangle
     public typealias AnimatableData = EmptyAnimatableData
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> Rectangle { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 extension RoundedRectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
-    public typealias InsetShape = RoundedRectangle
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> RoundedRectangle { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 extension UnevenRoundedRectangle {
     public struct Corners: Equatable, Hashable, Sendable { public init() {} }
-    public typealias InsetShape = UnevenRoundedRectangle
     public func corners(in size: CGSize?) -> Corners? { nil }
-    public func inset(by amount: CGFloat) -> UnevenRoundedRectangle { self }
+    public func inset(by amount: CGFloat) -> some InsettableShape { self }
 }
 
 extension ShapeStyle {
@@ -171,15 +165,16 @@ extension Group {
 public struct _IgnoredByLayoutEffect<Content: GeometryEffect>: GeometryEffect {
     public typealias AnimatableData = Content.AnimatableData
     public var content: Content
-    public var animatableData: Content.AnimatableData {
+    nonisolated public var animatableData: Content.AnimatableData {
         get { content.animatableData }
         set { content.animatableData = newValue }
     }
     public init(_ content: Content) { self.content = content }
 }
 extension GeometryEffect {
-    public func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform() }
-    public func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(self) }
+    public typealias Body = Never
+    nonisolated public func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform() }
+    nonisolated public func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(self) }
 }
 
 extension HorizontalEdge.Set {
@@ -202,12 +197,10 @@ extension VerticalEdge.Set {
 public struct _ColorTransferRepresentation: TransferRepresentation { public init() {} }
 public struct _ImageTransferRepresentation: TransferRepresentation { public init() {} }
 extension Color: Transferable {
-    public typealias Representation = _ColorTransferRepresentation
     public static var transferRepresentation: some TransferRepresentation { _ColorTransferRepresentation() }
 }
 extension Image: Transferable {
-    public typealias Representation = _ImageTransferRepresentation
-    public static var transferRepresentation: some TransferRepresentation { _ImageTransferRepresentation() }
+    nonisolated public static var transferRepresentation: some TransferRepresentation { _ImageTransferRepresentation() }
 }
 extension Image {
     public init(_ resource: ImageResource) { self.init(systemName: resource.name) }
@@ -235,8 +228,8 @@ extension OverlayArrangementViewStyle {
 
 public struct PreferredColorSchemeKey: PreferenceKey {
     public typealias Value = ColorScheme?
-    public static var defaultValue: ColorScheme? { nil }
-    public static func reduce(value: inout ColorScheme?, nextValue: () -> ColorScheme?) {
+    public static var defaultValue: Value { nil }
+    public static func reduce(value: inout Value, nextValue: () -> Value) {
         if let next = nextValue() { value = next }
     }
 }

@@ -10,7 +10,7 @@ public struct EmptyVisualEffect: VisualEffect, Sendable {
     public init() {}
 }
 /// An effect that transforms how a view is drawn.
-public protocol GeometryEffect: Animatable {}
+nonisolated public protocol GeometryEffect: Animatable, ViewModifier where Self.Body == Never {}
 
 extension View {
     public func allowedDynamicRange(_ range: Image.DynamicRange?) -> some View { environment(changing: { _ in }) }
@@ -30,6 +30,9 @@ extension View {
         background(style)
     }
     public func background<S: Shape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View {
+        background(Color.clear, in: shape, fillStyle: fillStyle)
+    }
+    public func background<S: InsettableShape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View {
         background(Color.clear, in: shape, fillStyle: fillStyle)
     }
     public func background<S: ShapeStyle, T: InsettableShape>(
