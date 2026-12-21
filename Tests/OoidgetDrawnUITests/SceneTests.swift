@@ -25,6 +25,13 @@ private struct Sample: App {
     }
 }
 
+private struct SceneGroup: Scene {
+    var body: some Scene {
+        Window("Welcome", id: "welcome") { Text("Hello") }
+        Window("Gallery", id: "gallery") { Text("Gallery") }
+    }
+}
+
 @MainActor @Suite struct SceneTests {
     @Test func anAppSaysItsWindowsAndWhichOnesLaunchAndItsMenus() {
         var found: [_SceneInfo] = []
@@ -35,6 +42,18 @@ private struct Sample: App {
         var menus: [_CommandMenu] = []
         for command in found[0].commands { command._menus(&menus) }
         #expect(menus.map(\.title) == [nil, "Tools"] && menus[0].placement == .appInfo && menus[0].edge == "after")
+    }
+
+    @Test func commandsOnAGroupOfScenesStayOnceInTheMenuBar() {
+        var found: [_SceneInfo] = []
+        SceneGroup().commands { Menus() }._describe(&found)
+        #expect(found.count == 2)
+        // (a menu bar reads every scene's commands: keeping them on every scene would repeat them once per window)
+        #expect(found.map(\.commands.count) == [1, 0])
+        var menus: [_CommandMenu] = []
+        for scene in found { for command in scene.commands { command._menus(&menus) } }
+        #expect(menus.count == 2)
+        #expect(menus.filter { $0.title == "Tools" }.count == 1)
     }
 
     @Test func aViewModifierWrapsTheViewItIsGiven() throws {

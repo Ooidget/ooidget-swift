@@ -44,6 +44,34 @@ import Testing
         #expect(seen == CGRect(x: 0, y: 0, width: 10, height: 10) && context.painter.bytes.count > drawnFrom)
     }
 
+    @Test func textInARectStaysOnItsRowsAndTruncates() {
+        let font = NSFont.systemFont(ofSize: 11)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        style.alignment = .right
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+        ]
+        let context = CGContext()
+        let outer = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        defer { NSGraphicsContext.current = outer }
+        let lines = "title: text\nminutes: whole\ndifficulty: easy | medium | hard"
+        let rect = CGRect(x: 10, y: 5, width: 44, height: font.defaultLineHeight)
+        (lines as NSString).draw(
+            with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+        let drawn = Drawn.read(context.painter.bytes)
+        let words = drawn.compactMap { command -> String? in
+            if case .text(_, _, _, _, _, let words) = command { return words }
+            return nil
+        }
+        #expect(words.count == 1)
+        #expect(words.first?.hasPrefix("title") == true)
+        #expect(words.first?.hasSuffix("…") == true)
+        #expect(words.first?.contains("minutes") != true)
+        #expect(drawn.contains { if case .clip = $0 { return true } else { return false } })
+    }
+
     @Test func anOutlineKnowsItsBoxAndStrokesDashed() {
         let path = NSBezierPath(rect: CGRect(x: 2, y: 3, width: 10, height: 4))
         #expect(path.bounds == CGRect(x: 2, y: 3, width: 10, height: 4))

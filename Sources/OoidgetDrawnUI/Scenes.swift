@@ -84,6 +84,21 @@ struct _LimitedAvailabilityScene: Scene, _LimitedAvailabilitySceneMarker {
     func _describe(_ into: inout [_SceneInfo]) { base._describe(&into) }
 }
 
+/// Commands said on a scene or a group of scenes. A menu bar reads every scene's commands, so the
+/// commands are kept once, on the group's first scene, rather than copied onto every window's scene.
+struct _CommandScene<Base: Scene>: Scene {
+    let base: Base
+    let command: any Commands
+    typealias Body = Never
+    var body: Never { _noBody() }
+    func _describe(_ into: inout [_SceneInfo]) {
+        var found: [_SceneInfo] = []
+        base._describe(&found)
+        if !found.isEmpty { found[0].commands.append(command) }
+        into += found
+    }
+}
+
 /// A scene changed by what is said after it.
 public struct _ModifiedScene<Base: Scene>: Scene {
     let base: Base
@@ -138,8 +153,7 @@ extension Scene {
         _ModifiedScene(base: self, change: change)
     }
     public func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene {
-        let made = content()
-        return changed { $0.commands.append(made) }
+        _CommandScene(base: self, command: content())
     }
     public func defaultSize(width: CGFloat, height: CGFloat) -> some Scene {
         changed { $0.size = CGSize(width: width, height: height) }
@@ -790,6 +804,15 @@ extension App {
         appName = name.hasSuffix("App") ? String(name.dropLast(3)) : name
         let host = try AdapterFonts.application(name: name)
         application = host
+        #if os(Linux)
+            // An app's own square PNG, shipped beside its program as a SwiftPM resource: the compositor's window icon
+            // (where the host gives windows one) and the icon AppKit code reads from `NSApp.applicationIconImage`.
+            if let icon = ShippedFiles.url(of: "ooidget-app-icon.png") {
+                _ = try? host.setIcon(file: icon.path)
+                if let image = NSImage(contentsOf: icon) { NSApp.applicationIconImage = image }
+                ShippedFiles.addToMainBundle(["CFBundleIconName": "ooidget-app-icon"])
+            }
+        #endif
         let first =
             all.first { $0.launch == .presented }
             ?? all.first { $0.kind == .document || $0.kind == .group || $0.kind == .window && $0.launch != .suppressed }

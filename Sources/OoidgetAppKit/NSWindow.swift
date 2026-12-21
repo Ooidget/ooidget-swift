@@ -355,6 +355,7 @@ public import Foundation
     public static let shared = NSApplication()
     public private(set) var windows: [NSWindow] = []
     public var appearance: NSAppearance?
+    var _applicationIconImage: NSImage?
     public var isActive: Bool { true }
     public let dockTile = NSDockTile()
     private var policy = ActivationPolicy.regular

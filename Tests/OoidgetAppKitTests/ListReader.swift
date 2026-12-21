@@ -137,6 +137,14 @@ enum Drawn: Equatable, CustomStringConvertible {
                 let family = string()
                 found.append(
                     .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
+            case 20:
+                let (x, baseline, size) = (number(), number(), number())
+                _ = (u16(), byte())
+                let colour = u32()
+                _ = (number(), number())
+                let family = string()
+                found.append(
+                    .text(x: x, baseline: baseline, size: size, colour: colour, family: family, words: string()))
             case 12: found.append(.backdrop(shape(), sigma: number()))
             case 13: found.append(.glass(shape(), (0..<13).map { _ in number() }))
             case 14:

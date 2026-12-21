@@ -181,8 +181,8 @@ extension NSApplication {
     public var mainWindow: NSWindow? { keyWindow }
     public var effectiveAppearance: NSAppearance { appearance ?? ._light }
     public var applicationIconImage: NSImage? {
-        get { nil }
-        set {}
+        get { _applicationIconImage }
+        set { _applicationIconImage = newValue }
     }
     public func activate() {}
     public func activate(ignoringOtherApps flag: Bool) {}
