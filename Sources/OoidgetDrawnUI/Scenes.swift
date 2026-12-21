@@ -796,6 +796,9 @@ extension App {
         return found
     }
     private static var opened: [String: AnyObject] = [:]
+    /// How each open window is asked to close, and the AppKit window it is: for `dismissWindow`.
+    private static var closers: [String: () -> Void] = [:]
+    private static var windows: [String: NSWindow] = [:]
     private static var application: Application?
 
     private static var appName = ""
@@ -864,10 +867,29 @@ extension App {
         _ window: SceneWindow<V>, as key: String, closing: @escaping () -> Void = {}
     ) {
         opened[key] = window
+        windows[key] = window.appKitWindow
+        // (a request: the host asks the window's close request, as its own button does, so a document can save first)
+        closers[key] = { [weak window] in _ = window?.window.requestClose() }
         window.onClosed = {
             closing()
             opened[key] = nil
+            windows[key] = nil
+            closers[key] = nil
         }
+    }
+
+    /// Closes a scene's window, as `dismissWindow` asks: the one with that id, or (with none) the one in front.
+    public static func dismiss(id: String?) {
+        let key: String?
+        if let id {
+            if closers[id] == nil {
+                return _Desktop._report("dismissWindow(id: \(id)): no window of that name is open")
+            }
+            key = id
+        } else {
+            key = windows.first { $0.value === NSApp.keyWindow }?.key ?? windows.keys.first
+        }
+        if let key { closers[key]?() }
     }
 
     /// Whether a document window draws the app's menu bar in its own top. False where the
@@ -896,6 +918,7 @@ extension App {
         .environment(changing: {
             $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
             $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+            $0.dismissWindow = DismissWindowAction { _Scenes.dismiss(id: $0) }
             $0.scenePhase = .active
             $0.undoManager = undo
         })
@@ -918,6 +941,7 @@ extension App {
             .environment(changing: {
                 $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
                 $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
+                $0.dismissWindow = DismissWindowAction { _Scenes.dismiss(id: $0) }
                 $0.scenePhase = .active
             })
         if scene.contentSized {
