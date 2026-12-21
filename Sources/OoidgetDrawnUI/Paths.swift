@@ -327,6 +327,7 @@ public struct UnevenRoundedRectangle: InsettableShape, RoundedRectangularShape {
 
 /// A shape cut to part of its outline's length.
 public struct TrimmedPath<S: Shape>: Shape {
+    public typealias AnimatableData = EmptyAnimatableData
     var shape: S
     var start: CGFloat
     var end: CGFloat

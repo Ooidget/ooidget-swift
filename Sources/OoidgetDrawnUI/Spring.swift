@@ -57,65 +57,112 @@ public struct Spring: Hashable, Sendable {
         Spring(duration: duration, bounce: 0.15 + extraBounce)
     }
 
-    public func value(target: Double, initialVelocity: Double, time: TimeInterval) -> Double {
+    private func scaled<V: VectorArithmetic>(_ value: V, by factor: Double) -> V {
+        var copy = value
+        copy.scale(by: factor)
+        return copy
+    }
+    public func value<V: VectorArithmetic>(
+        target: V, initialVelocity: V = .zero, time: TimeInterval
+    ) -> V {
         target - displacement(initial: target, velocity: initialVelocity, time: time)
     }
-    public func value(fromValue: Double, toValue: Double, initialVelocity: Double, time: TimeInterval) -> Double {
-        let delta = toValue - fromValue
-        return toValue - displacement(initial: delta, velocity: initialVelocity, time: time)
+    public func value<V: Animatable>(
+        fromValue: V, toValue: V, initialVelocity: V, time: TimeInterval
+    ) -> V {
+        let delta = toValue.animatableData - fromValue.animatableData
+        var result = toValue
+        result.animatableData =
+            fromValue.animatableData
+            + value(target: delta, initialVelocity: initialVelocity.animatableData, time: time)
+        return result
     }
-    public func velocity(target: Double, initialVelocity: Double, time: TimeInterval) -> Double {
-        velocity(initial: target, initialVelocity: initialVelocity, time: time)
+    public func velocity<V: VectorArithmetic>(
+        target: V, initialVelocity: V = .zero, time: TimeInterval
+    ) -> V {
+        scaled(velocity(initial: target, initialVelocity: initialVelocity, time: time), by: -1)
     }
-    public func velocity(fromValue: Double, toValue: Double, initialVelocity: Double, time: TimeInterval) -> Double {
-        -velocity(initial: toValue - fromValue, initialVelocity: initialVelocity, time: time)
+    public func velocity<V: Animatable>(
+        fromValue: V, toValue: V, initialVelocity: V, time: TimeInterval
+    ) -> V {
+        let delta = toValue.animatableData - fromValue.animatableData
+        var result = toValue
+        result.animatableData = velocity(
+            target: delta, initialVelocity: initialVelocity.animatableData, time: time)
+        return result
     }
-    private func displacement(initial: Double, velocity: Double, time: TimeInterval) -> Double {
+    private func displacement<V: VectorArithmetic>(
+        initial: V, velocity: V, time: TimeInterval
+    ) -> V {
         let ratio = dampingRatio
         let omega = stiffness.squareRoot() / mass.squareRoot()
         if ratio < 1 {
             let damped = omega * (1 - ratio * ratio).squareRoot()
-            return exp(-ratio * omega * time)
-                * (initial * cos(damped * time) + ((velocity + ratio * omega * initial) / damped) * sin(damped * time))
+            let decay = exp(-ratio * omega * time)
+            let cosine = scaled(initial, by: cos(damped * time))
+            var linear = velocity
+            linear += scaled(initial, by: ratio * omega)
+            let sine = scaled(linear, by: sin(damped * time) / damped)
+            return scaled(cosine + sine, by: decay)
         }
-        return (initial + (velocity + omega * initial) * time) * exp(-omega * time)
+        let decay = exp(-omega * time)
+        var linear = velocity
+        linear += scaled(initial, by: omega)
+        return scaled(initial + scaled(linear, by: time), by: decay)
     }
-    private func velocity(initial: Double, initialVelocity: Double, time: TimeInterval) -> Double {
+    private func velocity<V: VectorArithmetic>(
+        initial: V, initialVelocity: V, time: TimeInterval
+    ) -> V {
         let step = 1e-5
         let a = displacement(initial: initial, velocity: initialVelocity, time: time)
         let b = displacement(initial: initial, velocity: initialVelocity, time: time + step)
-        return (b - a) / step
+        return scaled(b - a, by: 1 / step)
     }
-    public func settlingDuration(target: Double, initialVelocity: Double, epsilon: Double = 0.001) -> TimeInterval {
+    public func settlingDuration<V: VectorArithmetic>(
+        target: V, initialVelocity: V = .zero, epsilon: Double
+    ) -> TimeInterval {
         let omega = stiffness.squareRoot()
         let ratio = max(dampingRatio, 0.001)
         return max(0, abs(log(epsilon)) / (ratio * omega))
     }
-    public func settlingDuration(
-        fromValue: Double, toValue: Double, initialVelocity: Double, epsilon: Double = 0.001
+    public func settlingDuration<V: Animatable>(
+        fromValue: V, toValue: V, initialVelocity: V, epsilon: Double
     ) -> TimeInterval {
-        settlingDuration(target: toValue - fromValue, initialVelocity: initialVelocity, epsilon: epsilon)
+        settlingDuration(
+            target: toValue.animatableData - fromValue.animatableData,
+            initialVelocity: initialVelocity.animatableData, epsilon: epsilon)
     }
-    public func force(
-        target: Double, position: Double, velocity: Double
-    ) -> Double {
-        -stiffness * (position - target) - damping * velocity
+    public func force<V: VectorArithmetic>(
+        target: V, position: V, velocity: V
+    ) -> V {
+        var result = target - position
+        result.scale(by: stiffness)
+        var damped = velocity
+        damped.scale(by: damping)
+        return result - damped
     }
-    public func force(
-        fromValue: Double, toValue: Double, position: Double, velocity: Double
-    ) -> Double {
-        force(target: toValue - fromValue, position: position, velocity: velocity)
+    public func force<V: Animatable>(
+        fromValue: V, toValue: V, position: V, velocity: V
+    ) -> V {
+        let target = toValue.animatableData - fromValue.animatableData
+        var result = position
+        result.animatableData = force(
+            target: target, position: position.animatableData, velocity: velocity.animatableData)
+        return result
     }
-    public func update(value: inout Double, velocity: inout Double, target: Double, deltaTime: TimeInterval) {
-        let acceleration = force(target: target, position: value, velocity: velocity) / mass
-        velocity += acceleration * deltaTime
-        value += velocity * deltaTime
+    public func update<V: VectorArithmetic>(
+        value: inout V, velocity: inout V, target: V, deltaTime: TimeInterval
+    ) {
+        let acceleration = scaled(
+            force(target: target, position: value, velocity: velocity), by: deltaTime / mass)
+        velocity += acceleration
+        value += scaled(velocity, by: deltaTime)
     }
 }
 
 extension Animation {
     /// The animation a spring describes.
-    public static func spring(_ spring: Spring, blendDuration: Double = 0) -> Animation {
+    public static func spring(_ spring: Spring, blendDuration: TimeInterval = 0) -> Animation {
         Animation.spring(duration: spring.response, bounce: spring.bounce)
     }
 }

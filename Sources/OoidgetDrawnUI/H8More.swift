@@ -210,7 +210,27 @@ extension Transition where Self == BlurReplaceTransition {
 }
 
 extension AnyTransition {
-    public init<T: Transition>(_ transition: T) { self = .opacity }
+    public init<T: Transition>(_ transition: T) {
+        if transition is IdentityTransition {
+            self = .identity
+        } else if transition is OpacityTransition {
+            self = .opacity
+        } else if let move = transition as? MoveTransition {
+            self = .move(edge: move.edge)
+        } else if let offset = transition as? OffsetTransition {
+            self = AnyTransition.offset(x: offset.offset.width, y: offset.offset.height)
+        } else if let scale = transition as? ScaleTransition {
+            self = AnyTransition.scale(scale: CGFloat(scale.scale), anchor: scale.anchor)
+        } else if transition is SlideTransition {
+            self = .slide
+        } else if let push = transition as? PushTransition {
+            self = .move(edge: push.edge)
+        } else if transition is BlurReplaceTransition {
+            self = .blurReplace
+        } else {
+            self = .opacity
+        }
+    }
     public func animation(_ animation: Animation?) -> AnyTransition { self }
     public static func modifier<T: ViewModifier>(active: T, identity: T) -> AnyTransition { .identity }
     public static func offset(_ offset: CGSize) -> AnyTransition {

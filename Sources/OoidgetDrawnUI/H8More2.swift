@@ -94,7 +94,7 @@ extension BlurReplaceTransition.Configuration {
 extension ContentTransition {
     @_disfavoredOverload
     public static func symbolEffect<T: Symbols.ContentTransitionSymbolEffect & Symbols.SymbolEffect>(
-        _ effect: T, options: SymbolEffectOptions = .default
+        _ effect: T, options: Symbols.SymbolEffectOptions = .default
     ) -> ContentTransition {
         ContentTransition()
     }
@@ -114,19 +114,21 @@ public struct EmptyMatchedTransitionSourceConfiguration: MatchedTransitionSource
 
 public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
     let content: Content
-    public init<Phases: Sequence>(
-        _ phases: Phases, @ViewBuilder content: @escaping (Phases.Element) -> Content,
-        animation: @escaping (Phases.Element) -> Animation? = { _ in nil }
-    ) where Phases.Element == Phase {
+    public init(
+        _ phases: some Sequence<Phase>,
+        @ViewBuilder content: @escaping (Phase) -> Content,
+        animation: @escaping (Phase) -> Animation? = { _ in .default }
+    ) {
         guard let first = phases.first(where: { _ in true }) else {
             fatalError("PhaseAnimator needs at least one phase")
         }
         self.content = content(first)
     }
-    public init<Phases: Sequence, Trigger: Equatable>(
-        _ phases: Phases, trigger: Trigger, @ViewBuilder content: @escaping (Phases.Element) -> Content,
-        animation: @escaping (Phases.Element) -> Animation? = { _ in nil }
-    ) where Phases.Element == Phase {
+    public init(
+        _ phases: some Sequence<Phase>, trigger: some Equatable,
+        @ViewBuilder content: @escaping (Phase) -> Content,
+        animation: @escaping (Phase) -> Animation? = { _ in .default }
+    ) {
         guard let first = phases.first(where: { _ in true }) else {
             fatalError("PhaseAnimator needs at least one phase")
         }
@@ -136,19 +138,20 @@ public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
 }
 
 @MainActor public struct SymbolEffectTransition: Transition {
-    public typealias Body = EmptyView
     public init<T: Symbols.TransitionSymbolEffect & Symbols.SymbolEffect>(
-        effect: T, options: SymbolEffectOptions = .default
+        effect: T, options: Symbols.SymbolEffectOptions
     ) {}
     public static var properties: TransitionProperties { .init() }
-    public func body(content: Content, phase: TransitionPhase) -> EmptyView { EmptyView() }
+    public func body(content: Content, phase: TransitionPhase) -> some View { content }
 }
 extension Transition where Self == SymbolEffectTransition {
-    public static var symbolEffect: SymbolEffectTransition { .init(effect: SymbolEffect()) }
+    public static var symbolEffect: SymbolEffectTransition {
+        .init(effect: SymbolEffect(), options: .default)
+    }
     @_disfavoredOverload
     public static func symbolEffect<
         T: Symbols.TransitionSymbolEffect & Symbols.SymbolEffect
-    >(_ effect: T, options: SymbolEffectOptions = .default) -> SymbolEffectTransition {
+    >(_ effect: T, options: Symbols.SymbolEffectOptions = .default) -> SymbolEffectTransition {
         SymbolEffectTransition(effect: effect, options: options)
     }
 }
@@ -170,18 +173,18 @@ extension View {
         body(PlaceholderContentView<Self>())
     }
     public func geometryGroup() -> some View { self }
-    public func keyframeAnimator<Value, K: Keyframes, C: View>(
+    public func keyframeAnimator<Value>(
         initialValue: Value, repeating: Bool = true,
-        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> C,
-        @KeyframesBuilder<Value> keyframes: @escaping (Value) -> K
-    ) -> some View where K.Value == Value {
+        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View,
+        @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>
+    ) -> some View {
         content(PlaceholderContentView<Self>(), initialValue)
     }
-    public func keyframeAnimator<Value, Trigger: Equatable, K: Keyframes, C: View>(
-        initialValue: Value, trigger: Trigger,
-        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> C,
-        @KeyframesBuilder<Value> keyframes: @escaping (Value) -> K
-    ) -> some View where K.Value == Value {
+    public func keyframeAnimator<Value>(
+        initialValue: Value, trigger: some Equatable,
+        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View,
+        @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>
+    ) -> some View {
         content(PlaceholderContentView<Self>(), initialValue)
     }
     public func matchedTransitionSource<T: Hashable>(id: T, in namespace: Namespace.ID) -> some View { self }
@@ -192,25 +195,27 @@ extension View {
         _ = configuration(EmptyMatchedTransitionSourceConfiguration())
         return self
     }
-    public func phaseAnimator<Phases: Sequence, C: View>(
-        _ phases: Phases,
-        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phases.Element) -> C,
-        animation: @escaping (Phases.Element) -> Animation? = { _ in nil }
-    ) -> AnyView where Phases.Element: Equatable {
+    @ViewBuilder public func phaseAnimator<Phase: Equatable>(
+        _ phases: some Sequence<Phase>,
+        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phase) -> some View,
+        animation: @escaping (Phase) -> Animation? = { _ in .default }
+    ) -> some View {
         if let first = phases.first(where: { _ in true }) {
-            return AnyView(content(PlaceholderContentView<Self>(), first))
+            content(PlaceholderContentView<Self>(), first)
+        } else {
+            EmptyView()
         }
-        return AnyView(EmptyView())
     }
-    public func phaseAnimator<Phases: Sequence, Trigger: Equatable, C: View>(
-        _ phases: Phases, trigger: Trigger,
-        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phases.Element) -> C,
-        animation: @escaping (Phases.Element) -> Animation? = { _ in nil }
-    ) -> AnyView where Phases.Element: Equatable {
+    @ViewBuilder public func phaseAnimator<Phase: Equatable>(
+        _ phases: some Sequence<Phase>, trigger: some Equatable,
+        @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Phase) -> some View,
+        animation: @escaping (Phase) -> Animation? = { _ in .default }
+    ) -> some View {
         if let first = phases.first(where: { _ in true }) {
-            return AnyView(content(PlaceholderContentView<Self>(), first))
+            content(PlaceholderContentView<Self>(), first)
+        } else {
+            EmptyView()
         }
-        return AnyView(EmptyView())
     }
     public func symbolEffectsRemoved(_ isRemoved: Bool = true) -> some View { self }
     public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View { self }
@@ -253,7 +258,7 @@ extension LinearGradient {
 }
 extension ModifiedContent: Animatable where Content: Animatable, Modifier: Animatable {
     public typealias AnimatableData = AnimatablePair<Content.AnimatableData, Modifier.AnimatableData>
-    public var animatableData: AnimatableData {
+    public var animatableData: AnimatablePair<Content.AnimatableData, Modifier.AnimatableData> {
         get { AnimatablePair(content.animatableData, modifier.animatableData) }
         set {
             content.animatableData = newValue.first

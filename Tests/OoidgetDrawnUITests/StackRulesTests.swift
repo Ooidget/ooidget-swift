@@ -757,6 +757,7 @@ private struct Said: ProgressViewStyle {
 }
 
 private struct Measured: Layout {
+    typealias AnimatableData = EmptyAnimatableData
     func makeCache(subviews: Subviews) -> [CGSize] { subviews.map { $0.sizeThatFits(.unspecified) } }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
         CGSize(width: cache.map(\.width).max() ?? 0, height: cache.map(\.height).reduce(0, +))
@@ -772,6 +773,7 @@ private struct Measured: Layout {
 
 /// What it finds as it is sized is all it places by.
 private struct Filled: Layout {
+    typealias AnimatableData = EmptyAnimatableData
     func makeCache(subviews: Subviews) -> [CGFloat] { [] }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) -> CGSize {
         cache = subviews.indices.map { CGFloat($0) * 25 }
@@ -791,6 +793,7 @@ private enum Third: AlignmentID {
 private enum Step: LayoutValueKey { static let defaultValue: CGFloat = 3 }
 
 private struct Steps: Layout {
+    typealias AnimatableData = EmptyAnimatableData
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: 120, height: 80)
     }
@@ -808,6 +811,7 @@ private struct Steps: Layout {
 }
 
 private struct Asking: Layout {
+    typealias AnimatableData = EmptyAnimatableData
     let base: VStackLayout
     func makeCache(subviews: Subviews) -> VStackLayout.Cache { base.makeCache(subviews: subviews) }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) -> CGSize {

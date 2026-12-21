@@ -347,8 +347,11 @@ public struct MatchedGeometryProperties: OptionSet, Sendable {
 }
 
 extension View {
-    public func transition(_ transition: AnyTransition) -> some View {
+    @_disfavoredOverload public func transition(_ transition: AnyTransition) -> some View {
         Transitioned(content: self, transition: transition)
+    }
+    public func transition<T: Transition>(_ transition: T) -> some View {
+        Transitioned(content: self, transition: AnyTransition(transition))
     }
 
     public func matchedGeometryEffect<ID: Hashable>(

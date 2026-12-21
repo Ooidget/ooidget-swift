@@ -414,6 +414,12 @@ extension View {
             return node
         }
     }
+    public func keyboardShortcut(_ shortcut: KeyboardShortcut?) -> some View {
+        wrapped { node, _ in
+            node.find(ButtonNode.self)?.shortcut = shortcut
+            return node
+        }
+    }
     public func tag<V: Hashable>(_ tag: V) -> some View {
         let value = AnyHashable(tag)
         return Modified(

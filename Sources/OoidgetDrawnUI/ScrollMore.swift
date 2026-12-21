@@ -102,20 +102,20 @@ public struct ScrollPosition: Equatable {
     public var isPositionedByUser = true
     var viewIDValue: AnyHashable?
     public init() {}
-    public init<T: Hashable & Sendable>(id: T, anchor: UnitPoint? = nil) {
+    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) {
         viewIDValue = AnyHashable(id)
     }
-    public init<T: Hashable & Sendable>(idType: T.Type) {}
-    public init<T: Hashable & Sendable>(idType: T.Type, edge: Edge) { self.edge = edge }
-    public init<T: Hashable & Sendable>(idType: T.Type, point: CGPoint) { self.point = point }
-    public init<T: Hashable & Sendable>(idType: T.Type, x: CGFloat) { self.x = x }
-    public init<T: Hashable & Sendable>(idType: T.Type, x: CGFloat, y: CGFloat) {
+    public init(idType: (some Hashable & Sendable).Type = Never.self) {}
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { self.edge = edge }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { self.point = point }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self.x = x }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) {
         self.x = x
         self.y = y
     }
-    public init<T: Hashable & Sendable>(idType: T.Type, y: CGFloat) { self.y = y }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self.y = y }
     public mutating func scrollTo(edge: Edge) { self.edge = edge }
-    public mutating func scrollTo<T: Hashable & Sendable>(id: T, anchor: UnitPoint? = nil) {
+    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) {
         viewIDValue = AnyHashable(id)
     }
     public mutating func scrollTo(point: CGPoint) { self.point = point }

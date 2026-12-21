@@ -98,9 +98,9 @@ extension Context {
 public struct Transaction: @unchecked Sendable {
     public var animation: Animation?
     public var disablesAnimations = false
-    public var dismissBehavior: DismissBehavior?
+    public var dismissBehavior: DismissBehavior = .interactive
     public var isContinuous = false
-    public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior?
+    public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior = .automatic
     public var scrollPositionUpdatePreservesVelocity = false
     public var scrollTargetAnchor: UnitPoint?
     public var tracksVelocity = false

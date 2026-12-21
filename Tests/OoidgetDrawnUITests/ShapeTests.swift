@@ -5,6 +5,7 @@ import Testing
 
 /// A shape of the app's own: a triangle in its box.
 private struct Triangle: Shape {
+    typealias AnimatableData = EmptyAnimatableData
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: rect.midX, y: rect.minY))

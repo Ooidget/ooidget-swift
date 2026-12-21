@@ -22,6 +22,7 @@ public struct SymbolRenderingMode: Sendable {
 
 /// What a symbol does as it shows: nothing is animated.
 public struct SymbolEffect: Sendable {
+    public init() {}
     public static let variableColor = SymbolEffect()
     public static let pulse = SymbolEffect()
     public static let bounce = SymbolEffect()
@@ -40,14 +41,6 @@ public struct SymbolEffect: Sendable {
     public var dimInactiveLayers: SymbolEffect { self }
     public var hideInactiveLayers: SymbolEffect { self }
 }
-public struct SymbolEffectOptions: Sendable {
-    public static let `default` = SymbolEffectOptions()
-    public static let nonRepeating = SymbolEffectOptions()
-    public static func `repeat`(_ count: Int) -> SymbolEffectOptions { SymbolEffectOptions() }
-    public static var repeating: SymbolEffectOptions { SymbolEffectOptions() }
-    public func speed(_ speed: Double) -> SymbolEffectOptions { self }
-}
-
 /// A key, as the keyboard sends it.
 public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeClusterLiteral {
     let code: Int
@@ -161,12 +154,12 @@ extension View {
         }
     }
 
-    public func symbolEffect(_ effect: SymbolEffect, options: SymbolEffectOptions = .default, isActive: Bool = true)
-        -> some View
-    { environment(changing: { _ in }) }
-    public func symbolEffect<V: Equatable>(_ effect: SymbolEffect, options: SymbolEffectOptions = .default, value: V)
-        -> some View
-    { environment(changing: { _ in }) }
+    public func symbolEffect<T: Symbols.IndefiniteSymbolEffect & Symbols.SymbolEffect>(
+        _ effect: T, options: Symbols.SymbolEffectOptions = .default, isActive: Bool = true
+    ) -> some View { environment(changing: { _ in }) }
+    public func symbolEffect<T: Symbols.DiscreteSymbolEffect & Symbols.SymbolEffect, U: Equatable>(
+        _ effect: T, options: Symbols.SymbolEffectOptions = .default, value: U
+    ) -> some View { environment(changing: { _ in }) }
     /// Accepted: symbols are drawn in one colour.
     public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(changing: { _ in }) }
     public func accessibilityValue(_ value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {

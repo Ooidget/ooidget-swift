@@ -48,12 +48,12 @@ public struct HandGestureShortcut: Equatable, Sendable {
     public static var primaryAction: HandGestureShortcut { .init(value: 0) }
 }
 public struct PencilDoubleTapGestureValue: Equatable, Hashable, Sendable {
-    public var hoverPose: PencilHoverPose
-    public init(hoverPose: PencilHoverPose = PencilHoverPose()) { self.hoverPose = hoverPose }
+    public let hoverPose: PencilHoverPose?
+    public init(hoverPose: PencilHoverPose? = PencilHoverPose()) { self.hoverPose = hoverPose }
 }
 public struct PencilSqueezeGestureValue: Equatable, Hashable, Sendable {
-    public var hoverPose: PencilHoverPose
-    public init(hoverPose: PencilHoverPose = PencilHoverPose()) { self.hoverPose = hoverPose }
+    public let hoverPose: PencilHoverPose?
+    public init(hoverPose: PencilHoverPose? = PencilHoverPose()) { self.hoverPose = hoverPose }
 }
 public enum PencilSqueezeGesturePhase: Equatable, Sendable {
     case active(PencilSqueezeGestureValue)

@@ -292,15 +292,39 @@ extension PaintCanvas {
 }
 
 extension Symbols {
-    public protocol SymbolEffect {}
-    public protocol TransitionSymbolEffect {}
-    public protocol ContentTransitionSymbolEffect {}
+    nonisolated public protocol SymbolEffect {}
+    nonisolated public protocol TransitionSymbolEffect {}
+    nonisolated public protocol ContentTransitionSymbolEffect {}
+    nonisolated public protocol IndefiniteSymbolEffect {}
+    nonisolated public protocol DiscreteSymbolEffect {}
+    nonisolated public struct SymbolEffectOptions: Sendable {
+        public init() {}
+        public static let `default` = SymbolEffectOptions()
+        public static let nonRepeating = SymbolEffectOptions()
+        public static func `repeat`(_ count: Int) -> SymbolEffectOptions { SymbolEffectOptions() }
+        public static var repeating: SymbolEffectOptions { SymbolEffectOptions() }
+        public func speed(_ speed: Double) -> SymbolEffectOptions { self }
+    }
     public struct WiggleSymbolEffect: Symbols.SymbolEffect, Symbols.TransitionSymbolEffect,
-        Symbols.ContentTransitionSymbolEffect
+        Symbols.ContentTransitionSymbolEffect, Symbols.IndefiniteSymbolEffect, Symbols.DiscreteSymbolEffect
     {
         public init() {}
         public func custom(angle: Angle) -> WiggleSymbolEffect { self }
     }
 }
-extension SymbolEffect: Symbols.SymbolEffect, Symbols.TransitionSymbolEffect, Symbols.ContentTransitionSymbolEffect {}
+extension SymbolEffect: Symbols.SymbolEffect, Symbols.TransitionSymbolEffect, Symbols.ContentTransitionSymbolEffect,
+    Symbols.IndefiniteSymbolEffect, Symbols.DiscreteSymbolEffect
+{}
+extension Symbols.SymbolEffect where Self == SymbolEffect {
+    public static var variableColor: SymbolEffect { SymbolEffect() }
+    public static var pulse: SymbolEffect { SymbolEffect() }
+    public static var bounce: SymbolEffect { SymbolEffect() }
+    public static var scale: SymbolEffect { SymbolEffect() }
+    public static var appear: SymbolEffect { SymbolEffect() }
+    public static var disappear: SymbolEffect { SymbolEffect() }
+    public static var rotate: SymbolEffect { SymbolEffect() }
+    public static var wiggle: SymbolEffect { SymbolEffect() }
+    public static var breathe: SymbolEffect { SymbolEffect() }
+}
 public typealias WiggleSymbolEffect = Symbols.WiggleSymbolEffect
+public typealias SymbolEffectOptions = Symbols.SymbolEffectOptions

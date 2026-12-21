@@ -18,8 +18,11 @@ extension TimelineSchedule where Self == PeriodicTimelineSchedule {
 extension TimelineSchedule where Self == EveryMinuteTimelineSchedule {
     public static var everyMinute: EveryMinuteTimelineSchedule { EveryMinuteTimelineSchedule() }
 }
-extension TimelineSchedule where Self == ExplicitTimelineSchedule {
-    public static func explicit(_ dates: [Date]) -> ExplicitTimelineSchedule { ExplicitTimelineSchedule(dates) }
+extension TimelineSchedule {
+    public static func explicit<S: Sequence>(_ dates: S) -> ExplicitTimelineSchedule<S>
+    where Self == ExplicitTimelineSchedule<S>, S.Element == Date {
+        ExplicitTimelineSchedule(dates)
+    }
 }
 extension TimelineSchedule where Self == AnimationTimelineSchedule {
     public static var animation: AnimationTimelineSchedule { AnimationTimelineSchedule() }
@@ -47,7 +50,7 @@ public struct PeriodicTimelineSchedule: TimelineSchedule {
         start = startDate
         self.interval = max(interval, 1.0 / 60)
     }
-    public func entries(from startDate: Date, mode: Mode) -> Entries {
+    public func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
         let step = max(interval, 1.0 / 60)
         return Entries(dates: (0..<60).map { start.addingTimeInterval(Double($0) * step) })
     }
@@ -67,7 +70,7 @@ public struct EveryMinuteTimelineSchedule: TimelineSchedule {
         }
     }
     public init() {}
-    public func entries(from startDate: Date, mode: Mode) -> Entries {
+    public func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
         let calendar = Calendar.current
         let second = calendar.component(.second, from: startDate)
         let first = startDate.addingTimeInterval(TimeInterval(60 - second))
@@ -76,12 +79,12 @@ public struct EveryMinuteTimelineSchedule: TimelineSchedule {
 }
 
 /// The dates it is given, and no others.
-public struct ExplicitTimelineSchedule: TimelineSchedule {
-    public typealias Entries = [Date]
-    let dates: [Date]
-    public init(_ dates: [Date]) { self.dates = dates }
-    public func entries(from startDate: Date, mode: Mode) -> [Date] {
-        dates.filter { $0 >= startDate }
+public struct ExplicitTimelineSchedule<Entries: Sequence>: TimelineSchedule
+where Entries.Element == Date {
+    let dates: Entries
+    public init(_ dates: Entries) { self.dates = dates }
+    public func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
+        dates
     }
 }
 
@@ -104,7 +107,9 @@ public struct AnimationTimelineSchedule: TimelineSchedule {
         self.minimumInterval = minimumInterval
         self.paused = paused
     }
-    public func entries(from startDate: Date, mode: Mode) -> Entries { Entries(dates: [startDate]) }
+    public func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
+        Entries(dates: [startDate])
+    }
 }
 
 /// The context a timeline view's content is made in: the date, and how fast it is going.

@@ -154,8 +154,8 @@ extension View {
     public func scrollIndicatorsFlash<T: Equatable>(trigger: T) -> some View { self }
     public func scrollInputBehavior(_ behavior: ScrollInputBehavior, for kind: ScrollInputKind) -> some View { self }
     public func scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View { self }
-    public func scrollPosition<T: Hashable>(
-        id: Binding<T?>, anchor: UnitPoint? = nil
+    public func scrollPosition(
+        id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil
     ) -> some View {
         self
     }

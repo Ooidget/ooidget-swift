@@ -980,10 +980,10 @@ private struct ConcatNonModifier {}
         let key = AccessibilityCustomContentKey(LocalizedStringKey("Key"))
         let items = [RotorItem(id: 1, name: "One")]
 
-        let labelKey: Attachment = Text("A").accessibilityLabel(LocalizedStringKey("Key"))
-        let labelText: Attachment = Text("A").accessibilityLabel(Text("Text"))
-        let labelResource: Attachment = Text("A").accessibilityLabel(resource)
-        let labelString: Attachment = Text("A").accessibilityLabel(string)
+        let labelKey: Text = Text("A").accessibilityLabel(LocalizedStringKey("Key"))
+        let labelText: Text = Text("A").accessibilityLabel(Text("Text"))
+        let labelResource: Text = Text("A").accessibilityLabel(resource)
+        let labelString: Text = Text("A").accessibilityLabel(string)
         let labelEnabledResource: Attachment = Text("A").accessibilityLabel(resource, isEnabled: true)
         let labelEnabledString: Attachment = Text("A").accessibilityLabel(string, isEnabled: false)
         let hintResource: Attachment = Text("A").accessibilityHint(resource)
@@ -5388,6 +5388,292 @@ private struct ConcatNonModifier {}
         _ = representation(Never.self)
     }
 
+    @Test func h7H8H9H11H13SignatureAlignmentWork() throws {
+        // H7: ScrollPosition opaque parameters and defaults.
+        var scrollPosition = ScrollPosition(id: "row", anchor: .center)
+        scrollPosition.scrollTo(id: "other", anchor: .top)
+        #expect(scrollPosition.viewID(type: String.self) == "other")
+        _ = ScrollPosition(idType: String.self)
+        _ = ScrollPosition(idType: Int.self, edge: .top)
+        _ = ScrollPosition(idType: Int.self, point: CGPoint(x: 1, y: 2))
+        _ = ScrollPosition(idType: Int.self, x: 1)
+        _ = ScrollPosition(idType: Int.self, x: 1, y: 2)
+        _ = ScrollPosition(idType: Int.self, y: 2)
+        let _: any View = Text("Scroll").scrollPosition(id: .constant(1 as Int?), anchor: .center)
+
+        // H8: Animation time types, spring defaults and transaction behaviors.
+        _ = Animation.linear(duration: 0.2 as TimeInterval)
+        _ = Animation.easeIn(duration: 0.2 as TimeInterval)
+        _ = Animation.easeOut(duration: 0.2 as TimeInterval)
+        _ = Animation.easeInOut(duration: 0.2 as TimeInterval)
+        _ = Animation.timingCurve(0.2, 0.3, 0.4, 0.5, duration: 0.6 as TimeInterval)
+        _ = Animation.spring(response: 0.4, dampingFraction: 0.8, blendDuration: 0.1 as TimeInterval)
+        _ = Animation.spring(duration: 0.4 as TimeInterval, bounce: 0.2, blendDuration: 0.1)
+        _ = Animation.spring(Spring(response: 0.4, dampingRatio: 0.8), blendDuration: 0.1 as TimeInterval)
+        var transaction = Transaction()
+        #expect(transaction.dismissBehavior.value == DismissBehavior.interactive.value)
+        #expect(
+            transaction.scrollContentOffsetAdjustmentBehavior.value
+                == ScrollContentOffsetAdjustmentBehavior.automatic.value)
+        transaction.dismissBehavior = .destructive
+        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+
+        // H8: timeline schedule entries take TimelineScheduleMode, and explicit schedules are generic over sequences.
+        let now = Date(timeIntervalSince1970: 10)
+        let explicit = ExplicitTimelineSchedule([now, now.addingTimeInterval(1)])
+        let explicitEntries = explicit.entries(from: now, mode: .normal)
+        #expect(explicitEntries.count == 2)
+        let explicitSequence: ExplicitTimelineSchedule<[Date]> = .explicit([now])
+        #expect(explicitSequence.entries(from: Date.distantPast, mode: .normal).count == 1)
+        let explicitSet = ExplicitTimelineSchedule(Set([now]))
+        #expect(explicitSet.entries(from: now, mode: .lowFrequency).count == 1)
+
+        // H8: symbol effect namespace, options, protocols and transitions.
+        _ = Symbols.SymbolEffectOptions.default
+        _ = Symbols.SymbolEffectOptions.nonRepeating
+        _ = Symbols.SymbolEffectOptions.repeating
+        _ = Symbols.SymbolEffectOptions.repeat(2)
+        _ = Symbols.SymbolEffectOptions.default.speed(2)
+        func checkDiscrete<T: Symbols.DiscreteSymbolEffect & Symbols.SymbolEffect>(_: T) {}
+        func checkIndefinite<T: Symbols.IndefiniteSymbolEffect & Symbols.SymbolEffect>(_: T) {}
+        checkDiscrete(SymbolEffect())
+        checkDiscrete(WiggleSymbolEffect())
+        checkIndefinite(SymbolEffect())
+        let _: any View = Text("Symbol")
+            .symbolEffect(SymbolEffect.bounce, options: .default, isActive: true)
+            .symbolEffect(SymbolEffect.rotate.counterClockwise, options: .default, value: 1)
+        _ = ContentTransition.symbolEffect(SymbolEffect(), options: .default)
+        let symbolTransition = SymbolEffectTransition(effect: SymbolEffect(), options: .default)
+        _ = symbolTransition.body(content: PlaceholderContentView<SymbolEffectTransition>(), phase: .identity)
+        let _: SymbolEffectTransition = .symbolEffect(SymbolEffect(), options: .default)
+
+        // H8: view transitions and transition mapping.
+        #expect(AnyTransition(IdentityTransition()) == .identity)
+        #expect(AnyTransition(OpacityTransition()) == .opacity)
+        #expect(AnyTransition(MoveTransition(edge: .top)) == .move(edge: .top))
+        #expect(AnyTransition(OffsetTransition(CGSize(width: 1, height: 2))) == AnyTransition.offset(x: 1, y: 2))
+        #expect(AnyTransition(ScaleTransition(0.5)) == AnyTransition.scale(scale: 0.5))
+        #expect(AnyTransition(SlideTransition()) == .slide)
+        #expect(AnyTransition(PushTransition(edge: .leading)) == AnyTransition.push(from: .leading))
+        #expect(AnyTransition(BlurReplaceTransition()) == .opacity)
+        let transitions = Text("T").transition(OpacityTransition())
+        let animated: any View = transitions
+        _ = animated
+
+        // H8: PhaseAnimator, keyframeAnimator, timeline and phase animator.
+        let phase = PhaseAnimator(
+            [1, 2], trigger: true,
+            content: { value in Text("Phase \(value)") }, animation: { _ in .easeIn(duration: 0.2) })
+        #expect(try Driven(phase, size: CGSize(width: 160, height: 40)).texts.contains("Phase 1"))
+        let phased = Text("P").phaseAnimator(
+            [1, 2], trigger: 0, content: { _, value in Text("phase \(value)") })
+        #expect(try Driven(phased, size: CGSize(width: 160, height: 40)).texts.contains("phase 1"))
+        let keyframed = Text("K").keyframeAnimator(
+            initialValue: 0.0, trigger: 1,
+            content: { _, value in Text("value \(value)") },
+            keyframes: { _ in MoveKeyframe<Double>(1) })
+        let _: any View = keyframed
+        let repeatingKeyframed = Text("K").keyframeAnimator(
+            initialValue: 0.0, repeating: false,
+            content: { _, value in Text("value \(value)") },
+            keyframes: { _ in MoveKeyframe<Double>(1) })
+        _ = repeatingKeyframed
+
+        // H8: generic Spring methods with vectors and animatable values.
+        let spring = Spring(duration: 0.5, bounce: 0.2)
+        #expect(abs(spring.value(target: 1.0, time: 0) - 0) < 0.001)
+        #expect(abs(spring.value(target: 1.0, initialVelocity: 0.0, time: 10) - 1) < 0.01)
+        #expect(abs(spring.value(fromValue: 2.0, toValue: 5.0, initialVelocity: 0.0, time: 0) - 2) < 0.001)
+        #expect(abs(spring.velocity(target: 1.0, time: 0)) < 0.01)
+        #expect(abs(spring.velocity(fromValue: 2.0, toValue: 5.0, initialVelocity: 0.0, time: 0)) < 0.01)
+        #expect(spring.settlingDuration(target: 1.0, epsilon: 0.001) > 0)
+        #expect(spring.settlingDuration(fromValue: 2.0, toValue: 5.0, initialVelocity: 0.0, epsilon: 0.001) > 0)
+        #expect(abs(spring.force(target: 1.0, position: 0.0, velocity: 0.0) - spring.stiffness) < 0.001)
+        #expect(
+            abs(
+                spring.force(fromValue: 1.0, toValue: 3.0, position: 1.0, velocity: 0.0)
+                    - spring.force(target: 2.0, position: 1.0, velocity: 0.0)) < 0.001)
+        var updatedValue = 0.0
+        var updatedVelocity = 0.0
+        spring.update(value: &updatedValue, velocity: &updatedVelocity, target: 1.0, deltaTime: 0.01)
+        #expect(updatedValue > 0 && updatedVelocity > 0)
+        let vectorTarget = _TestVector(value: 1)
+        #expect(abs(spring.value(target: vectorTarget, time: 10).value - 1) < 0.01)
+        #expect(
+            abs(
+                spring.value(fromValue: _TestVector(value: 2), toValue: vectorTarget, initialVelocity: .zero, time: 0)
+                    .value - 2)
+                < 0.01)
+        _ = spring.velocity(target: vectorTarget, time: 0.1)
+        _ = spring.velocity(fromValue: _TestVector(value: 0), toValue: vectorTarget, initialVelocity: .zero, time: 0.1)
+        _ = spring.settlingDuration(target: vectorTarget, epsilon: 0.001)
+        _ = spring.settlingDuration(
+            fromValue: _TestVector(value: 0), toValue: vectorTarget, initialVelocity: .zero, epsilon: 0.001)
+        _ = spring.force(target: vectorTarget, position: .zero, velocity: .zero)
+        _ = spring.force(fromValue: _TestVector(value: 0), toValue: vectorTarget, position: .zero, velocity: .zero)
+        var vectorValue = _TestVector.zero
+        var vectorVelocity = _TestVector.zero
+        spring.update(value: &vectorValue, velocity: &vectorVelocity, target: vectorTarget, deltaTime: 0.01)
+        #expect(vectorValue.value > 0 && vectorVelocity.value > 0)
+
+        // H8: Animatable associated type and VectorArithmetic conformance.
+        var vector = _TestVector(value: 3)
+        #expect(vector.animatableData == _TestVector(value: 3))
+        vector.animatableData = _TestVector(value: 4)
+        #expect(vector.value == 4)
+
+        // H9: DropSession, FocusedValue/focused, keyframes defaults, converter, pencil, pointer, gestures.
+        let drop = DropSession()
+        let matches: (any NSDraggingInfo) -> Bool = drop.id.matches
+        #expect(!matches(_TestDraggingInfo()))
+        let _: ReorderDifference<Int, ReorderableSingleCollectionIdentifier>.Destination? = drop.reorderDestination(
+            for: IdentifiedValue.self)
+        let _: ReorderDifference<Int, String>.Destination? = drop.reorderDestination(
+            for: IdentifiedValue.self, in: String.self)
+        let _: ReorderDifference<Int, ReorderableSingleCollectionIdentifier>.Destination? = drop.reorderDestination(
+            for: IdentifiedValue.self, itemID: \.id)
+        let _: ReorderDifference<Int, String>.Destination? = drop.reorderDestination(
+            for: IdentifiedValue.self, itemID: \.id, in: String.self)
+        _ = FocusedValue<MoreAPIsObservableModel>(MoreAPIsObservableModel.self)
+        let focusBinding = FocusState<Int?>().projectedValue
+        let _: any View = Text("Focus").focused(focusBinding, equals: 2)
+        let optionalFocused: Int? = 3
+        _ = Text("Focus").focusedValue(\.h10Focused, optionalFocused)
+        _ = Text("Focus").focusedValue(\.h10Focused, 4)
+        #expect(isDoubleValue(_TestTrack.self))
+        #expect(isDoubleValue(_TestKeyframes.self))
+        let converter = NSGestureRecognizerRepresentableCoordinateSpaceConverter()
+        #expect(converter.convert(globalPoint: CGPoint(x: 1, y: 2)) == CGPoint(x: 1, y: 2))
+        #expect(converter.convert(globalPoint: CGPoint(x: 1, y: 2), to: .local) == CGPoint(x: 1, y: 2))
+        _ = converter.location(in: .local)
+        _ = converter.translation(in: .local)
+        _ = converter.velocity(in: .local)
+        let _: CGPoint = converter.localLocation
+        let _: CGPoint? = converter.localTranslation
+        let _: CGPoint? = converter.localVelocity
+        let _: PencilHoverPose? = PencilDoubleTapGestureValue().hoverPose
+        let _: PencilHoverPose? = PencilSqueezeGestureValue().hoverPose
+        #expect(PencilDoubleTapGestureValue(hoverPose: nil).hoverPose == nil)
+        let _: PointerStyle = .image(DeveloperToolsSupport.ImageResource(name: "pointer"), hotSpot: .center)
+        let _: any View = Text("G").gesture(Gesture())
+        let _: any View = Text("K").keyboardShortcut(nil as KeyboardShortcut?)
+        let space: CoordinateSpace = .local
+        let _: any View = Text("H").onContinuousHover(coordinateSpace: space) { _ in }
+        let _: any View = Text("H").onContinuousHover(coordinateSpace: NamedCoordinateSpace.scrollView) { _ in }
+
+        // H9: keyframe content builders and generic keyframe values.
+        _ = KeyframeTrackContentBuilder<Double>.buildArray([MoveKeyframe<Double>(1), MoveKeyframe<Double>(2)])
+        _ = KeyframeTrackContentBuilder<Double>.buildPartialBlock(
+            accumulated: MoveKeyframe<Double>(1), next: MoveKeyframe<Double>(2))
+        _ = KeyframesBuilder<Double>.buildArray([MoveKeyframe<Double>(1), MoveKeyframe<Double>(2)])
+        let firstTrack = KeyframeTrack<Double, Double, MoveKeyframe<Double>>(content: { MoveKeyframe(1) })
+        let secondTrack = KeyframeTrack<Double, Double, MoveKeyframe<Double>>(content: { MoveKeyframe(2) })
+        _ = KeyframesBuilder<Double>.buildPartialBlock(accumulated: firstTrack, next: secondTrack)
+
+        // H11: accessibility child behavior, categories, content keys, rotor entries/builder and Text labels.
+        let behaviors: Set<AccessibilityChildBehavior> = [.ignore, .contain, .combine]
+        #expect(behaviors.count == 3)
+        _ = AccessibilityActionCategory(LocalizedStringResource("Category"))
+        _ = AccessibilityCustomContentKey(LocalizedStringResource("Key"))
+        _ = AccessibilityCustomContentKey(LocalizedStringResource("Key"), id: "id")
+        let namespace = Namespace().wrappedValue
+        let string = "abcdef"
+        let range = string.startIndex..<string.endIndex
+        let label = "Entry"
+        _ = AccessibilityRotorEntry<Int>(LocalizedStringResource("Entry"), id: 1)
+        _ = AccessibilityRotorEntry<Int>(LocalizedStringResource("Entry"), id: 1, in: namespace)
+        _ = AccessibilityRotorEntry<Int>(label, id: 1)
+        _ = AccessibilityRotorEntry<Int>(label, 1, in: namespace)
+        _ = AccessibilityRotorEntry<Never>(LocalizedStringResource("Entry"), textRange: range)
+        _ = AccessibilityRotorEntry<Int>(LocalizedStringKey("Entry"), textRange: range)
+        _ = AccessibilityRotorEntry("Entry", id: 1)
+        _ = AccessibilityRotorEntry("Entry", id: 1, in: namespace)
+        let rotorOne = AccessibilityRotorEntry<Int>("A", id: 1)
+        let rotorTwo = AccessibilityRotorEntry<Int>("B", id: 2)
+        let _: any AccessibilityRotorContent = AccessibilityRotorContentBuilder.buildExpression(rotorOne)
+        let _: any AccessibilityRotorContent = AccessibilityRotorContentBuilder.buildBlock(rotorOne)
+        let _: any AccessibilityRotorContent = AccessibilityRotorContentBuilder.buildBlock(rotorOne, rotorTwo)
+        let optionalRotor: AccessibilityRotorEntry<Int>? = nil
+        let _: any AccessibilityRotorContent = AccessibilityRotorContentBuilder.buildIf(optionalRotor)
+        let _: Text = Text("A").accessibilityLabel(Text("B"))
+        let _: Text = Text("A").accessibilityLabel(LocalizedStringKey("B"))
+        let _: Text = Text("A").accessibilityLabel(LocalizedStringResource("B"))
+        let _: Text = Text("A").accessibilityLabel(label)
+
+        // H13: fetch requests, section identifiers, user activity closures, widget and compositor builders.
+        func checkDynamicProperty<T: DynamicProperty>(_: T.Type) {}
+        checkDynamicProperty(FetchRequest<NSManagedObject>.self)
+        checkDynamicProperty(SectionedFetchRequest<Int, NSManagedObject>.self)
+        let getSectionIdentifier: (SectionedFetchResults<Int, NSManagedObject>) -> KeyPath<NSManagedObject, Int> = {
+            $0.sectionIdentifier
+        }
+        let setSectionIdentifier:
+            (inout SectionedFetchResults<Int, NSManagedObject>, KeyPath<NSManagedObject, Int>) -> Void = {
+                $0.sectionIdentifier = $1
+            }
+        _ = (getSectionIdentifier, setSectionIdentifier)
+        let _: any View = Text("A")
+            .onContinueUserActivity("test") { _ -> Void in }
+            .userActivity("test", element: 1 as Int?) { _, _ -> Void in }
+            .userActivity("test", isActive: true) { _ -> Void in }
+        let limitedWidget = WidgetBundleBuilder.buildLimitedAvailability(EmptyWidget())
+        let _: any Widget & _LimitedAvailabilityWidgetMarker = limitedWidget
+        let limited = _LimitedAvailabilityCompositorContent()
+        let bothLimited = _ConditionalContent<
+            _LimitedAvailabilityCompositorContent, _LimitedAvailabilityCompositorContent
+        >(branch: .first(limited))
+        let compositorContent = CompositorContentBuilder.Content(limited)
+        let _:
+            _ConditionalContent<
+                _LimitedAvailabilityCompositorContent,
+                CompositorContentBuilder.Content<_LimitedAvailabilityCompositorContent>
+            > = CompositorContentBuilder.buildEither(first: limited)
+        let _:
+            _ConditionalContent<
+                _LimitedAvailabilityCompositorContent,
+                CompositorContentBuilder.Content<_LimitedAvailabilityCompositorContent>
+            > = CompositorContentBuilder.buildEither(first: bothLimited)
+        let _:
+            _ConditionalContent<
+                _LimitedAvailabilityCompositorContent,
+                CompositorContentBuilder.Content<_LimitedAvailabilityCompositorContent>
+            > = CompositorContentBuilder.buildEither(second: compositorContent)
+    }
+
+}
+
+private func isDoubleValue<T: KeyframeTrackContent>(_: T.Type) -> Bool { T.Value.self == Double.self }
+private func isDoubleValue<T: Keyframes>(_: T.Type) -> Bool { T.Value.self == Double.self }
+
+private struct _TestVector: Animatable, VectorArithmetic, Equatable {
+    var value: Double
+    static var zero: _TestVector { _TestVector(value: 0) }
+    static func + (a: _TestVector, b: _TestVector) -> _TestVector {
+        _TestVector(value: a.value + b.value)
+    }
+    static func - (a: _TestVector, b: _TestVector) -> _TestVector {
+        _TestVector(value: a.value - b.value)
+    }
+    mutating func scale(by rhs: Double) { value *= rhs }
+    var magnitudeSquared: Double { value * value }
+}
+
+private struct _TestDraggingInfo: NSDraggingInfo {}
+
+private struct _TestTrack: KeyframeTrackContent {
+    typealias Body = MoveKeyframe<Double>
+    var body: MoveKeyframe<Double> { MoveKeyframe(1) }
+    func _resolve(into resolved: inout _ResolvedKeyframeTrackContent<Double>) {}
+}
+
+private struct _TestKeyframes: Keyframes {
+    typealias Body = KeyframeTrack<Double, Double, MoveKeyframe<Double>>
+    var body: KeyframeTrack<Double, Double, MoveKeyframe<Double>> {
+        KeyframeTrack<Double, Double, MoveKeyframe<Double>>(content: { MoveKeyframe(1) })
+    }
+    func _resolve(
+        into resolved: inout _ResolvedKeyframes<Double>, initialValue: Double, initialVelocity: Double?
+    ) {}
 }
 
 private struct AttributedIntFormat: FormatStyle {
@@ -5462,6 +5748,7 @@ private struct MacroStateView: View {
 }
 
 private struct MacroAnimatableSample: Animatable {
+    typealias AnimatableData = EmptyAnimatableData
     var value: CGFloat
 }
 

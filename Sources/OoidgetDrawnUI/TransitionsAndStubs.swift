@@ -60,14 +60,16 @@ public struct NSGestureRecognizerRepresentableContext<Representable: NSGestureRe
 
 /// Converts points and velocities between an AppKit view's spaces.
 public struct NSGestureRecognizerRepresentableCoordinateSpaceConverter {
-    public var localLocation = CGPoint.zero
-    public var localTranslation = CGPoint.zero
-    public var localVelocity = CGPoint.zero
     public init() {}
-    public func convert(globalPoint: CGPoint, to: CoordinateSpace) -> CGPoint { globalPoint }
-    public func location(in space: CoordinateSpace) -> CGPoint { localLocation }
-    public func translation(in space: CoordinateSpace) -> CGPoint { localTranslation }
-    public func velocity(in space: CoordinateSpace) -> CGPoint { localVelocity }
+    public var localLocation: CGPoint { location(in: .local) }
+    public var localTranslation: CGPoint? { translation(in: .local) }
+    public var localVelocity: CGPoint? { velocity(in: .local) }
+    public func convert(globalPoint: CGPoint, to coordinateSpace: some CoordinateSpaceProtocol = .local) -> CGPoint {
+        globalPoint
+    }
+    public func location(in coordinateSpace: some CoordinateSpaceProtocol) -> CGPoint { .zero }
+    public func translation(in coordinateSpace: some CoordinateSpaceProtocol) -> CGPoint? { .zero }
+    public func velocity(in coordinateSpace: some CoordinateSpaceProtocol) -> CGPoint? { .zero }
 }
 
 /// A gesture recognizer of AppKit's as a view.
@@ -85,6 +87,9 @@ extension NSGestureRecognizerRepresentable {
 }
 extension NSGestureRecognizerRepresentable where Coordinator == () {
     public func makeCoordinator(converter: CoordinateSpaceConverter) {}
+}
+extension View {
+    public func gesture(_ representable: some NSGestureRecognizerRepresentable) -> some View { self }
 }
 
 // MARK: Framework-bound declarations (decision E2): declared, and doing nothing on a system without their framework

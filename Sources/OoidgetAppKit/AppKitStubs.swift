@@ -28,6 +28,7 @@ public struct NSDragOperation: OptionSet, Sendable {
 }
 public enum NSDraggingContext: Sendable { case withinApplication, outsideApplication }
 @MainActor open class NSDraggingSession {}
+public protocol NSDraggingInfo {}
 @MainActor open class NSTouchBar {}
 public struct NSKeyValueChangeKey: RawRepresentable, Hashable, Sendable {
     public var rawValue: String

@@ -1,3 +1,4 @@
+import DeveloperToolsSupport
 import Foundation
 import OoidgetAppKit
 import OoidgetCoreGraphics
@@ -77,7 +78,7 @@ public struct DropSession: Identifiable {
         let value: Int
         public init(value: Int = 0) { self.value = value }
         public var description: String { "DropSession.ID(\(value))" }
-        public func matches(_ dropSession: NSDraggingSession) -> Bool { false }
+        public func matches(_ dragInfo: any NSDraggingInfo) -> Bool { false }
     }
     public struct LocalSession {
         public func draggedItemIDs<ItemID: Hashable>(for type: ItemID.Type) -> [ItemID] { [] }
@@ -96,11 +97,11 @@ public struct DropSession: Identifiable {
     public var suggestedOperations: DropOperation.Set = []
     public var debugDescription: String { "DropSession(\(id))" }
     public init(id: ID = ID(value: 0)) { self.id = id }
-    public func reorderDestination<T: Identifiable, U: Hashable>(
-        for type: T.Type, in collectionID: U.Type = U.self
+    public func reorderDestination<T: Identifiable, U>(
+        for type: T.Type, in collectionID: U.Type = ReorderableSingleCollectionIdentifier.self
     ) -> ReorderDifference<T.ID, U>.Destination? { nil }
-    public func reorderDestination<T: Identifiable, U: Hashable, V: Hashable>(
-        for type: T.Type, itemID: KeyPath<T, U>, in collectionID: V.Type = V.self
+    public func reorderDestination<T, U, V>(
+        for type: T.Type, itemID: KeyPath<T, U>, in collectionID: V.Type = ReorderableSingleCollectionIdentifier.self
     ) -> ReorderDifference<U, V>.Destination? { nil }
 }
 
@@ -181,6 +182,9 @@ public struct PointerStyle: Sendable {
         position: FrameResizePosition, directions: FrameResizeDirection.Set = []
     ) -> PointerStyle { .init(kind: 11) }
     public static func image(_ image: Image, hotSpot: UnitPoint) -> PointerStyle { .init(kind: 12) }
+    public static func image(_ resource: DeveloperToolsSupport.ImageResource, hotSpot: UnitPoint) -> PointerStyle {
+        .init(kind: 12)
+    }
 }
 
 /// Feedback the system gives for an action.

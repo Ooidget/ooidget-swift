@@ -200,7 +200,14 @@ public enum HorizontalEdge: Int8, CaseIterable, Codable, Equatable, Hashable, Ra
     }
 }
 public enum ImageScale: Sendable { case small, medium, large }
-public enum AccessibilityChildBehavior: Sendable { case ignore, contain, combine }
+public struct AccessibilityChildBehavior: Equatable, Hashable, Sendable {
+    enum Kind: Sendable { case ignore, contain, combine }
+    let kind: Kind
+    init(_ kind: Kind) { self.kind = kind }
+    public static let ignore = AccessibilityChildBehavior(.ignore)
+    public static let contain = AccessibilityChildBehavior(.contain)
+    public static let combine = AccessibilityChildBehavior(.combine)
+}
 public struct ScrollEdgeEffectStyle: Equatable, Hashable, Sendable {
     let value: Int
     public static let automatic = ScrollEdgeEffectStyle(value: 0)
@@ -225,9 +232,8 @@ public enum HoverPhase: Equatable, Sendable {
 }
 
 extension View {
-    /// The pointer over the view, told where it is in the view's own space each time it moves.
-    public func onContinuousHover(
-        coordinateSpace: some Sendable = (), perform action: @escaping @MainActor (HoverPhase) -> Void
+    private func continuousHover(
+        perform action: @escaping @MainActor (HoverPhase) -> Void
     ) -> some View {
         wrapped { node, context in
             let id = context.path + "/continuous-hover"
@@ -241,6 +247,18 @@ extension View {
                 node.place(rect, &canvas)
             }
         }
+    }
+    /// The pointer over the view, told where it is in the view's own space each time it moves.
+    @_disfavoredOverload public func onContinuousHover(
+        coordinateSpace: CoordinateSpace = .local, perform action: @escaping @MainActor (HoverPhase) -> Void
+    ) -> some View {
+        continuousHover(perform: action)
+    }
+    public func onContinuousHover(
+        coordinateSpace: some CoordinateSpaceProtocol = .local,
+        perform action: @escaping @MainActor (HoverPhase) -> Void
+    ) -> some View {
+        continuousHover(perform: action)
     }
 }
 

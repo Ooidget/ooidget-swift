@@ -354,6 +354,7 @@ public struct Stepper<Label: View>: View {
 
 /// The chevron of one half of a stepper.
 private struct StepperArrow: Shape {
+    typealias AnimatableData = EmptyAnimatableData
     let up: Bool
 
     func path(in rect: CGRect) -> Path {

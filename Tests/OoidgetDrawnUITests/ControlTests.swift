@@ -5,6 +5,7 @@ import Testing
 @testable import OoidgetDrawnUI
 
 private struct Row: Layout {
+    typealias AnimatableData = EmptyAnimatableData
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
         return CGSize(width: sizes.reduce(0) { $0 + $1.width + 5 }, height: sizes.map(\.height).max() ?? 0)

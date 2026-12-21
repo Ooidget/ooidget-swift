@@ -1,4 +1,5 @@
 public import Foundation
+import Observation
 
 // MARK: Stored in the defaults
 
@@ -440,6 +441,13 @@ extension SceneStorage {
     func link(_ context: Context, name: String) { state.link(context, name: name) }
 }
 
+private protocol _OptionalFocusValue {
+    static var _focusNone: Self { get }
+}
+extension Optional: _OptionalFocusValue {
+    static var _focusNone: Self { nil }
+}
+
 extension View {
     /// The part this is on has the focus when the binding is true (and sets it to true when the person gives it the focus).
     public func focused(_ condition: FocusState<Bool>.Binding) -> some View {
@@ -447,10 +455,20 @@ extension View {
     }
 
     /// The part has the focus when the binding holds `value` (and sets it so when the person gives it the focus).
-    public func focused<V: Hashable>(_ binding: FocusState<V?>.Binding, equals value: V) -> some View {
+    public func focused<V: Hashable>(_ binding: FocusState<V>.Binding, equals value: V) -> some View {
         focusSynced(
             wants: { binding.wrappedValue == value },
-            take: { binding.wrappedValue = $0 ? value : (binding.wrappedValue == value ? nil : binding.wrappedValue) })
+            take: { focused in
+                if focused {
+                    binding.wrappedValue = value
+                } else if binding.wrappedValue == value {
+                    if let type = V.self as? any _OptionalFocusValue.Type,
+                        let none = type._focusNone as? V
+                    {
+                        binding.wrappedValue = none
+                    }
+                }
+            })
     }
 
     func focusSynced(wants: @escaping @MainActor () -> Bool, take: @escaping @MainActor (Bool) -> Void)
@@ -498,7 +516,7 @@ public struct FocusedValues: Equatable {
 @propertyWrapper @MainActor public struct FocusedValue<Value>: _LinkedDynamicProperty {
     private let read: @MainActor (FocusedValues) -> Value?
     public init(_ keyPath: KeyPath<FocusedValues, Value?>) { read = { $0[keyPath: keyPath] } }
-    public init<K: FocusedValueKey>(_ key: K.Type) where K.Value == Value { read = { $0[key] } }
+    public init(_ objectType: Value.Type) where Value: AnyObject, Value: Observable { read = { _ in nil } }
     public var wrappedValue: Value? { read(FocusedNow.values) }
     func link(_ context: Context, name: String) {}
 }
@@ -506,6 +524,12 @@ public struct FocusedValues: Equatable {
 extension View {
     public func focusedValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View {
         focusedSceneValue(keyPath, value)
+    }
+    public func focusedValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V?) -> some View {
+        wrapped { node, context in
+            context.pass.focused[keyPath: keyPath] = value
+            return node
+        }
     }
     public func focusedSceneValue<V>(_ keyPath: WritableKeyPath<FocusedValues, V?>, _ value: V) -> some View {
         wrapped { node, context in

@@ -22,23 +22,20 @@ where First: CompositorContent, Second: CompositorContent {
     public var body: Never { fatalError("compositor content is drawn by a visionOS compositor") }
 }
 extension CompositorContentBuilder {
-    public static func buildEither<First: CompositorContent, Second: CompositorContent>(first: First)
-        -> _ConditionalContent<First, Second>
-    {
-        _ConditionalContent(branch: .first(first))
-    }
-    public static func buildEither<First: CompositorContent, Second: CompositorContent>(second: Second)
-        -> _ConditionalContent<First, Second>
-    {
-        _ConditionalContent(branch: .second(second))
-    }
-    public static func buildEither(first component: _LimitedAvailabilityCompositorContent)
-        -> _ConditionalContent<_LimitedAvailabilityCompositorContent, _LimitedAvailabilityCompositorContent>
+    public static func buildEither<F: CompositorContent>(first component: _LimitedAvailabilityCompositorContent)
+        -> _ConditionalContent<_LimitedAvailabilityCompositorContent, F>
     {
         _ConditionalContent(branch: .first(component))
     }
-    public static func buildEither(second component: _LimitedAvailabilityCompositorContent)
-        -> _ConditionalContent<_LimitedAvailabilityCompositorContent, _LimitedAvailabilityCompositorContent>
+    public static func buildEither<F: CompositorContent>(
+        first component: _ConditionalContent<
+            _LimitedAvailabilityCompositorContent, _LimitedAvailabilityCompositorContent
+        >
+    ) -> _ConditionalContent<_LimitedAvailabilityCompositorContent, F> {
+        _ConditionalContent(branch: .first(_LimitedAvailabilityCompositorContent()))
+    }
+    public static func buildEither<F: CompositorContent>(second component: F)
+        -> _ConditionalContent<_LimitedAvailabilityCompositorContent, F>
     {
         _ConditionalContent(branch: .second(component))
     }
@@ -219,10 +216,8 @@ public protocol _LimitedAvailabilityWidgetMarker {}
     public static func buildOptional(_ content: (Widget & _LimitedAvailabilityWidgetMarker)?) -> some Widget {
         EmptyWidget()
     }
-    public static func buildLimitedAvailability<T: Widget & _LimitedAvailabilityWidgetMarker>(_ content: T)
-        -> some Widget
-    {
-        content
+    public static func buildLimitedAvailability(_ content: some Widget) -> Widget & _LimitedAvailabilityWidgetMarker {
+        EmptyWidget()
     }
     public static func buildLimitedAvailability<T: ControlWidget>(_ content: T) -> Widget
         & _LimitedAvailabilityWidgetMarker
@@ -256,7 +251,7 @@ public struct FetchedResults<Result: NSFetchRequestResult>: RandomAccessCollecti
     public subscript(position: Int) -> Result { fatalError("no fetched results") }
 }
 
-@propertyWrapper @MainActor public struct FetchRequest<Result: NSFetchRequestResult> {
+@propertyWrapper @MainActor public struct FetchRequest<Result: NSFetchRequestResult>: DynamicProperty {
     public struct Configuration {
         public var nsSortDescriptors: [NSSortDescriptor] = []
         public var nsPredicate: NSPredicate?
@@ -304,7 +299,10 @@ public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetch
     public typealias SubSequence = Slice<SectionedFetchResults<SectionIdentifier, Result>>
     public var nsSortDescriptors: [NSSortDescriptor] = []
     public var nsPredicate: NSPredicate?
-    public var sectionIdentifier: KeyPath<Result, SectionIdentifier>?
+    public var sectionIdentifier: KeyPath<Result, SectionIdentifier> {
+        get { fatalError("no section identifier") }
+        set {}
+    }
     public init() {}
     public var startIndex: Int { 0 }
     public var endIndex: Int { 0 }
@@ -316,7 +314,7 @@ public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetch
 }
 
 @propertyWrapper @MainActor
-public struct SectionedFetchRequest<SectionIdentifier: Hashable, Result: NSFetchRequestResult> {
+public struct SectionedFetchRequest<SectionIdentifier: Hashable, Result: NSFetchRequestResult>: DynamicProperty {
     public struct Configuration {
         public var nsSortDescriptors: [NSSortDescriptor] = []
         public var nsPredicate: NSPredicate?
@@ -385,18 +383,21 @@ extension EnvironmentValues {
     }
 }
 extension View {
+    // swift-format-ignore
     public func onContinueUserActivity(
-        _ activityType: String, perform action: @escaping (NSUserActivity) -> Void
+        _ activityType: String, perform action: @escaping (NSUserActivity) -> ()
     ) -> some View {
         self
     }
+    // swift-format-ignore
     public func userActivity<T>(
-        _ activityType: String, element: T?, _ update: @escaping (T, NSUserActivity) -> Void
+        _ activityType: String, element: T?, _ update: @escaping (T, NSUserActivity) -> ()
     ) -> some View {
         self
     }
+    // swift-format-ignore
     public func userActivity(
-        _ activityType: String, isActive: Bool = true, _ update: @escaping (NSUserActivity) -> Void
+        _ activityType: String, isActive: Bool = true, _ update: @escaping (NSUserActivity) -> ()
     ) -> some View {
         self
     }

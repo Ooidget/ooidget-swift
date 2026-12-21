@@ -8,7 +8,7 @@ public struct _ResolvedKeyframeTrackContent<Value> where Value: Animatable {
 }
 
 public protocol Keyframes<Value> {
-    associatedtype Value
+    associatedtype Value = Self.Body.Value
     associatedtype Body: Keyframes
     @KeyframesBuilder<Self.Value> var body: Self.Body { get }
     func _resolve(
@@ -16,7 +16,7 @@ public protocol Keyframes<Value> {
 }
 
 public protocol KeyframeTrackContent<Value> {
-    associatedtype Value: Animatable
+    associatedtype Value: Animatable = Self.Body.Value
     associatedtype Body: KeyframeTrackContent
     @KeyframeTrackContentBuilder<Self.Value> var body: Self.Body { get }
     func _resolve(into resolved: inout _ResolvedKeyframeTrackContent<Self.Value>)
@@ -134,7 +134,7 @@ where Value == KeyframePath.Value {
     public var body: some View { content }
 }
 
-@resultBuilder public struct KeyframeTrackContentBuilder<Value: Animatable> {
+@resultBuilder public struct KeyframeTrackContentBuilder<Value> where Value: Animatable {
     public struct Conditional<ConditionalValue, First: KeyframeTrackContent, Second: KeyframeTrackContent>:
         KeyframeTrackContent
     where
@@ -151,7 +151,9 @@ where Value == KeyframePath.Value {
     public static func buildExpression<K: KeyframeTrackContent>(_ expression: K) -> K where Value == K.Value {
         expression
     }
-    public static func buildArray(_ components: [any KeyframeTrackContent<Value>]) -> some KeyframeTrackContent<Value> {
+    public static func buildArray(_ components: [some KeyframeTrackContent<Value>])
+        -> some KeyframeTrackContent<Value>
+    {
         _EmptyKeyframeTrackContent<Value>()
     }
     public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(first component: First)
@@ -165,9 +167,9 @@ where Value == KeyframePath.Value {
         Conditional(first: nil, second: component)
     }
     public static func buildPartialBlock<K: KeyframeTrackContent>(first: K) -> K where Value == K.Value { first }
-    public static func buildPartialBlock<A: KeyframeTrackContent, B: KeyframeTrackContent>(
-        accumulated: A, next: B
-    ) -> some KeyframeTrackContent<Value> where A.Value == Value, B.Value == Value {
+    public static func buildPartialBlock(
+        accumulated: some KeyframeTrackContent<Value>, next: some KeyframeTrackContent<Value>
+    ) -> some KeyframeTrackContent<Value> {
         _EmptyKeyframeTrackContent<Value>()
     }
     public static func buildBlock() -> some KeyframeTrackContent<Value> {
@@ -179,8 +181,8 @@ where Value == KeyframePath.Value {
     public static func buildExpression<K: KeyframeTrackContent>(_ expression: K) -> K where Value == K.Value {
         expression
     }
-    public static func buildArray(_ components: [any KeyframeTrackContent<Value>])
-        -> some KeyframeTrackContent<Value> where Value: Animatable
+    public static func buildArray(_ components: [some KeyframeTrackContent<Value>])
+        -> some KeyframeTrackContent<Value>
     {
         _EmptyKeyframeTrackContent<Value>()
     }
@@ -195,9 +197,9 @@ where Value == KeyframePath.Value {
         KeyframeTrackContentBuilder<Value>.Conditional(first: nil, second: component)
     }
     public static func buildPartialBlock<K: KeyframeTrackContent>(first: K) -> K where Value == K.Value { first }
-    public static func buildPartialBlock<A: KeyframeTrackContent, B: KeyframeTrackContent>(
-        accumulated: A, next: B
-    ) -> some KeyframeTrackContent<Value> where Value: Animatable, A.Value == Value, B.Value == Value {
+    public static func buildPartialBlock(
+        accumulated: some KeyframeTrackContent<Value>, next: some KeyframeTrackContent<Value>
+    ) -> some KeyframeTrackContent<Value> where Value: Animatable {
         _EmptyKeyframeTrackContent<Value>()
     }
     public static func buildBlock() -> some KeyframeTrackContent<Value> where Value: Animatable {
@@ -212,9 +214,9 @@ where Value == KeyframePath.Value {
     where Value == Content.Value { expression }
     public static func buildPartialBlock<Content: Keyframes>(first: Content) -> Content
     where Value == Content.Value { first }
-    public static func buildPartialBlock<A: Keyframes, B: Keyframes>(accumulated: A, next: B)
-        -> some Keyframes<Value> where A.Value == Value, B.Value == Value
-    {
+    public static func buildPartialBlock(
+        accumulated: some Keyframes<Value>, next: some Keyframes<Value>
+    ) -> some Keyframes<Value> {
         _EmptyKeyframes<Value>()
     }
     public static func buildBlock() -> some Keyframes<Value> { _EmptyKeyframes<Value>() }

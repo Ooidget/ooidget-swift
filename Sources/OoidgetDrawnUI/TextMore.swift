@@ -2,8 +2,14 @@ import Foundation
 
 /// A value that can be interpolated over time.
 public protocol Animatable {
-    associatedtype AnimatableData: VectorArithmetic = EmptyAnimatableData
+    associatedtype AnimatableData: VectorArithmetic
     var animatableData: AnimatableData { get set }
+}
+extension Animatable where Self: VectorArithmetic {
+    public var animatableData: Self {
+        get { self }
+        set { self = newValue }
+    }
 }
 extension Animatable where AnimatableData == EmptyAnimatableData {
     public var animatableData: EmptyAnimatableData {

@@ -83,6 +83,7 @@ public struct AccessibilityActionCategory: Equatable, Sendable {
     init(name: String) { self.name = name }
     public init(_ titleKey: LocalizedStringKey) { name = titleKey.key }
     public init(_ title: Text) { name = title.string }
+    @_disfavoredOverload public init(_ nameResource: LocalizedStringResource) { name = nameResource.key }
     public init<S: StringProtocol>(_ title: S) { name = String(title) }
 }
 
@@ -105,6 +106,14 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
     }
     public init(_ title: Text) {
         name = title.string
+        id = nil
+    }
+    @_disfavoredOverload public init(_ label: LocalizedStringResource, id: String) {
+        name = label.key
+        self.id = id
+    }
+    @_disfavoredOverload public init(_ label: LocalizedStringResource) {
+        name = label.key
         id = nil
     }
     public init(_ titleKey: LocalizedStringKey, id: String) {
@@ -147,7 +156,7 @@ public struct AccessibilitySystemRotor: Sendable {
 /// Content of an accessibility rotor.
 @MainActor public protocol AccessibilityRotorContent {
     associatedtype Body: AccessibilityRotorContent
-    @AccessibilityRotorContentBuilder var body: Body { get }
+    var body: Body { get }
 }
 extension Never: AccessibilityRotorContent {}
 extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
@@ -158,14 +167,37 @@ extension Optional: AccessibilityRotorContent where Wrapped: AccessibilityRotorC
     public typealias Body = Never
     public var body: Never { _noBody() }
 }
+struct _AccessibilityTupleRotorContent<each Content>: AccessibilityRotorContent
+where repeat each Content: AccessibilityRotorContent {
+    typealias Body = Never
+    var body: Never { _noBody() }
+    nonisolated init() {}
+}
 @resultBuilder public struct AccessibilityRotorContentBuilder {
     public static func buildExpression<T: AccessibilityRotorContent>(_ content: T) -> T { content }
-    public static func buildBlock<T: AccessibilityRotorContent>(_ content: T) -> T { content }
-    public static func buildIf<T: AccessibilityRotorContent>(_ content: T?) -> T? { content }
+    public static func buildBlock<T: AccessibilityRotorContent>(_ content: T) -> some AccessibilityRotorContent {
+        content
+    }
+    @_disfavoredOverload public static func buildBlock<each T>(_ content: repeat each T)
+        -> some AccessibilityRotorContent where repeat each T: AccessibilityRotorContent
+    {
+        _AccessibilityTupleRotorContent<repeat each T>()
+    }
+    public static func buildIf<T: AccessibilityRotorContent>(_ content: T?) -> some AccessibilityRotorContent {
+        content
+    }
 }
 public struct AccessibilityRotorEntry<T: Hashable>: AccessibilityRotorContent {
     public typealias Body = Never
     public var body: Never { return _noBody() }
+    @_disfavoredOverload public init(
+        _ label: LocalizedStringResource, id: T, in namespace: Namespace.ID,
+        textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}
+    ) {}
+    @_disfavoredOverload public init(
+        _ label: LocalizedStringResource, id: T, textRange: Range<String.Index>? = nil,
+        prepare: @escaping () -> Void = {}
+    ) {}
     public init(
         _ titleKey: LocalizedStringKey, id: T, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil,
         prepare: @escaping () -> Void = {}
@@ -183,11 +215,14 @@ public struct AccessibilityRotorEntry<T: Hashable>: AccessibilityRotorContent {
         prepare: @escaping () -> Void = {}
     ) {}
     public init(_ title: Text, id: T, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
-    public init<S: StringProtocol>(
-        _ title: S, _ id: T, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}
+    @_disfavoredOverload public init<S: StringProtocol>(
+        _ title: S, id: T, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}
     ) {}
     public init(
         _ titleKey: LocalizedStringKey, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}
+    ) {}
+    @_disfavoredOverload public init(
+        _ label: LocalizedStringResource, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}
     ) where T == Never {}
     public init(_ title: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {})
     where T == Never {}
@@ -900,6 +935,13 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     @_disfavoredOverload public func accessibilityDropPoint<S>(_ point: UnitPoint, description: S)
         -> ModifiedContent<Content, Modifier> where S: StringProtocol
     { self }
+}
+
+extension Text {
+    public func accessibilityLabel(_ label: Text) -> Text { self }
+    public func accessibilityLabel(_ labelKey: LocalizedStringKey) -> Text { self }
+    @_disfavoredOverload public func accessibilityLabel(_ label: LocalizedStringResource) -> Text { self }
+    @_disfavoredOverload public func accessibilityLabel<S: StringProtocol>(_ label: S) -> Text { self }
 }
 
 extension AccessibilityTraits {
