@@ -197,6 +197,17 @@ public import Foundation
         }
     }
 
+    package var _requestClose: (() -> Bool)?
+    package var _beginDrag: (() -> Void)?
+    package var _minimize: (() -> Void)?
+    package var _zoom: (() -> Void)?
+
+    /// Asks the window's owner whether it may close, as its close button does; then closes it.
+    public func performClose(_ sender: Any?) { _ = _requestClose?() }
+    /// The pointer moves the window by its title bar.
+    public func beginWindowDrag() { _beginDrag?() }
+    public func zoom(_ sender: Any?) { _zoom?() }
+
     public func close() {
         guard isVisible else { return }
         NotificationCenter.default.post(name: Self.willCloseNotification, object: self)

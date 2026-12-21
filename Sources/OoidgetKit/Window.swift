@@ -103,6 +103,13 @@ public final class Window: @unchecked Sendable {
     /// is under way, once the input is done.
     public func close() { if let handle { oo_window_close(handle) } }
 
+    /// The pointer moves the window by its title bar, as a press there does.
+    public func beginDrag() { if let handle { _ = oo_window_begin_drag(handle) } }
+    /// The window minimized, as its yellow button does.
+    public func minimise() { if let handle { _ = oo_window_minimise(handle) } }
+    /// The window maximized, as its green button does.
+    public func maximise() { if let handle { _ = oo_window_maximise(handle) } }
+
     /// The window asked to close, as its close button does: answered from the run loop, where `onCloseRequest` has its
     /// say. False when it could not be asked (the window is closed).
     @discardableResult public func requestClose() -> Bool {

@@ -103,7 +103,7 @@ extension NSWindow {
     public func makeKey() { _show() }
     public func makeMain() {}
     public func orderOut(_ sender: Any?) { _hide() }
-    public func miniaturize(_ sender: Any?) { isMiniaturized = true }
+    public func miniaturize(_ sender: Any?) { _minimize?(); isMiniaturized = true }
     public func deminiaturize(_ sender: Any?) { isMiniaturized = false }
     public func invalidateCursorRects(for view: NSView) {}
     public func disableCursorRects() {}

@@ -134,6 +134,10 @@ public import OoidgetKit
         view = ViewHost(application, view: root, size: size, dark: dark ?? system)
         window = try open(chrome?.bundle(root: Self.root, slot: Self.slot, size: size) ?? Self.bundle(size))
         appKitWindow = NSWindow(contentRect: CGRect(origin: .zero, size: size))
+        appKitWindow._requestClose = { [weak window] in window?.requestClose() ?? false }
+        appKitWindow._beginDrag = { [weak window] in window?.beginDrag() }
+        appKitWindow._minimize = { [weak window] in window?.minimise() }
+        appKitWindow._zoom = { [weak window] in window?.maximise() }
         hosting = NSHostingView(host: view)
         appKitWindow.contentView = hosting
         appKitWindow._displayWanted = { [weak self] in self?.askRefresh() }

@@ -1,0 +1,82 @@
+--- a/ooidget-native/app/include/ooidget_app.h
++++ b/ooidget-native/app/include/ooidget_app.h
+@@ -186,6 +186,12 @@
+  * call, or the window's own close button). All before this returns, but when called from inside the window's input or
+  * frame (a command's handler) while an edit is under way: then once that returns. */
+ OO_APP_API void oo_window_close(OoWindow* window);
++/* The pointer drags the window by its title bar, as a press there does. */
++OO_APP_API int oo_window_begin_drag(OoWindow* window);
++/* The window minimized, as its yellow button does. */
++OO_APP_API int oo_window_minimise(OoWindow* window);
++/* The window maximized, as its green button does. */
++OO_APP_API int oo_window_maximise(OoWindow* window);
+ /* fn(ctx) once, as the window goes away; after it, no callback the window was given is called again. */
+ OO_APP_API void oo_window_on_close(OoWindow* window, void (*fn)(void* ctx), void* ctx);
+ /* A close asked by someone other than the app may be refused: the system's (a title bar's button, Alt+F4, the compositor's
+--- a/ooidget-native/app/src/App.h
++++ b/ooidget-native/app/src/App.h
+@@ -69,6 +69,9 @@
+     void* onResizeContext = nullptr;
+     void (*onRoot)(void*, const char*) = nullptr;
+     void* onRootContext = nullptr;
++    void beginDrag();
++    void minimise();
++    void maximise();
+     void (*onFocus)(void*, const char*) = nullptr;   // (the focus moved: the focused node as JSON, or "null")
+     void* onFocusContext = nullptr;
+     const char* (*onEditKey)(void*, const char*) = nullptr;   // (a key in a multi-line input: the app's reply as JSON, or NULL)
+--- a/ooidget-native/app/src/App.cpp
++++ b/ooidget-native/app/src/App.cpp
+@@ -1030,6 +1030,19 @@
+     if (tooltip.shown()) InvalidateRect(hwnd, nullptr, FALSE);
+ }
+ 
++void OoWindow::beginDrag()
++{
++    if (hwnd) SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(0, 0));
++}
++void OoWindow::minimise()
++{
++    if (hwnd) SendMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
++}
++void OoWindow::maximise()
++{
++    if (hwnd) SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
++}
++
+ void OoWindow::destroyed()
+ {
+     KillTimer(hwnd, kTooltipTimer);
+--- a/ooidget-native/app/src/CApi.cpp
++++ b/ooidget-native/app/src/CApi.cpp
+@@ -577,6 +577,30 @@
+         return 0;
+     });
+ }
++OO_APP_API int oo_window_begin_drag(OoWindow* window)
++{
++    return guarded(0, [&] {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        window->beginDrag();
++        return 1;
++    });
++}
++OO_APP_API int oo_window_minimise(OoWindow* window)
++{
++    return guarded(0, [&] {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        window->minimise();
++        return 1;
++    });
++}
++OO_APP_API int oo_window_maximise(OoWindow* window)
++{
++    return guarded(0, [&] {
++        if (!window || !window->hwnd) throw std::invalid_argument("no window");
++        window->maximise();
++        return 1;
++    });
++}
+ OO_APP_API int oo_window_next_frame(OoWindow* window, void (*fn)(void* ctx), void* ctx)
+ {
+     return guarded(0, [&]() -> int {
