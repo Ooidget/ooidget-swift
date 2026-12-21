@@ -307,7 +307,8 @@ extension View {
     public func onCopyCommand(perform action: (() -> [NSItemProvider])?) -> some View { self }
     public func onCutCommand(perform action: (() -> [NSItemProvider])?) -> some View { self }
     public func onMoveCommand(perform action: ((MoveCommandDirection) -> Void)?) -> some View { self }
-    public func onOpenURL(perform action: @escaping (URL) -> Void) -> some View { self }
+    // swift-format-ignore
+    public func onOpenURL(perform action: @escaping (URL) -> ()) -> some View { self }
     public func onOpenURL(prefersInApp: Bool) -> some View { self }
     public func onPasteCommand(
         of types: [String], perform action: @escaping ([NSItemProvider]) -> Void
