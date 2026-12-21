@@ -136,7 +136,8 @@ private let harmful: [String] = [
             #expect(lines[number].contains("vec4 effect(Frame frame, Inputs in_)"))
         }
         for (number, line) in source.enumerated() where line.contains("return effect(frame, inputs);") {
-            #expect(lines[number].contains("return effect(frame, inputs);"))
+            // (the stage's buffer hook is named for its stage: `_f` in the fragment)
+            #expect(lines[number].contains("return effect(frame, inputs_f);"))
         }
         #expect(!paint.glsl.contains("float4") && !paint.glsl.contains("[[") && !paint.glsl.contains("metal_stdlib"))
         #expect(paint.glsl.contains("mtl_sample(frame.picture, nearestZero, uv)"))
@@ -206,6 +207,36 @@ private let harmful: [String] = [
         let glsl = try #require(try MetalTranslation.translate(source).first?.glsl)
         #expect(glsl.contains("#define PI 3.14159265\n") && glsl.contains("#define TAU ( 2.0 * PI )\n"))
         #expect(glsl.contains("#define TINT vec3 ( 1.0 , 0.5 , 0.0 )") && !glsl.contains("the circle"))
+    }
+
+    /// A vertex stage's `[[stage_in]]` struct of `[[attribute(n)]]` members is GLSL inputs at the descriptor's
+    /// locations; a buffer hook is named for its stage, so the two stages' blocks can be linked.
+    @Test func aVertexStagesAttributesAreInputsAtTheirLocations() throws {
+        let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            struct VIn { float3 position [[attribute(0)]]; float2 uv [[attribute(2)]]; uint tint [[attribute(3)]]; };
+            struct VOut { float4 position [[position]]; uint tint [[flat]]; };
+            struct U { float4 color; };
+            vertex VOut v(VIn in [[stage_in]], constant U &u [[buffer(1)]]) {
+                VOut out;
+                out.position = float4(in.position, 1.0);
+                out.tint = in.tint + uint(u.color.x);
+                return out;
+            }
+            fragment float4 f(VOut in [[stage_in]], constant U &u [[buffer(1)]]) {
+                return u.color * float(in.tint);
+            }
+            """
+        let entries = try MetalTranslation.translate(source)
+        let vertex = try #require(entries.first { $0.name == "v" })
+        #expect(vertex.glsl.contains("layout(location = 0) in vec3 mtl_a_position;"))
+        #expect(vertex.glsl.contains("layout(location = 2) in vec2 mtl_a_uv;"))
+        #expect(vertex.glsl.contains("layout(location = 3) in uint mtl_a_tint;"))
+        #expect(vertex.glsl.contains("U u_v;") && vertex.glsl.contains("in_.tint + uint(u_v.color.x)"))
+        let fragment = try #require(entries.first { $0.name == "f" })
+        #expect(fragment.glsl.contains("U u_f;") && fragment.glsl.contains("u_f.color * float(in_.tint)"))
+        #expect(vertex.buffers.first?.index == 1 && fragment.buffers.first?.index == 1)
     }
 
     @Test func compilerLogsAreSaidAsMetalSaysThem() {
@@ -305,6 +336,160 @@ private let harmful: [String] = [
         let picture: [UInt8] = [0, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255]
         let pixels = try draw(["count": [Float(bitPattern: 2)]], picture: picture)
         #expect(Array(pixels[0..<4]) == [0, 255, 0, 255] && Array(pixels[8..<12]) == [255, 255, 255, 255])
+    }
+
+    /// A vertex stage reads its attributes from a vertex buffer by a descriptor, draws triangles by index, tests
+    /// depth and resolves four samples into the texture a surface shows.
+    @Test func attributesIndexDepthAndMultisamplingDraw() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            struct VIn { float3 position [[attribute(0)]]; float2 uv [[attribute(1)]]; uint tint [[attribute(2)]]; };
+            struct VOut { float4 position [[position]]; float2 uv; uint tint [[flat]]; };
+            struct U { float4 color; };
+            vertex VOut v(VIn in [[stage_in]], constant U &u [[buffer(1)]]) {
+                VOut out;
+                out.position = float4(in.position, 1.0);
+                out.uv = in.uv;
+                out.tint = in.tint;
+                return out;
+            }
+            fragment float4 f(VOut in [[stage_in]], constant U &u [[buffer(1)]]) {
+                if (in.tint == 1u) return float4(0.0, 1.0, 0.0, 1.0);
+                return u.color;
+            }
+            """
+        let library = try device.makeLibrary(source: source, options: nil)
+        let vertexDescriptor = MTLVertexDescriptor()
+        vertexDescriptor.attributes[0].format = .float3
+        vertexDescriptor.attributes[0].offset = 0
+        vertexDescriptor.attributes[1].format = .float2
+        vertexDescriptor.attributes[1].offset = 16
+        vertexDescriptor.attributes[2].format = .uint
+        vertexDescriptor.attributes[2].offset = 24
+        vertexDescriptor.layouts[0].stride = 32
+
+        func pipeline(depth: Bool, samples: Int) throws -> any MTLRenderPipelineState {
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "v")
+            descriptor.fragmentFunction = library.makeFunction(name: "f")
+            descriptor.vertexDescriptor = vertexDescriptor
+            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+            if depth { descriptor.depthAttachmentPixelFormat = .depth32Float }
+            descriptor.rasterSampleCount = samples
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        let depthDescriptor = MTLDepthStencilDescriptor()
+        depthDescriptor.depthCompareFunction = .less
+        depthDescriptor.isDepthWriteEnabled = true
+        let depthState = try #require(device.makeDepthStencilState(descriptor: depthDescriptor))
+
+        struct Vertex {
+            var position: SIMD3<Float>
+            var uv: SIMD2<Float>
+            var tint: UInt32
+        }
+        var vertices: [Vertex] = [
+            // (a full-screen quad, the right half tinted)
+            Vertex(position: SIMD3(-1, -1, 0), uv: SIMD2(0, 0), tint: 0),
+            Vertex(position: SIMD3(1, -1, 0), uv: SIMD2(1, 0), tint: 0),
+            Vertex(position: SIMD3(1, 3, 0), uv: SIMD2(1, 2), tint: 0),
+            Vertex(position: SIMD3(-1, 3, 0), uv: SIMD2(0, 2), tint: 0),
+            // (a nearer green quad over the left half, drawn by the same indices after the first)
+            Vertex(position: SIMD3(-1, -1, -0.5), uv: SIMD2(0, 0), tint: 1),
+            Vertex(position: SIMD3(0, -1, -0.5), uv: SIMD2(0.6, 0), tint: 1),
+            Vertex(position: SIMD3(0, 3, -0.5), uv: SIMD2(0.6, 2), tint: 1),
+            Vertex(position: SIMD3(-1, 3, -0.5), uv: SIMD2(0, 2), tint: 1),
+        ]
+        let indices: [UInt32] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        let vertexBytes = vertices.count * MemoryLayout<Vertex>.stride
+        let vertexBuffer = try #require(device.makeBuffer(bytes: vertices, length: vertexBytes))
+        let indexBuffer = try #require(device.makeBuffer(bytes: indices, length: indices.count * 4))
+        var red = SIMD4<Float>(1, 0, 0, 1)
+
+        let surface = try #require(IOSurface(properties: [.width: 8, .height: 8, .bytesPerElement: 4]))
+        let output = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 8, height: 8, mipmapped: false)
+        output.usage = [.renderTarget, .shaderRead]
+        let target = try #require(device.makeTexture(descriptor: output, iosurface: surface, plane: 0))
+
+        let colorDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 8, height: 8, mipmapped: false)
+        colorDesc.textureType = .type2DMultisample
+        colorDesc.sampleCount = 4
+        colorDesc.usage = .renderTarget
+        let color = try #require(device.makeTexture(descriptor: colorDesc))
+        let depthDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .depth32Float, width: 8, height: 8, mipmapped: false)
+        depthDesc.textureType = .type2DMultisample
+        depthDesc.sampleCount = 4
+        depthDesc.usage = .renderTarget
+        let depth = try #require(device.makeTexture(descriptor: depthDesc))
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = color
+        pass.colorAttachments[0].resolveTexture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .multisampleResolve
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.depthAttachment.texture = depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1.0
+
+        let queue = try #require(device.makeCommandQueue())
+        let buffer = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(buffer.makeRenderCommandEncoder(descriptor: pass))
+        encoder.setRenderPipelineState(try pipeline(depth: true, samples: 4))
+        encoder.setDepthStencilState(depthState)
+        encoder.setCullMode(.none)
+        encoder.setFrontFacing(.counterClockwise)
+        encoder.setVertexBytes(&red, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&red, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
+        encoder.drawIndexedPrimitives(
+            type: .triangle, indexCount: indices.count, indexType: .uint32, indexBuffer: indexBuffer,
+            indexBufferOffset: 0)
+        encoder.endEncoding()
+        let seed = surface.seed
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        #expect(buffer.status == .completed && surface.seed != seed)
+
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            [UInt8](UnsafeRawBufferPointer(start: surface.baseAddress + y * surface.bytesPerRow + x * 4, count: 4))
+        }
+        // (BGRA, first row first: the red quad covers the right; the nearer green quad covers the left.)
+        let right = pixel(6, 4)
+        let left = pixel(1, 4)
+        #expect(right == [0, 0, 255, 255], "right \(right)")
+        #expect(left == [0, 255, 0, 255], "left \(left)")
+
+        // Without depth testing the farther green quad wins the second draw even on the right.
+        let flat = MTLRenderPassDescriptor()
+        flat.colorAttachments[0].texture = color
+        flat.colorAttachments[0].resolveTexture = target
+        flat.colorAttachments[0].loadAction = .clear
+        flat.colorAttachments[0].storeAction = .multisampleResolve
+        flat.depthAttachment.loadAction = .dontCare
+        let again = try #require(queue.makeCommandBuffer())
+        let second = try #require(again.makeRenderCommandEncoder(descriptor: flat))
+        second.setRenderPipelineState(try pipeline(depth: false, samples: 4))
+        second.setVertexBytes(&red, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        second.setFragmentBytes(&red, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        second.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
+        second.drawIndexedPrimitives(
+            type: .triangle, indexCount: indices.count, indexType: .uint32, indexBuffer: indexBuffer,
+            indexBufferOffset: 0)
+        second.endEncoding()
+        again.commit()
+        again.waitUntilCompleted()
+        #expect(again.status == .completed)
+        let flatRight = pixel(6, 4)
+        let flatLeft = pixel(1, 4)
+        #expect(flatRight == [0, 0, 255, 255], "flat right \(flatRight)")
+        #expect(flatLeft == [0, 255, 0, 255], "flat left \(flatLeft)")
     }
 
     /// Metal stops a shader that never ends; here its loops run out of turns.

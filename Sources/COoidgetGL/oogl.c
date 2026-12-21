@@ -75,6 +75,24 @@ typedef ptrdiff_t GLintptr;
 #define GL_RENDERER 0x1F01
 #define GL_FUNC_ADD 0x8006
 #define GL_RGBA 0x1908
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#define GL_RENDERBUFFER 0x8D41
+#define GL_DEPTH_COMPONENT32F 0x8CAC
+#define GL_DEPTH_BUFFER_BIT 0x0100
+#define GL_ARRAY_BUFFER 0x8892
+#define GL_ELEMENT_ARRAY_BUFFER 0x8893
+#define GL_FLOAT 0x1406
+#define GL_UNSIGNED_SHORT 0x1403
+#define GL_UNSIGNED_INT 0x1405
+#define GL_DEPTH_TEST 0x0B71
+#define GL_CULL_FACE 0x0B44
+#define GL_FRONT 0x0404
+#define GL_BACK 0x0405
+#define GL_CCW 0x0901
+#define GL_CW 0x0900
+#define GL_LESS 0x0201
 
 #define EGL_FUNCTIONS(X)                                                                                                 \
     X(EGLDisplay, eglGetDisplay, (void*))                                                                                \
@@ -130,12 +148,30 @@ typedef ptrdiff_t GLintptr;
     X(void, glBufferData, (GLenum, GLsizeiptr, const void*, GLenum))                                                     \
     X(void, glBindBufferBase, (GLenum, GLuint, GLuint))                                                                  \
     X(void, glDrawArraysInstanced, (GLenum, GLint, GLsizei, GLsizei))                                                    \
+    X(void, glDrawElements, (GLenum, GLsizei, GLenum, const void*))                                                      \
+    X(void, glDrawElementsInstanced, (GLenum, GLsizei, GLenum, const void*, GLsizei))                                    \
     X(void, glReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*))                                       \
     X(void, glFinish, (void))                                                                                            \
     X(void, glEnable, (GLenum))                                                                                          \
     X(void, glDisable, (GLenum))                                                                                         \
     X(void, glBlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))                                                       \
-    X(void, glBlendEquation, (GLenum))
+    X(void, glBlendEquation, (GLenum))                                                                                   \
+    X(void, glVertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*))                             \
+    X(void, glVertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void*))                                       \
+    X(void, glEnableVertexAttribArray, (GLuint))                                                                         \
+    X(void, glDisableVertexAttribArray, (GLuint))                                                                        \
+    X(void, glGenRenderbuffers, (GLsizei, GLuint*))                                                                      \
+    X(void, glDeleteRenderbuffers, (GLsizei, const GLuint*))                                                             \
+    X(void, glBindRenderbuffer, (GLenum, GLuint))                                                                        \
+    X(void, glRenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei))                                                   \
+    X(void, glRenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))                               \
+    X(void, glFramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))                                                 \
+    X(void, glBlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))             \
+    X(void, glDepthMask, (GLboolean))                                                                                    \
+    X(void, glDepthFunc, (GLenum))                                                                                       \
+    X(void, glClearDepth, (double))                                                                                      \
+    X(void, glCullFace, (GLenum))                                                                                        \
+    X(void, glFrontFace, (GLenum))
 
 #define DECLARE(ret, name, args) static ret(*p_##name) args;
 EGL_FUNCTIONS(DECLARE)
@@ -147,9 +183,17 @@ static char failure[256];
 static char renderer[128];
 static EGLDisplay display;
 static EGLContext context;
-static GLuint framebuffer, vertexArray;
+static GLuint framebuffer, resolveFramebuffer, vertexArray, elementBuffer;
 enum { kBindings = 32 };
 static GLuint storage[kBindings];
+enum { kVertexBuffers = 16 };
+static GLuint arrayBuffers[kVertexBuffers];
+// (the pass begun and not ended yet: its attachments, for the draws in it and its resolve. The whole pass holds the
+//  lock, as a pass on the GPU is one thing: another thread waits for it to end.)
+static OoglPass openPass;
+static int passOpen = 0;
+static pthread_t passOwner;
+static unsigned enabledAttribs = 0;
 
 // The caller's current context, given back when a call is done.
 typedef struct Kept {
@@ -159,12 +203,16 @@ typedef struct Kept {
     EGLenum api;
     int ours;
 } Kept;
+// (the caller's context, given back when the pass ends)
+static Kept passKept;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 
+static void restore(Kept kept);
+
 // (each call holds the lock from enter to leave: the context is current on one thread at a time)
-static Kept enter(void)
+static Kept enterLocked(void)
 {
     pthread_mutex_lock(&lock);
     Kept kept = { p_eglGetCurrentDisplay(), p_eglGetCurrentContext(), p_eglGetCurrentSurface(EGL_DRAW),
@@ -176,6 +224,14 @@ static Kept enter(void)
     }
     return kept;
 }
+
+static void leaveLocked(Kept kept)
+{
+    restore(kept);
+    pthread_mutex_unlock(&lock);
+}
+
+static Kept enter(void) { return enterLocked(); }
 
 static void restore(Kept kept)
 {
@@ -297,8 +353,11 @@ static void start(void)
         const char* name = (const char*)p_glGetString(GL_RENDERER);
         snprintf(renderer, sizeof renderer, "%s", name ? name : "");
         p_glGenFramebuffers(1, &framebuffer);
+        p_glGenFramebuffers(1, &resolveFramebuffer);
         p_glGenVertexArrays(1, &vertexArray);
         p_glGenBuffers(kBindings, storage);
+        p_glGenBuffers(1, &elementBuffer);
+        p_glGenBuffers(kVertexBuffers, arrayBuffers);
         state = 1;
     } else {
         fail("OpenGL lacks calls this needs");
@@ -448,70 +507,223 @@ void oogl_program_free(uint32_t program)
     leave(kept);
 }
 
-int oogl_draw(const OoglDraw* d)
+uint32_t oogl_renderbuffer_make(int width, int height, int samples, int depth)
 {
-    if (state != 1 || !d || !d->target || d->targetWidth < 1 || d->targetHeight < 1) return 0;
+    if (state != 1 || width < 1 || height < 1 || width > 16384 || height > 16384 || samples < 1 || samples > 8) return 0;
     Kept kept = enter();
     p_glGetError();
+    GLuint rb = 0;
+    p_glGenRenderbuffers(1, &rb);
+    p_glBindRenderbuffer(GL_RENDERBUFFER, rb);
+    const GLenum format = depth ? GL_DEPTH_COMPONENT32F : GL_RGBA8;
+    if (samples > 1) p_glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, width, height);
+    else p_glRenderbufferStorage(GL_RENDERBUFFER, format, width, height);
+    const int ok = p_glGetError() == 0;
+    p_glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    if (!ok) {
+        p_glDeleteRenderbuffers(1, &rb);
+        rb = 0;
+    }
+    leave(kept);
+    return (uint32_t)rb;
+}
+
+void oogl_renderbuffer_free(uint32_t renderbuffer)
+{
+    if (state != 1 || !renderbuffer) return;
+    Kept kept = enter();
+    GLuint id = renderbuffer;
+    p_glDeleteRenderbuffers(1, &id);
+    leave(kept);
+}
+
+int oogl_pass_begin(const OoglPass* pass)
+{
+    if (state != 1 || !pass || !pass->color || pass->width < 1 || pass->height < 1) return 0;
+    Kept kept = enterLocked();
+    pthread_t owner = pthread_self();
+    p_glGetError();
+    openPass = *pass;
+    passOpen = 1;
+    passKept = kept;
+    passOwner = owner;
     p_glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, d->target, 0);
+    if (pass->colorRenderbuffer)
+        p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, pass->color);
+    else p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass->color, 0);
+    if (pass->depth)
+        p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, pass->depth);
     int ok = p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (ok) {
-        p_glViewport(0, 0, d->targetWidth, d->targetHeight);
-        if (d->clear) {
-            p_glClearColor(d->clearColor[0], d->clearColor[1], d->clearColor[2], d->clearColor[3]);
-            p_glClear(GL_COLOR_BUFFER_BIT);
+        p_glViewport(0, 0, pass->width, pass->height);
+        p_glDisable(GL_DEPTH_TEST);
+        p_glDisable(GL_CULL_FACE);
+        p_glDisable(GL_BLEND);
+        p_glDepthMask(1);
+        p_glFrontFace(GL_CCW);
+        GLbitfield bits = 0;
+        if (pass->clearColor) {
+            p_glClearColor(pass->colorValue[0], pass->colorValue[1], pass->colorValue[2], pass->colorValue[3]);
+            bits |= GL_COLOR_BUFFER_BIT;
         }
-        if (d->program && d->count > 0) {
-            p_glUseProgram(d->program);
-            p_glBindVertexArray(vertexArray);
-            for (int i = 0; i < d->bufferCount; ++i) {
-                const OoglBytes* b = &d->buffers[i];
-                if (b->binding < 0 || b->binding >= kBindings) continue;
-                // (never empty: a shader that reads past what was given reads zeros, not nothing)
-                static const unsigned char zeros[256];
-                const size_t length = b->length < sizeof zeros ? sizeof zeros : b->length;
-                const void* data = b->length ? b->bytes : zeros;
-                unsigned char* padded = NULL;
-                if (b->length && b->length < length) {
-                    padded = calloc(1, length);
-                    if (!padded) continue;
-                    memcpy(padded, b->bytes, b->length);
-                    data = padded;
-                }
-                p_glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage[b->binding]);
-                p_glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)length, data, GL_STREAM_DRAW);
-                free(padded);
-                p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, (GLuint)b->binding, storage[b->binding]);
-            }
-            for (int i = 0; i < d->textureCount; ++i) {
-                p_glActiveTexture(GL_TEXTURE0 + i);
-                p_glBindTexture(GL_TEXTURE_2D, d->textures[i]);
-                if (d->textures[i]) {
-                    const GLint filter = d->linear && !d->linear[i] ? GL_NEAREST : GL_LINEAR;
-                    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-                    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-                }
-            }
-            if (d->blend) {
-                p_glEnable(GL_BLEND);
-                p_glBlendEquation(GL_FUNC_ADD);
-                p_glBlendFuncSeparate(d->blendFactors[0], d->blendFactors[1], d->blendFactors[2], d->blendFactors[3]);
+        if (pass->clearDepth && pass->depth) {
+            p_glClearDepth((double)pass->depthValue);
+            bits |= GL_DEPTH_BUFFER_BIT;
+        }
+        if (bits) p_glClear(bits);
+        if (p_glGetError() != 0) ok = 0;
+    }
+    if (!ok) {
+        passOpen = 0;
+        leaveLocked(kept);
+    }
+    return ok;
+}
+
+int oogl_pass_end(void)
+{
+    if (state != 1 || !passOpen || !pthread_equal(passOwner, pthread_self())) return 0;
+    Kept kept = passKept;
+    p_glGetError();
+    int ok = 1;
+    p_glBindVertexArray(vertexArray);
+    p_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    for (unsigned l = 0; l < 16; ++l)
+        if (enabledAttribs & (1u << l)) p_glDisableVertexAttribArray(l);
+    enabledAttribs = 0;
+    p_glDisable(GL_DEPTH_TEST);
+    p_glDisable(GL_CULL_FACE);
+    p_glDisable(GL_BLEND);
+    p_glDepthMask(1);
+    if (openPass.samples > 1 && openPass.colorRenderbuffer) {
+        if (openPass.resolve) {
+            p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFramebuffer);
+            p_glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, openPass.resolve, 0);
+            if (p_glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                p_glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+                p_glBlitFramebuffer(0, 0, openPass.width, openPass.height, 0, 0, openPass.width, openPass.height,
+                                    GL_COLOR_BUFFER_BIT, GL_NEAREST);
             } else {
-                p_glDisable(GL_BLEND);
+                ok = 0;
             }
-            p_glDrawArraysInstanced(d->primitive, d->first, d->count, d->instances > 0 ? d->instances : 1);
-            for (int i = 0; i < d->textureCount; ++i) {
-                p_glActiveTexture(GL_TEXTURE0 + i);
-                p_glBindTexture(GL_TEXTURE_2D, 0);
-            }
-            p_glActiveTexture(GL_TEXTURE0);
+            p_glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         }
+        p_glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    }
+    // (the attachments let go, so the one framebuffer is free for what comes next)
+    p_glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, 0);
+    p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (p_glGetError() != 0) ok = 0;
+    passOpen = 0;
+    leaveLocked(kept);
+    return ok;
+}
+
+int oogl_draw(const OoglDraw* d)
+{
+    if (state != 1 || !d || !passOpen || !pthread_equal(passOwner, pthread_self())) return 0;
+    p_glGetError();
+    int ok = 1;
+    if (d->program && d->count > 0) {
+        if (d->depthTest) {
+            p_glEnable(GL_DEPTH_TEST);
+            p_glDepthFunc(d->depthFunc ? d->depthFunc : GL_LESS);
+            p_glDepthMask(d->depthWrite ? 1 : 0);
+        } else {
+            p_glDisable(GL_DEPTH_TEST);
+            p_glDepthMask(1);
+        }
+        if (d->cull) {
+            p_glEnable(GL_CULL_FACE);
+            p_glCullFace(d->cull == 1 ? GL_FRONT : GL_BACK);
+            p_glFrontFace(d->frontCCW ? GL_CCW : GL_CW);
+        } else {
+            p_glDisable(GL_CULL_FACE);
+        }
+        p_glUseProgram(d->program);
+        for (int i = 0; i < d->bufferCount; ++i) {
+            const OoglBytes* b = &d->buffers[i];
+            if (b->binding < 0 || b->binding >= kBindings) continue;
+            // (never empty: a shader that reads past what was given reads zeros, not nothing)
+            static const unsigned char zeros[256];
+            const size_t length = b->length < sizeof zeros ? sizeof zeros : b->length;
+            const void* data = b->length ? b->bytes : zeros;
+            unsigned char* padded = NULL;
+            if (b->length && b->length < length) {
+                padded = calloc(1, length);
+                if (!padded) continue;
+                memcpy(padded, b->bytes, b->length);
+                data = padded;
+            }
+            p_glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage[b->binding]);
+            p_glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)length, data, GL_STREAM_DRAW);
+            free(padded);
+            p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, (GLuint)b->binding, storage[b->binding]);
+        }
+        for (int i = 0; i < d->textureCount; ++i) {
+            p_glActiveTexture(GL_TEXTURE0 + i);
+            p_glBindTexture(GL_TEXTURE_2D, d->textures[i]);
+            if (d->textures[i]) {
+                const GLint filter = d->linear && !d->linear[i] ? GL_NEAREST : GL_LINEAR;
+                p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+                p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            }
+        }
+        if (d->blend) {
+            p_glEnable(GL_BLEND);
+            p_glBlendEquation(GL_FUNC_ADD);
+            p_glBlendFuncSeparate(d->blendFactors[0], d->blendFactors[1], d->blendFactors[2], d->blendFactors[3]);
+        } else {
+            p_glDisable(GL_BLEND);
+        }
+        p_glBindVertexArray(vertexArray);
+        // the vertex stage's attributes, from the vertex buffers the draw gave
+        if (d->attrs && d->attrCount > 0 && d->vertexBuffers && d->vertexBufferCount > 0) {
+            unsigned char have[kVertexBuffers];
+            memset(have, 0, sizeof have);
+            for (int i = 0; i < d->vertexBufferCount; ++i) {
+                const OoglVertexBuffer* b = &d->vertexBuffers[i];
+                if (b->index < 0 || b->index >= kVertexBuffers) continue;
+                static const unsigned char zeros[16];
+                p_glBindBuffer(GL_ARRAY_BUFFER, arrayBuffers[b->index]);
+                p_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(b->length ? b->length : sizeof zeros),
+                               b->length && b->bytes ? b->bytes : zeros, GL_STREAM_DRAW);
+                have[b->index] = 1;
+            }
+            for (int i = 0; i < d->attrCount; ++i) {
+                const OoglAttr* a = &d->attrs[i];
+                if (a->location < 0 || a->location >= 16 || a->bufferIndex < 0 || a->bufferIndex >= kVertexBuffers)
+                    continue;
+                if (!have[a->bufferIndex]) continue;
+                p_glBindBuffer(GL_ARRAY_BUFFER, arrayBuffers[a->bufferIndex]);
+                const void* offset = (const void*)(intptr_t)a->offset;
+                if (a->integer)
+                    p_glVertexAttribIPointer((GLuint)a->location, a->components, GL_UNSIGNED_INT, a->stride, offset);
+                else p_glVertexAttribPointer((GLuint)a->location, a->components, GL_FLOAT, 0, a->stride, offset);
+                p_glEnableVertexAttribArray((GLuint)a->location);
+                enabledAttribs |= 1u << a->location;
+            }
+            p_glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+        const GLsizei instances = d->instances > 0 ? d->instances : 1;
+        if (d->indices && d->indexBytes > 0 && d->count > 0) {
+            p_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elementBuffer);
+            p_glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)d->indexBytes, d->indices, GL_STREAM_DRAW);
+            p_glDrawElementsInstanced(d->primitive, d->count, d->indexSize == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+                                      NULL, instances);
+        } else {
+            p_glDrawArraysInstanced(d->primitive, d->first, d->count, instances);
+        }
+        for (int i = 0; i < d->textureCount; ++i) {
+            p_glActiveTexture(GL_TEXTURE0 + i);
+            p_glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        p_glActiveTexture(GL_TEXTURE0);
         ok = p_glGetError() == 0;
     }
-    p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    leave(kept);
     return ok;
 }
 
@@ -532,6 +744,10 @@ int oogl_open(char* why, size_t whyLength)
 }
 const char* oogl_renderer(void) { return ""; }
 uint32_t oogl_texture_make(int width, int height) { return 0; }
+uint32_t oogl_renderbuffer_make(int width, int height, int samples, int depth) { return 0; }
+void oogl_renderbuffer_free(uint32_t renderbuffer) {}
+int oogl_pass_begin(const OoglPass* pass) { return 0; }
+int oogl_pass_end(void) { return 0; }
 void oogl_texture_free(uint32_t texture) {}
 int oogl_texture_write(uint32_t texture, int x, int y, int width, int height, const void* bgra, int bytesPerRow, int rgba)
 {

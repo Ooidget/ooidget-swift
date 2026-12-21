@@ -129,8 +129,9 @@ package enum MetalTranslation {
                         var open = source.index(after: equals)
                         while open < end, source[open].isWhitespace { open = source.index(after: open) }
                         if open < end, source[open] == "{",
-                           let counted = initializerCount(source, at: open),
-                           (1...arrayLimit).contains(counted.count) {
+                            let counted = initializerCount(source, at: open),
+                            (1...arrayLimit).contains(counted.count)
+                        {
                             out += "[\(counted.count)]"
                             i = source.index(after: close)
                             continue
@@ -361,17 +362,19 @@ private let scalars: [String: String] = [
 /// The GLSL type for a Metal type's name, nil for a name that is no built-in type (a struct's, kept as it is).
 func glslType(_ metal: String) -> String? {
     if let scalar = scalars[metal] { return scalar }
+    // floatCxR, halfCxR: C columns of R rows
+    for element in ["float", "half"] where metal.hasPrefix(element) {
+        let rest = metal.dropFirst(element.count)
+        guard let x = rest.firstIndex(of: "x") else { continue }
+        let columns = rest[..<x]
+        let rows = rest[rest.index(after: x)...]
+        if let c = Int(columns), let r = Int(rows), (2...4).contains(c), (2...4).contains(r) {
+            return c == r ? "mat\(c)" : "mat\(c)x\(r)"
+        }
+    }
     if let last = metal.last, let n = Int(String(last)), (2...4).contains(n) {
         let base = String(metal.dropLast())
         if let vector = vectorBases[base] { return vector + String(n) }
-        // floatCxR, halfCxR: C columns of R rows
-        if let x = base.lastIndex(of: "x"), let columns = Int(base[base.index(after: x)...].prefix(1)),
-            base.index(after: x) == base.index(before: base.endIndex), (2...4).contains(columns)
-        {
-            let element = String(base[..<x])
-            guard element == "float" || element == "half" else { return nil }
-            return columns == n ? "mat\(n)" : "mat\(columns)x\(n)"
-        }
     }
     return nil
 }
@@ -874,7 +877,21 @@ private final class Translator {
             }
             guard end < close else { throw fail(k, "a struct's member ends with ';'") }
             let declared = (k..<end).first { text($0) == "=" } ?? end
-            if text(k) == "struct" || (k..<declared).contains(where: { text($0) == "(" }) {
+            // (an attribute, as a vertex stage's [[attribute(0)]], is not a call)
+            var call = false
+            var scan = k
+            while scan < declared {
+                if let found = attribute(at: scan) {
+                    scan = found.end + 1
+                    continue
+                }
+                if text(scan) == "(" {
+                    call = true
+                    break
+                }
+                scan += 1
+            }
+            if text(k) == "struct" || call {
                 throw fail(k, "a struct's own functions and types are not taken here")
             }
             // type name [count] [[attributes]] [= default], name ...;
@@ -1329,7 +1346,11 @@ private final class Translator {
         let base = stage == .vertex ? MetalTranslation.vertexBase : 0
         var globals = ""
         var locals = ""
+        var tailExtra = ""
         var buffers: [MetalBufferReflection] = []
+        // (a buffer's block instance is named for its stage: the two stages' hooks are different bindings, and a
+        //  variable of one name cannot belong to two blocks when they are linked)
+        var bufferNames: [(from: String, to: String)] = []
         var units: [(index: Int, unit: Int)] = []
         var stageIn: (type: String, name: String)?
         for parameter in function.parameters {
@@ -1344,9 +1365,11 @@ private final class Translator {
                 }
                 let binding = base + number
                 let readonly = parameter.constant ? "readonly " : ""
+                let instance = parameter.name + (stage == .vertex ? "_v" : "_f")
+                bufferNames.append((parameter.name, instance))
                 let member =
                     parameter.pointer
-                    ? "\(parameter.type) \(parameter.name)[];" : "\(parameter.type) \(parameter.name);"
+                    ? "\(parameter.type) \(instance)[];" : "\(parameter.type) \(instance);"
                 globals += "layout(std430, binding = \(binding)) \(readonly)buffer mtl_buffer\(binding) { \(member) }; "
                 buffers.append(reflection(of: parameter, index: number))
             case "texture":
@@ -1358,11 +1381,30 @@ private final class Translator {
             case "sampler":
                 locals += " const int \(parameter.name) = 1;"
             case "stage_in":
-                guard stage == .fragment else {
-                    throw fail(parameter.first, "a vertex function's [[stage_in]] is not taken here: read a buffer")
+                if stage == .vertex {
+                    // (a vertex stage's struct of [[attribute(n)]] members: GLSL inputs at the descriptor's locations)
+                    guard let info = structs[parameter.type] else {
+                        throw fail(parameter.first, "[[stage_in]] is a struct")
+                    }
+                    var inputs = ""
+                    var assign = ""
+                    for member in info.members {
+                        guard let attribute = member.attributes.first(where: { $0.hasPrefix("attribute(") }),
+                            let location = Int(attribute.dropFirst("attribute(".count).prefix(while: { $0 != ")" })),
+                            (0..<16).contains(location)
+                        else {
+                            throw fail(parameter.first, "a vertex [[stage_in]] member says [[attribute(n)]], n 0 to 15")
+                        }
+                        let count = member.count.map { "[\($0)]" } ?? ""
+                        inputs += "layout(location = \(location)) in \(member.type)\(count) mtl_a_\(member.glslName);\n"
+                        assign += " s.\(member.glslName) = mtl_a_\(member.glslName);"
+                    }
+                    globals += "\n\(inputs)\(parameter.type) mtl_stage_in(); "
+                    tailExtra += "\(parameter.type) mtl_stage_in() { \(parameter.type) s;\(assign) return s; }\n"
+                } else {
+                    globals += "\(parameter.type) mtl_stage_in(); "
                 }
                 stageIn = (parameter.type, parameter.name)
-                globals += "\(parameter.type) mtl_stage_in(); "
                 locals += " \(parameter.type) \(parameter.name) = mtl_stage_in();"
             case "vertex_id": locals += " \(parameter.type) \(parameter.name) = \(parameter.type)(gl_VertexID);"
             case "instance_id": locals += " \(parameter.type) \(parameter.name) = \(parameter.type)(gl_InstanceID);"
@@ -1373,9 +1415,15 @@ private final class Translator {
             }
         }
         clear(function.headStart, bodyOpen)
+        for (from, to) in bufferNames {
+            for k in (bodyOpen + 1)..<function.end
+            where isWord(k) && out[sig[k]] == from && tokens[sig[k - 1]].text != "." {
+                text[sig[k]] = to
+            }
+        }
         text[sig[function.headStart]] = globals + "\(function.returnType) \(function.name)() {" + locals
 
-        var tail = "\n"
+        var tail = "\n" + tailExtra
         for (_, unit) in units { tail += "layout(binding = \(unit)) uniform sampler2D mtl_texture\(unit);\n" }
         func cases(_ body: (Int) -> String) -> String {
             units.map { "case \($0.index): \(body($0.unit))" }.joined(separator: " ")
