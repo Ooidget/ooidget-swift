@@ -442,13 +442,13 @@ public struct ToolbarDefaultItemKind: Sendable {
     }
 
     func draw(_ canvas: inout PaintCanvas) {
-        // (the title bar's material, behind the window: as the window's own fill, in `ViewHost`. The sidebar's runs up
-        // to the window's top in its place)
+        // (the title bar's material, behind the whole window: the Mac's band runs its full width, the sidebar's and
+        // the detail pane's alike - a window whose sidebar shows through the band at its top is no Mac's)
         let over = Double(frame.minX) + (sidebar ?? 0)
-        let detailBar = CGRect(x: over, y: frame.minY, width: Double(frame.maxX) - over, height: frame.height)
-        canvas.fill(detailBar, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
+        let bar = CGRect(x: frame.minX, y: frame.minY, width: Double(frame.width), height: frame.height)
+        canvas.fill(bar, canvas.pick((0xffffff, 1), (0x2a2c2e, 1)))
         canvas.fill(
-            CGRect(x: over, y: frame.maxY - 1, width: detailBar.width, height: 1), canvas.rgba(.separator))
+            CGRect(x: frame.minX, y: frame.maxY - 1, width: Double(frame.width), height: 1), canvas.rgba(.separator))
         var next = drawLeading(after: drawSidebarItems(&canvas), &canvas)
 
         let own = entries.filter { !isSidebars($0) }
