@@ -902,6 +902,15 @@ extension App {
         scenes.first { $0.kind == .document }?.size ?? CGSize(width: 1440, height: 900)
     }
 
+    /// A window's view with the app's menu bar over it, where the desktop draws no menu bar of its own (macOS keeps
+    /// the menus in the screen's bar, outside every window); the view alone where it does. A window without a document
+    /// has nothing to save.
+    private static func withMenuBar(_ view: AnyView) -> AnyView {
+        guard drawsDocumentMenuBar else { return view }
+        let bar = MenuBar(app: appName, commands: scenes.flatMap(\.commands), save: {})
+        return AnyView(VStack(spacing: 0) { bar; view })
+    }
+
     /// A window for a document: always a new one. False when none could be made.
     @discardableResult static func openDocumentWindow(
         title: String, view: AnyView, undo: UndoManager, onSave: @escaping () -> Void,
@@ -942,7 +951,7 @@ extension App {
         let key = scene.id ?? scene.title
         if scene.kind != .group, opened[key] != nil { return }
         var size = scene.size ?? CGSize(width: 900, height: 640)
-        let root = scene.make()
+        let root = withMenuBar(scene.make())
             .environment(changing: {
                 $0.openWindow = OpenWindowAction { id in _Scenes.open(id: id) }
                 $0.openSettings = OpenSettingsAction { _Scenes.open(id: settingsID) }
