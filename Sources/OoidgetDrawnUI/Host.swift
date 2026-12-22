@@ -88,6 +88,9 @@ public struct RenderedFrame {
     var moving: (@MainActor (Bool) -> Void)?
     public var size: CGSize { didSet { if size != oldValue { wasChanged() } } }
     public var isDark: Bool { didSet { if isDark != oldValue { wasChanged() } } }
+    /// Whether the window that shows this view has the desktop's focus: a control that is filled with the accent while
+    /// its window is key is grey while it is not, as the Mac draws it.
+    public var appearsActive = true { didSet { if appearsActive != oldValue { wasChanged() } } }
     /// Whether each frame also measures the size the view takes of the one it is given (`fittingDrawn`): for a window
     /// of its content's size.
     var measuresFitting = false { didSet { wasChanged() } }
@@ -281,6 +284,7 @@ public struct RenderedFrame {
         pass.measure = measure
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
+        environment.appearsActive = appearsActive
         environment.container = ContainerSize(Proposal(size))
         let pending = graph.afterRender.count
         graph.measuring = true
@@ -357,6 +361,7 @@ public struct RenderedFrame {
         }
         var environment = EnvironmentValues()
         environment.colorScheme = isDark ? .dark : .light
+        environment.appearsActive = appearsActive
         environment.container = ContainerSize(Proposal(size))
         environment.dismiss = DismissAction { [weak self] in self?.dismiss() }
         var canvas = PaintCanvas(

@@ -400,10 +400,11 @@ final class ButtonNode: Node {
             func fill(_ color: _RGBA) {
                 canvas.fill(outline.rect, color, radius: outline.radius, continuous: outline.continuous)
             }
-            if prominent {
+            if prominent, environment.appearsActive {
                 fill(canvas.rgba(Color(.tint), tint: environment.tint))
             } else {
-                // (flat, as macOS 27 draws it)
+                // (flat, as macOS 27 draws it; a filled button in a window that is not key is a bordered one, as the
+                //  Mac draws it)
                 fill(canvas.borderedFill)
             }
             if pressed { fill(canvas.pick((0x000000, 0.1), (0xffffff, 0.12))) }
@@ -425,7 +426,8 @@ final class ButtonNode: Node {
         drawChrome(rect, prominent: prominent, hovered: hovered, pressed: pressed, &canvas)
         let faded = chrome == .borderless && pressed
         if faded { canvas.painter.pushOpacity(0.6) }
-        let content = prominent ? inverted ?? label : label
+        // (the label is white on the accent only where the accent is drawn: an inactive window's button has the plain one)
+        let content = prominent && environment.appearsActive ? inverted ?? label : label
         let inset = round ? 0 : padding.x
         let words = content.size(Proposal(width: max(0, size.width - 2 * inset), height: size.height), canvas.measure)
         content.place(

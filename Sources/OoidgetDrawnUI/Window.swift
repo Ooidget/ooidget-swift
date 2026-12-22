@@ -142,6 +142,9 @@ public import OoidgetKit
         appKitWindow._zoom = { [weak window] in window?.maximise() }
         hosting = NSHostingView(host: view)
         appKitWindow.contentView = hosting
+        // (the desktop says each time the window is activated or left: its filled controls and titles draw by it)
+        view.appearsActive = window.isActive
+        window.onActivate { [weak view] active in view?.appearsActive = active }
         appKitWindow._displayWanted = { [weak self] in self?.askRefresh() }
         self.isShown = isShown
         if isShown {

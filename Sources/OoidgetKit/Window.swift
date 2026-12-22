@@ -22,6 +22,7 @@ public final class Window: @unchecked Sendable {
     private var resized: ((Float, Float) -> Void)?
     private var rootShown: ((String) -> Void)?
     private var closing: (() -> Void)?
+    private var activation: ((Bool) -> Void)?
     private var closeRequested: (() -> Bool)?
     // (the slots' handlers, registered by the slot wrappers' own trampolines: internal, as those files read them)
     var slotsChanged: (([String: SlotBox]) -> Void)?
@@ -214,6 +215,23 @@ public final class Window: @unchecked Sendable {
     /// A handler for the window going away (by `close()` or its own close button), once.
     public func onClose(_ handler: @escaping () -> Void) { closing = handler }
 
+    /// 1 while the desktop has this window active, 0 when it has left it.
+    public var isActive: Bool { handle.map { oo_window_is_active($0) == 1 } ?? false }
+
+    /// A handler for the desktop activating the window (true) or leaving it (false): its own buttons and chrome draw
+    /// by it. A window no desktop has told about (a headless one) is active.
+    public func onActivate(_ handler: ((Bool) -> Void)?) {
+        activation = handler
+        guard let handle else { return }
+        guard handler != nil else { return oo_window_on_activate(handle, nil, nil) }
+        oo_window_on_activate(
+            handle,
+            { ctx, active in
+                let window = Unmanaged<Window>.fromOpaque(ctx!).takeUnretainedValue()
+                window.activation?(active == 1)
+            }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
     /// A say in the window's closing when someone other than the app asks for it - its close button, the compositor, a
     /// root's "window.close" command, `requestClose`, `Application.requestQuit`: true lets it close, false keeps it (to
     /// ask the person first, say, then `close()`, which asks no one). Asked on the UI thread, an edit under way in the
@@ -282,6 +300,7 @@ public final class Window: @unchecked Sendable {
         frameWanted = nil
         slotCommand = nil
         focusChanged = nil
+        activation = nil
         editKeyHandler = nil
         closeRequested = nil
         free(editKeyAnswer)
