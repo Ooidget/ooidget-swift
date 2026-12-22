@@ -10,9 +10,8 @@ extension Painter {
     ) {
         self.text(
             text, x: x, baseline: baseline, size: SubstituteFit.size(font), weight: font.weight,
-            family: font.mono ? AdapterFonts.mono : italic ? AdapterFonts.italic : "", italic: italic, width: width,
-            tracking: spacing,
-            tabular: font.tabular, c)
+            family: font.mono ? AdapterFonts.mono : font.family ?? (italic ? AdapterFonts.italic : ""), italic: italic,
+            width: width, tracking: spacing, tabular: font.tabular, c)
     }
 
     /// What follows is scaled about a point, until `popTransform`.

@@ -306,6 +306,8 @@ public struct Font: Hashable, Sendable {
     var size: Double
     var weight = 400
     var mono = false
+    /// The family an app registered for its own faces (`Application.addFont(file:family:)`): nil, the application's.
+    var family: String?
     /// Digits of one width.
     var tabular = false
     var slanted = false
@@ -365,7 +367,9 @@ public struct Font: Hashable, Sendable {
     /// A font by its name: Inter, which is there; another is the system's, as a font that is not installed is on a Mac.
     public static func custom(_ name: String, size: CGFloat) -> Font {
         var font = Font(size: Double(size))
+        // (Inter is the standing-in face of the system's; any other name is a family the app registered)
         font.natural = name == "Inter"
+        font.family = name == "Inter" ? nil : name
         return font
     }
     public static func custom(_ name: String, fixedSize: CGFloat) -> Font {

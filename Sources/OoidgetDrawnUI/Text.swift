@@ -30,8 +30,9 @@ public enum AdapterFonts {
     /// Inter's italic, a file of its own; "" (the upright face) where it is not installed.
     private(set) nonisolated(unsafe) static var italic = ""
     /// The application made last, which an `NSHostingView` made as on a Mac measures its text with. (The host makes
-    /// an application on the main thread only.)
-    private(set) nonisolated(unsafe) static weak var latest: Application?
+    /// an application on the main thread only.) An app that draws with faces of its own adds them to it
+    /// (`Application.addFont(file:family:)`) once its window is open.
+    public private(set) nonisolated(unsafe) static weak var latest: Application?
     private static let folders = [
         "/usr/share/fonts", "/usr/local/share/fonts", NSHomeDirectory() + "/.local/share/fonts",
     ]
@@ -103,7 +104,8 @@ struct Unmeasured: TextMeasuring {
         let key = Key(text: text, font: font, isNatural: true)
         if let width = known[key] { return width }
         let measured = application.lineWidth(
-            text, family: font.mono ? AdapterFonts.mono : "", size: SubstituteFit.size(font), weight: font.weight)
+            text, family: font.mono ? AdapterFonts.mono : font.family ?? "", size: SubstituteFit.size(font),
+            weight: font.weight)
         if measured == nil, !saidUnmeasured {
             saidUnmeasured = true
             _Desktop._report("the host measures no text: widths are guessed")
