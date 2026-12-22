@@ -897,6 +897,11 @@ extension App {
     /// the bar takes no room.
     public static var drawsDocumentMenuBar = true
 
+    /// The size a document's window opens at: the document scene's own (`.defaultSize`), or 1440 by 900.
+    private static var documentSize: CGSize {
+        scenes.first { $0.kind == .document }?.size ?? CGSize(width: 1440, height: 900)
+    }
+
     /// A window for a document: always a new one. False when none could be made.
     @discardableResult static func openDocumentWindow(
         title: String, view: AnyView, undo: UndoManager, onSave: @escaping () -> Void,
@@ -923,7 +928,7 @@ extension App {
             $0.undoManager = undo
         })
         do {
-            let window = try SceneWindow(host, title: title, view: root, size: CGSize(width: 1440, height: 900))
+            let window = try SceneWindow(host, title: title, view: root, size: documentSize)
             if let onCloseRequest { window.onCloseRequest(onCloseRequest) }
             keep(window, as: "document-\(UUID().uuidString)", closing: onClose)
             return true
