@@ -1,0 +1,124 @@
+diff --git a/ooidget-native/app/include/ooidget_app.h b/ooidget-native/app/include/ooidget_app.h
+--- a/ooidget-native/app/include/ooidget_app.h	2026-12-22 09:51:53.020482024 +0100
++++ b/ooidget-native/app/include/ooidget_app.h	2026-12-22 09:52:02.101782380 +0100
+@@ -410,6 +410,12 @@
+  * document has the keys (its path, use and id then those of that document's node: absent while nothing there is focused) -
+  * or null when nothing is. */
+ OO_APP_API const char* oo_window_focused(OoWindow* window);
++/* fn(ctx, active) on the UI thread each time the window is activated (1) or left (0), as the desktop last told it: its
++ * own buttons and chrome draw by it. Whether it is active now: oo_window_is_active. A window no desktop has told about
++ * (a headless one) is active. */
++OO_APP_API void oo_window_on_activate(OoWindow* window, void (*fn)(void* ctx, int active), void* ctx);
++/* 1 while the desktop has this window active, 0 when it has left it; 0 for no window. */
++OO_APP_API int oo_window_is_active(OoWindow* window);
+ /* fn(ctx, focus as oo_window_focused gives it) on the UI thread each time the focus is other than the app last heard it:
+  * after a click, a key (Tab), an app's own oo_window_focus - and once more where it moved with no input - the node it was on
+  * gone, a "$focus" given back. Never from inside the host's input: the app may call the window's functions from it. Not
+diff --git a/ooidget-native/app/src/App.cpp b/ooidget-native/app/src/App.cpp
+--- a/ooidget-native/app/src/App.cpp	2026-12-22 09:51:53.020482024 +0100
++++ b/ooidget-native/app/src/App.cpp	2026-12-22 09:52:02.101636427 +0100
+@@ -977,6 +977,7 @@
+ LRESULT OoWindow::activation(WPARAM wp, LPARAM lp)
+ {
+     active = LOWORD(wp) != WA_INACTIVE;
++    if (onActivate) onActivate(onActivateContext, active ? 1 : 0);
+     if (!active && holding(false, false, false)) InvalidateRect(hwnd, nullptr, FALSE);
+     if (app->ownTitleBar > 0) {   // (its buttons grey while it is not)
+         refreshEnvironment();
+@@ -1057,6 +1058,7 @@
+     onCommand = nullptr;
+     onChange = nullptr;
+     onFocus = nullptr;
++    onActivate = nullptr;
+     onEditKey = nullptr;
+     host.editKeyHook = nullptr;
+     onResize = nullptr;
+diff --git a/ooidget-native/app/src/App.h b/ooidget-native/app/src/App.h
+--- a/ooidget-native/app/src/App.h	2026-12-22 09:51:53.020482024 +0100
++++ b/ooidget-native/app/src/App.h	2026-12-22 09:52:02.101541435 +0100
+@@ -80,6 +80,8 @@
+     void* onCloseContext = nullptr;
+     int (*onCloseRequest)(void*) = nullptr;   // (a close asked from outside: 0, the app keeps the window)
+     void* onCloseRequestContext = nullptr;
++    void (*onActivate)(void*, int) = nullptr;   // (1 the active window, 0 left it: what its own buttons and chrome draw by)
++    void* onActivateContext = nullptr;
+     void (*onSlots)(void*, const char*) = nullptr;
+     void* onSlotsContext = nullptr;
+     void (*onNextFrame)(void*) = nullptr;   // (oo_window_next_frame's, told once)
+@@ -193,6 +195,7 @@
+     //  of the window: windowActive, windowMaximised)
+     void refreshEnvironment();
+     void dressFrame();   // (its own frame: Linux's given the desktop's corners and shadow, macOS's title bar its content)
++    bool isActive() const { return active; }   // (the desktop has it active, as WM_ACTIVATE last told)
+     void showIcon();   // (the app's icon, oo_app_set_icon's, given the window: Linux's compositor)
+ 
+ private:
+diff --git a/ooidget-native/app/src/CApi.cpp b/ooidget-native/app/src/CApi.cpp
+--- a/ooidget-native/app/src/CApi.cpp	2026-12-22 09:51:53.020482024 +0100
++++ b/ooidget-native/app/src/CApi.cpp	2026-12-22 09:52:02.101711968 +0100
+@@ -562,6 +562,16 @@
+     window->onCloseRequest = fn;
+     window->onCloseRequestContext = ctx;
+ }
++OO_APP_API void oo_window_on_activate(OoWindow* window, void (*fn)(void*, int), void* ctx)
++{
++    if (!window) return;
++    window->onActivate = fn;
++    window->onActivateContext = ctx;
++}
++OO_APP_API int oo_window_is_active(OoWindow* window)
++{
++    return guarded(0, [&] { return window && window->isActive() ? 1 : 0; });
++}
+ OO_APP_API int oo_window_request_close(OoWindow* window)
+ {
+     return guarded(0, [&] {
+diff --git a/ooidget-native/app/tests/FrameTest.cpp b/ooidget-native/app/tests/FrameTest.cpp
+--- a/ooidget-native/app/tests/FrameTest.cpp	2026-12-22 09:51:53.020482024 +0100
++++ b/ooidget-native/app/tests/FrameTest.cpp	2026-12-22 09:52:02.101837451 +0100
+@@ -7,6 +7,7 @@
+ #endif
+ #include <cstdlib>
+ #include <string>
++#include <vector>
+ 
+ using namespace headless;
+ using ooidget_app::DesktopFrame;
+@@ -86,6 +87,29 @@
+     oo_app_free(app);
+ }
+ 
++// The window active or left, as the desktop says: told to the app (its own buttons and chrome draw by it), and asked
++void toldActivation(void* ctx, int active) { static_cast<std::vector<int>*>(ctx)->push_back(active); }
++
++void activationTold()
++{
++    OoApp* app = oo_app_new("frame", OOIDGET_APP_FONT);
++    OoWindow* window = open(app);
++    std::vector<int> heard;
++    oo_window_on_activate(window, toldActivation, &heard);
++    check(oo_window_is_active(window) == 1, "a window starts active");
++    SendMessageW(window->hwnd, WM_ACTIVATE, WA_INACTIVE, 0);
++    check(oo_window_is_active(window) == 0 && heard == std::vector<int>{ 0 }, "left: told, and asked so");
++    SendMessageW(window->hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
++    check(oo_window_is_active(window) == 1 && heard == std::vector<int>{ 0, 1 }, "active again: told, and asked so");
++    oo_window_on_activate(window, nullptr, nullptr);
++    SendMessageW(window->hwnd, WM_ACTIVATE, WA_INACTIVE, 0);
++    check(heard.size() == 2, "no one to tell: nothing more");
++    check(oo_window_is_active(window) == 0, "and still asked");
++    oo_window_close(window);
++    check(oo_window_is_active(nullptr) == 0, "no window: none active");
++    oo_app_free(app);
++}
++
+ #if defined(__linux__)
+ // KWin says it frames a full screen window (xdg-decoration's server side), drawing nothing: an own frame's stays the
+ // root's, with its buttons and its title bar; out of full screen, a frame the compositor insists on is its own
+@@ -188,6 +212,7 @@
+ {
+     systemFrameByDefault();
+     ownFrame();
++    activationTold();
+ #if defined(__linux__)
+     compositorsWord();
+ #endif
